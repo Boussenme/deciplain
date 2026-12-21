@@ -102,10 +102,16 @@ def _child(module: str, skip_file: str, out_file: str, timeout: float) -> int:
     return 0
 
 
+_MODULE_SKIPPED = 3
+
+
 def _list(module: str) -> int:
     try:
         for t in _load(module):
             print(t.id())
+    except unittest.SkipTest as skip:  # the whole module skips itself on this system (as unittest discovery reports it)
+        print(f"module skipped: {skip}")
+        return _MODULE_SKIPPED
     except Exception:
         traceback.print_exc()
         return 1
@@ -141,6 +147,9 @@ def run_module(module: str, work: Path, test_timeout: float, module_timeout: flo
     env = dict(os.environ, TMPDIR=str(tmp), TMP=str(tmp), TEMP=str(tmp), PYTHONFAULTHANDLER="1")
     rc, listing, _ = _popen([sys.executable, str(Path(__file__).resolve()), "--list", module], env, 300)
     expected = [ln.strip() for ln in listing.splitlines() if ln.strip() and " " not in ln.strip()]
+    if rc == _MODULE_SKIPPED:
+        reason = next((ln.split(":", 1)[1].strip() for ln in listing.splitlines() if ln.startswith("module skipped:")), "")
+        return [{"id": module, "status": "skip", "message": reason[:400]}]
     if rc != 0:
         return [{"id": module, "status": "error", "message": "the module could not be imported",
                  "traceback": listing[-4000:]}]

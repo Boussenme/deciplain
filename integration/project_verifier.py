@@ -1200,7 +1200,7 @@ class IsolatedProjectVerifier:
             for rel, dest, content in validated:
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 tmp_path = dest.parent / f".tmp_promote_{dest.name}_{uuid.uuid4().hex[:8]}"
-                with open(tmp_path, "w", encoding="utf-8") as fh:
+                with open(tmp_path, "w", encoding="utf-8", newline="") as fh:  # byte-exact: no \r\n on Windows
                     fh.write(content)
                     fh.flush()
                     os.fsync(fh.fileno())

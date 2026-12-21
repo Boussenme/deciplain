@@ -331,5 +331,25 @@ class PromotionIsByteExactTests(unittest.TestCase):
             self.assertEqual((ws / "pkg" / "m.py").read_bytes(), original)
             self.assertFalse((ws / "pkg" / "n.py").exists())
 
+    def test_every_text_file_the_verifier_opens_keeps_its_line_endings(self):
+        """Linux never translates line endings, so the test above cannot see a text-mode open() there: this check
+        can. Every open() in the verifier that is not binary must pass newline=\"\"."""
+        import ast
+        src = Path(__file__).resolve().parent.parent / "integration" / "project_verifier.py"
+        tree = ast.parse(src.read_text(encoding="utf-8"))
+        offenders = []
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "open"):
+                continue
+            mode = node.args[1] if len(node.args) > 1 else next((k.value for k in node.keywords if k.arg == "mode"), None)
+            mode = mode.value if isinstance(mode, ast.Constant) else "r"
+            if "b" in mode:
+                continue
+            newline = next((k.value for k in node.keywords if k.arg == "newline"), None)
+            if not (isinstance(newline, ast.Constant) and newline.value == ""):
+                offenders.append(node.lineno)
+        self.assertEqual(offenders, [], "text-mode open() without newline=\"\" in project_verifier.py")
+
+
 if __name__ == "__main__":
     unittest.main()

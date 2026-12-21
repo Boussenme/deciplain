@@ -476,7 +476,13 @@ class DoctorTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td, NO_ARCHIVE, \
                 mock.patch.dict(os.environ, {"FLOODGATE_API_KEY": "sk-should-not-appear-1234567890", "DBUS_SESSION_BUS_ADDRESS": ""}):
-            rep = run_diagnostics(state_root=Path(td) / "state", probe_versions=False)
+            state = Path(td) / "state"
+            rep = run_diagnostics(state_root=state, probe_versions=False)
+        from backend.platform_support.local_ipc import socket_path_limit
+
+        # A deep temporary folder (as macOS gives) is too long for a local socket: then the doctor only explains where
+        # the socket lives instead, which still starts.
+        too_deep = os.name != "nt" and len(str(state / "launcher.sock").encode()) > socket_path_limit()
         text = json.dumps(rep) + format_report(rep)
         self.assertNotIn("sk-should-not-appear", text)
         assert_ready_except_unbuilt_interface(self, rep)
@@ -487,7 +493,10 @@ class DoctorTests(unittest.TestCase):
             import importlib.util
             self.assertEqual(ids["keyring"]["status"], "warning" if importlib.util.find_spec("dbus") else "missing")
             self.assertIn("environment variables", ids["keyring"]["fix"])
-        self.assertNotIn("state_path_length", ids)
+        if too_deep:
+            self.assertEqual(ids["state_path_length"]["status"], "info")
+        else:
+            self.assertNotIn("state_path_length", ids)
 
     @unittest.skipIf(os.name == "nt", "Windows uses named pipes, which have no path length limit")
     def test_the_doctor_explains_a_state_folder_too_deep_for_the_local_socket(self) -> None:

@@ -315,7 +315,11 @@ class NotionIntakeBacklogTests(unittest.TestCase):
         self.assertEqual(ctx.exception.outcome, "UNKNOWN")
         self.assertEqual(len([r for r in self.fake.requests if r["path"] == "/comments"]), 1)
         # Token appears nowhere in the project database.
-        dump = "\n".join(sqlite3.connect(self.db).iterdump())
+        conn = sqlite3.connect(self.db)
+        try:
+            dump = "\n".join(conn.iterdump())
+        finally:
+            conn.close()  # Windows cannot delete the folder while a connection is open
         self.assertNotIn(TOKEN, dump)
         self.assertNotIn("TESTTOKEN", dump)
 

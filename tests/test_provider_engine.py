@@ -141,7 +141,7 @@ class MockProvider:
                 self.end_headers()
                 try:
                     (self._stream_anthropic if anthropic else self._stream_openai)(body, mode)
-                except (BrokenPipeError, ConnectionResetError):
+                except ConnectionError:  # broken pipe, reset, or on Windows usually "aborted" (WinError 10053)
                     provider.client_gone.set()
                 self.close_connection = True
 
