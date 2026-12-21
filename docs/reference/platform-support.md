@@ -40,7 +40,13 @@ On every change, GitHub's free hosted Windows and macOS machines run:
 
 - the platform tests;
 - the security mechanism checks;
-- a build of the installer, followed by an install, start, status, stop and uninstall.
+- on Windows, a build of the installer, followed by a silent install, start, status, stop and uninstall, checking
+  that your data folder is kept;
+- on macOS (Apple Silicon and Intel), a build of the app and disk image, then the app from the disk image is started,
+  checked and stopped.
+
+For 0.1.0-rc.2, all of these passed on GitHub's hosted machines (Windows Server 2025, macOS 15). No real-device
+report exists yet.
 
 On Windows, the security mechanism checks cover:
 
