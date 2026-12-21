@@ -39,6 +39,16 @@ def _install():
         "imaplib.open", "nntplib.connect", "telnetlib.Telnet.open", "webbrowser.open",
     })
     state = {"generated_code_loaded": False}
+    import socket as _socket_module
+
+    # Where the system has no native socketpair (Windows), Python builds one from a listener and a connection on the
+    # loopback address, inside this process; asyncio does so for every event loop. Those calls reach nothing outside
+    # the process. They are recognised by the identity of the standard library's own code object, which code cannot
+    # fake by giving another function the same name or file.
+    socketpair_code = frozenset(
+        f.__code__ for f in (getattr(_socket_module, n, None) for n in ("_fallback_socketpair", "socketpair"))
+        if getattr(f, "__code__", None) is not None)
+    socketpair_events = frozenset({"socket.bind", "socket.connect", "socket.listen"})
 
     def path_of(code):
         name = code.co_filename
@@ -65,6 +75,12 @@ def _install():
         cap = capability(event, args)
         if cap is None or cap in permitted:
             return
+        if event in socketpair_events:
+            frame = getframe(0).f_back
+            while frame is not None:
+                if frame.f_code in socketpair_code:
+                    return
+                frame = frame.f_back
         frame, by_generated, by_project = getframe(0).f_back, False, False  # no caller at all: e.g. an exit handler
         while frame is not None:
             path = path_of(frame.f_code)

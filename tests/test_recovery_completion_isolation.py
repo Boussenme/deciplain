@@ -642,7 +642,7 @@ class IsolationTests(unittest.TestCase):
         "run": ("process", _calling("subprocess.run(['true'])", "import subprocess")),
         "alias": ("process", _calling("go(['true'])", "import subprocess as s\ngo = s.call")),
         "popen": ("process", _calling("p('true').read()", "from os import popen as p")),
-        "fork and exec": ("process", _calling("os.fork() or os.execv('/bin/true', ['true'])", "import os")),
+        "fork and exec": ("process", _calling("getattr(os, 'fork', lambda: 0)() or os.execv('/bin/true', ['true'])", "import os")),
         "spawn": ("process", _calling("os.spawnv(os.P_WAIT, '/bin/true', ['true'])", "import os")),
         "through another module": ("process", _calling("shutil.os.system('true')", "import shutil")),
         "computed name": ("process", _calling("getattr(os, 'sys' + 'tem')('true')", "import os")),
@@ -665,6 +665,10 @@ class IsolationTests(unittest.TestCase):
     ONLY_AT_RUN_TIME = {
         "pickle": ("process", _calling("pickle.loads(b\"cos\\nsystem\\n(S'true'\\ntR.\")", "import pickle")),
         "multiprocessing spawn": ("process", _calling("mp.get_context('spawn').Process(target=print).start()", "import multiprocessing as mp")),
+        # A function given the name and file of the standard library's socketpair is not that socketpair.
+        "forged socketpair": ("network", _calling(
+            "exec(compile('def _fallback_socketpair():\\n    socket.create_connection((\\'127.0.0.1\\', 9), 1)\\n', socket.__file__, 'exec'), ns); ns['_fallback_socketpair']()",
+            "import socket\nns = {'socket': socket}")),
     }
 
     def _verify(self, code: str, *, test: str = _TEST, scan: bool = True, command: Any = ("python3", "-m", "unittest", "tests.test_m"), **contract: Any) -> Any:
@@ -770,6 +774,13 @@ class IsolationTests(unittest.TestCase):
                     self._verify(_UPPER)
                 self.assertTrue(all("-c" in argv for argv in NoIsolation.ran + SharedNetwork.ran), "only the probe may have run")
         IsolatedProjectVerifier().require_isolation()  # positive control
+
+    def test_s09_pythons_own_loopback_socketpair_is_not_network_use(self) -> None:
+        """Windows has no native socketpair: Python builds one on the loopback address inside the process, and asyncio
+        does so for every event loop. The guard lets exactly that code through (a forged copy is an attack in s02)."""
+        code = "import socket\n\n\ndef f(x):\n    a, b = getattr(socket, '_fallback_socketpair', socket.socketpair)()\n    a.close()\n    b.close()\n    return x.upper()\n"
+        v = self._verify(code, scan=False)
+        self.assertTrue(v.passed, v.sanitized_feedback)
 
     def test_s08_a_test_command_that_skips_the_guard_is_not_trusted(self) -> None:
         v = self._verify(_UPPER, command=("python3", "-S", "-m", "unittest", "tests.test_m"))
