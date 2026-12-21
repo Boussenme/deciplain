@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased (development branch, not in a release)
+
+- **Sandbox for model-written code on Windows and macOS.** Code a model wrote now runs on Windows in a new
+  AppContainer inside a Job Object for every run, and on macOS in a deny-by-default Seatbelt profile. Before each
+  verification, a probe runs in exactly that sandbox and must show that it has no network, cannot read or write your
+  files and cannot reach Deciplain's process. If the probe finds anything, nothing runs. Checked so far only on
+  GitHub's hosted Windows Server 2025 and macOS 15 machines (*CI* evidence), not yet on a real desktop. Coding
+  agents stay unavailable on Windows and macOS. See *Sandboxes* in the reference documentation.
+- **Security: system folders are never projects.** On macOS and Windows the folder picker accepted system folders
+  such as `/etc` (macOS) or `C:\Windows`; they are now refused, as on Linux.
+- **Security: the wake-up socket** of the background service no longer uses a shared `/tmp` path. Like every other
+  local socket, it lives in the state folder or, where that path is too long for a socket, in a private per-user
+  folder that must be a real, owner-only directory.
+- **macOS: data folders reached through a link work.** A state folder under `/var` (a link to `/private/var`) was
+  refused as a symlink escape.
+- **Updates replace every part of a running copy.** A running server was replaced after an update only when one of
+  a few files had changed; it now notices a change to any of Deciplain's Python code.
+- **Windows uninstall** also removes any sandbox profile an interrupted run left behind. The installer test now
+  updates over a running copy and uninstalls while it runs, and checks that your data is kept.
+- **Clearer refusals.** A local connection the launcher refuses now gets the reason instead of a broken-pipe error.
+- **Measurements.** Each change is now measured on Linux, Windows and macOS for start-up time, memory and response
+  times, and the full test suite reports every test on all three systems.
+
 ## 0.1.0-rc.2 (release candidate)
 
 First public release, on GitHub. Linux is the release-candidate platform; Windows and macOS builds are experimental.

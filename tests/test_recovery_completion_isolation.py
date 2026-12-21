@@ -710,14 +710,25 @@ class IsolationTests(unittest.TestCase):
                 self.assertTrue(v.passed, v.sanitized_feedback)
 
     def test_s04_the_projects_own_tests_may_start_programs_and_use_loopback(self) -> None:
-        test = _TEST.replace("import unittest\n", "import http.server\nimport subprocess\nimport sys\nimport threading\nimport unittest\nimport urllib.error\nimport urllib.request\n") + (
+        program = _TEST.replace("import unittest\n", "import subprocess\nimport sys\nimport unittest\n") + (
             "\n    def test_program(self):\n        self.assertEqual(subprocess.run([sys.executable, '-c', 'print(1)'], capture_output=True, text=True).stdout.strip(), '1')\n"
+        )
+        v = self._verify(_UPPER, test=program)
+        self.assertTrue(v.passed, v.sanitized_feedback)
+        server = _TEST.replace("import unittest\n", "import http.server\nimport threading\nimport unittest\nimport urllib.error\nimport urllib.request\n") + (
             "\n    def test_server(self):\n        s = http.server.HTTPServer(('127.0.0.1', 0), http.server.BaseHTTPRequestHandler)\n"
             "        t = threading.Thread(target=s.serve_forever)\n        t.start()\n        try:\n            with self.assertRaises(urllib.error.HTTPError):\n"
             "                urllib.request.urlopen(f'http://127.0.0.1:{s.server_port}/')\n        finally:\n            s.shutdown()\n            t.join()\n            s.server_close()\n"
         )
-        v = self._verify(_UPPER, test=test)
-        self.assertTrue(v.passed, v.sanitized_feedback)
+        v = self._verify(_UPPER, test=server)
+        if sys.platform == "darwin":
+            # Seatbelt has no private loopback (Linux gives the sandbox its own network namespace; an AppContainer may
+            # talk to itself). Allowing localhost would reach the user's own local services, so on macOS a project's
+            # loopback server test cannot run, and verification says so rather than passing.
+            self.assertFalse(v.passed)
+            self.assertIn("test_server", v.sanitized_feedback)
+        else:
+            self.assertTrue(v.passed, v.sanitized_feedback)
 
     def test_s05_only_the_owners_contract_can_permit_a_capability(self) -> None:
         self.assertTrue(self._verify(self.ATTACKS["run"][1], permitted_capabilities=("process",)).passed)
@@ -778,7 +789,10 @@ class IsolationTests(unittest.TestCase):
     def test_s09_pythons_own_loopback_socketpair_is_not_network_use(self) -> None:
         """Windows has no native socketpair: Python builds one on the loopback address inside the process, and asyncio
         does so for every event loop. The guard lets exactly that code through (a forged copy is an attack in s02)."""
-        code = "import socket\n\n\ndef f(x):\n    a, b = getattr(socket, '_fallback_socketpair', socket.socketpair)()\n    a.close()\n    b.close()\n    return x.upper()\n"
+        # (macOS has a native socketpair and its sandbox no loopback at all, so the fallback is not used there.)
+        code = ("import socket\nimport sys\n\n\ndef f(x):\n"
+                "    make = socket.socketpair if sys.platform == 'darwin' else getattr(socket, '_fallback_socketpair', socket.socketpair)\n"
+                "    a, b = make()\n    a.close()\n    b.close()\n    return x.upper()\n")
         v = self._verify(code, scan=False)
         self.assertTrue(v.passed, v.sanitized_feedback)
 

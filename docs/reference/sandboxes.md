@@ -46,6 +46,9 @@ all capabilities dropped; `prlimit` resource limits.
   deleted after the run, and the uninstaller removes any profile an interrupted run left behind.
 - **The Python runtime** is opened to Deciplain's sandboxes through one capability that only they hold, the
   approach Chromium uses for its own sandbox. This adds one read-only access entry to Deciplain's runtime folder.
+- **Private folders work inside.** Python on Windows gives a folder created with `mode=0o700` (as
+  `tempfile.mkdtemp` does) an access list that names only your user, which an AppContainer cannot use. Inside the
+  sandbox such a folder takes the access list of the run's own private folder instead.
 - **A Job Object** ends every process of the run when the run ends or Deciplain stops, limits the number of
   processes, memory per process and CPU time, and blocks the clipboard, desktop switching, global atoms and system
   settings.
@@ -65,8 +68,14 @@ files, no core dumps.
 
 The same kind of probe runs before every verification.
 
-**Differences from Linux, stated plainly:** macOS does not enforce a memory limit or a per-run process limit the way
-Linux does, and a process that starts a new session could outlive the run (it still has no network and no files).
+**Differences from Linux, stated plainly:**
+
+- macOS does not enforce a memory limit or a per-run process limit the way Linux does, and a process that starts a
+  new session could outlive the run (it still has no network and no files).
+- There is no private loopback network. On Linux the sandbox has its own, and on Windows an AppContainer may talk to
+  itself; on macOS, allowing `localhost` would also reach the services running on your computer. So a project whose
+  own tests start a local server (for example an HTTP server on `127.0.0.1`) fails verification on macOS, with the
+  test named, instead of being given that access.
 `sandbox-exec` is marked deprecated by Apple but is enforced by the same kernel sandbox Apple's own apps use; if a
 future macOS removes it, the probe fails and model-written code stops running there.
 
