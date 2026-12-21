@@ -66,6 +66,8 @@ class _Recorder(unittest.TestResult):
 
     def stopTest(self, test):
         faulthandler.cancel_dump_traceback_later()
+        self.out.write(json.dumps({"id": test.id(), "status": "stopped"}) + "\n")
+        self.out.flush()
         super().stopTest(test)
 
     def addSuccess(self, test):
@@ -161,6 +163,11 @@ def run_module(module: str, work: Path, test_timeout: float, module_timeout: flo
             rec = json.loads(line)
             if rec["status"] == "started":
                 started = rec["id"]
+            elif rec["status"] == "stopped":
+                if rec["id"] not in finished:  # only subtests reported: they failed (listed separately)
+                    finished[rec["id"]] = {"id": rec["id"], "status": "fail",
+                                           "message": "one or more subtests failed (listed separately)"}
+                started = None
             else:
                 if rec["id"] not in finished or finished[rec["id"]]["status"] in ("pass",):
                     finished[rec["id"]] = rec
