@@ -1,8 +1,8 @@
 """Runs INSIDE the verification sandbox, as `sitecustomize`, before any project or generated code is imported.
 
 Stops generated code at the moment it tries to start a program, use the network or load native code, however the
-call was written. It is the second barrier: the first one is bubblewrap, which has no network and nothing of the
-host to reach. Code in the same process can in principle defeat an in-process guard, so never rely on it alone.
+call was written. It is the second barrier: the first one is the operating-system sandbox (bubblewrap on Linux, an
+AppContainer on Windows, Seatbelt on macOS), which has no network and nothing of the host to reach. Code in the same process can in principle defeat an in-process guard, so never rely on it alone.
 """
 
 
@@ -14,15 +14,16 @@ def _install():
 
     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "policy.json"), encoding="utf-8") as fh:
         policy = json.load(fh)
-    root = policy["root"].rstrip("/") + "/"
-    generated = frozenset(policy["generated_files"])
+    normcase, normpath, isabs, join, sep = os.path.normcase, os.path.normpath, os.path.isabs, os.path.join, os.sep
+    root = normcase(normpath(policy["root"])).rstrip(sep) + sep  # POSIX: "/work/repo/"; Windows: the real folder
+    generated = frozenset(normcase(normpath(g)) for g in policy["generated_files"])
     permitted = frozenset(policy["permitted_capabilities"])
     marker = policy["marker"]
     fd = os.dup(2)  # kept, so that output capturing or redirection by the tests cannot hide a report
-    write, leave, getframe, normpath, getpid = os.write, os._exit, sys._getframe, os.path.normpath, os.getpid
+    write, leave, getframe, getpid = os.write, os._exit, sys._getframe, os.getpid
     process_events = frozenset({
         "subprocess.Popen", "os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.startfile", "os.forkpty", "pty.spawn",
-        "_posixsubprocess.fork_exec",
+        "_posixsubprocess.fork_exec", "_winapi.CreateProcess",
     })
     network_events = frozenset({
         "urllib.Request", "http.client.connect", "http.client.send", "ftplib.connect", "smtplib.connect", "poplib.connect",
@@ -32,7 +33,7 @@ def _install():
 
     def path_of(code):
         name = code.co_filename
-        return name if name.startswith("/") else normpath(root + name)
+        return normcase(name) if isabs(name) else normcase(normpath(join(root, name)))
 
     def capability(event, args):
         if event in process_events:
@@ -70,15 +71,18 @@ def _install():
 
     sys.addaudithook(check)
 
-    import _posixsubprocess  # multiprocessing uses it directly and Python raises no audit event for it
+    try:
+        import _posixsubprocess  # multiprocessing uses it directly and Python raises no audit event for it
+    except ImportError:  # Windows: processes start through _winapi.CreateProcess, which raises an audit event
+        _posixsubprocess = None
+    if _posixsubprocess is not None:
+        start_program = _posixsubprocess.fork_exec
 
-    start_program = _posixsubprocess.fork_exec
+        def fork_exec(*args):
+            check("_posixsubprocess.fork_exec", args)
+            return start_program(*args)
 
-    def fork_exec(*args):
-        check("_posixsubprocess.fork_exec", args)
-        return start_program(*args)
-
-    _posixsubprocess.fork_exec = fork_exec
+        _posixsubprocess.fork_exec = fork_exec
 
     if os.environ.get("DECIPLAIN_SANDBOX_CHILD") != "1":
         os.environ["DECIPLAIN_SANDBOX_CHILD"] = "1"

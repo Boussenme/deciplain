@@ -700,15 +700,26 @@ def _import_sandbox():
     private benchmark archive being installed. On a system without a sandbox for model-written code (today: anything
     but Linux) it is refused, so nothing runs unisolated."""
     from backend.platform_support import PlatformFeatureUnavailable
-    from backend.platform_support.sandbox import CANDIDATE_CODE, isolation_backend
+    from backend.platform_support.sandbox import candidate_sandbox_module
 
     try:
-        isolation_backend(CANDIDATE_CODE)
+        return candidate_sandbox_module()
     except PlatformFeatureUnavailable as exc:
         raise IsolationUnavailable(str(exc)) from exc
-    from integration import candidate_sandbox
 
-    return candidate_sandbox
+
+def _visible_repo_root(sandbox: Any, iso_repo: Path) -> str:
+    """Where generated code sees the project copy: /work/repo inside bubblewrap, the real folder in the Windows and
+    macOS sandboxes (they have no separate file-system view)."""
+    from backend.platform_support.sandbox import is_native_sandbox
+
+    return sandbox.visible_path(str(iso_repo), "/work/repo") if is_native_sandbox(sandbox) else "/work/repo"
+
+
+def _sandbox_name(sandbox: Any) -> str:
+    from backend.platform_support.sandbox import is_native_sandbox
+
+    return sandbox.NAME if is_native_sandbox(sandbox) else "bubblewrap"
 
 
 def _sanitize_output(text: str) -> str:
@@ -1004,7 +1015,8 @@ class IsolatedProjectVerifier:
             feedback_lines: List[str] = []
 
             guard_dir = Path(tmp) / "guard"
-            marker = prepare_guard(guard_dir, generated_files=sorted(extracted), permitted=contract.permitted_capabilities)
+            marker = prepare_guard(guard_dir, generated_files=sorted(extracted), permitted=contract.permitted_capabilities,
+                                   root=_visible_repo_root(sandbox, iso_repo))
             policy_violations: List[str] = []
             binds = [(str(iso_repo), "/work/repo", False), (str(guard_dir), "/work/guard", False)]
             for kind, argv in all_cmds:
@@ -1058,7 +1070,7 @@ class IsolatedProjectVerifier:
 
             overall_pass = (len(blockers) == 0) and (total_tests > 0) and (total_passed == total_tests)
             sanitized_fb = (
-                f"All {total_passed}/{total_tests} isolated bubblewrap checks passed with 0 regressions."
+                f"All {total_passed}/{total_tests} isolated {_sandbox_name(sandbox)} checks passed with 0 regressions."
                 if overall_pass
                 else "\n".join(feedback_lines)
             )

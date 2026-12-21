@@ -59,6 +59,14 @@ from backend.platform_support.file_security import ensure_private_dir
 DEFAULT_ORCHESTRATOR_HOST = "127.0.0.1"
 DEFAULT_ORCHESTRATOR_PORT = 8000
 LAUNCHER_SOCKET_NAME = "launcher.sock"
+
+
+def launcher_socket_path(state_root: Path, *, create: bool = False) -> Path:
+    """`<state_root>/launcher.sock`, or a checked owner-only per-user folder when that path is longer than the system
+    allows for a Unix socket (macOS: 103 bytes). Windows uses the state folder's named pipe instead."""
+    from backend.platform_support.local_ipc import private_socket_path
+
+    return private_socket_path(Path(state_root), LAUNCHER_SOCKET_NAME, create=create)
 SERVER_LOCK_NAME = "server.lock"
 SERVER_PID_NAME = "server.pid"
 
@@ -180,7 +188,7 @@ class LauncherIpcServer:
         self.bind_port = int(bind_port)
         self.expected_uid = int(expected_uid) if expected_uid is not None else current_user_id()
         self.peer_uid_reader = peer_uid_reader or _read_so_peercred
-        self.socket_path = self.runtime.state_root / LAUNCHER_SOCKET_NAME
+        self.socket_path = launcher_socket_path(self.runtime.state_root, create=not named_pipes_available())
         self.pipe_name = pipe_name_for(self.runtime.state_root)  # Windows transport
         self._pipe: Optional[PipeListener] = None
         self._sock: Optional[socket.socket] = None

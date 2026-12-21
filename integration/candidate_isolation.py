@@ -157,14 +157,16 @@ def is_python_file(rel: str, text: str) -> bool:
 # ---------------------------------------------------------------- 2. the guard inside the sandbox
 
 
-def prepare_guard(directory: Path, *, generated_files: Sequence[str], permitted: Sequence[str]) -> str:
-    """Writes the guard and its policy; returns the marker its reports start with."""
+def prepare_guard(directory: Path, *, generated_files: Sequence[str], permitted: Sequence[str],
+                  root: str = "/work/repo") -> str:
+    """Writes the guard and its policy; returns the marker its reports start with. `root` is where the sandboxed
+    process sees the project copy."""
     marker = f"DECIPLAIN-GUARD-{uuid.uuid4().hex}"
     directory.mkdir(parents=True)
     shutil.copyfile(GUARD_SOURCE, directory / "sitecustomize.py")
     (directory / "policy.json").write_text(
         json.dumps({
-            "root": "/work/repo", "generated_files": [os.path.normpath(f"/work/repo/{f}") for f in generated_files],
+            "root": root, "generated_files": [os.path.normpath(os.path.join(root, f)) for f in generated_files],
             "permitted_capabilities": list(permitted), "marker": marker,
         }),
         encoding="utf-8",
@@ -206,7 +208,13 @@ _EXPECTED_TOP = {"bin", "dev", "etc", "lib", "lib64", "proc", "tmp", "usr", "wor
 
 
 def isolation_problems(sandbox: Any, probe_dir: Path) -> List[str]:
-    """Runs a harmless probe in the same sandbox and compares what it sees with the host. Empty means isolated."""
+    """Runs a harmless probe in the same sandbox and compares what it sees with the host. Empty means isolated.
+    Deciplain's Windows and macOS sandboxes bring their own probe (identified by module identity, never by duck
+    typing: a replaced sandbox cannot supply its own verdict)."""
+    from backend.platform_support.sandbox import is_native_sandbox
+
+    if is_native_sandbox(sandbox):
+        return sandbox.isolation_problems(probe_dir)
     try:
         res = sandbox.run(binds=[(str(probe_dir), "/work/repo", False)], argv=["python3", "-I", "-c", _PROBE], timeout=20, chdir="/work/repo")
         if res.get("returncode") != 0:

@@ -1,0 +1,250 @@
+"""Step X5: cross-platform defects found by the full suite on Windows and macOS, fixed at their root."""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import socket
+import stat
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+from backend.platform_support import host_platform, WINDOWS
+
+
+@unittest.skipIf(os.name == "nt", "symlinks need extra rights on Windows")
+class StateRootSpelledThroughALinkTests(unittest.TestCase):
+    """macOS keeps temporary and some user folders behind /var -> /private/var; Fedora Silverblue links /home. A path
+    spelled through such a link is still inside the state folder."""
+
+    def setUp(self) -> None:
+        self.td = tempfile.TemporaryDirectory()
+        base = Path(self.td.name).resolve()
+        (base / "real" / "state" / "projects").mkdir(parents=True)
+        (base / "alias").symlink_to(base / "real")
+        (base / "outside").mkdir()
+        self.root = (base / "real" / "state").resolve()
+        self.alias_root = base / "alias" / "state"
+        self.base = base
+
+    def tearDown(self) -> None:
+        self.td.cleanup()
+
+    def test_a_link_above_the_state_folder_is_not_an_escape(self) -> None:
+        from backend.orchestrator_security import _path_has_escaping_symlink
+
+        self.assertFalse(_path_has_escaping_symlink(self.alias_root / "projects" / "p.db", self.root))
+        self.assertFalse(_path_has_escaping_symlink(self.root / "projects" / "p.db", self.root))
+
+    def test_a_link_inside_the_state_folder_that_leads_out_is_still_refused(self) -> None:
+        from backend.orchestrator_security import _path_has_escaping_symlink
+
+        (self.root / "projects" / "evil").symlink_to(self.base / "outside")
+        self.assertTrue(_path_has_escaping_symlink(self.alias_root / "projects" / "evil" / "p.db", self.root))
+        self.assertTrue(_path_has_escaping_symlink(self.root / "projects" / "evil" / "p.db", self.root))
+        (self.root / "projects" / "to_fs_root").symlink_to("/")
+        self.assertTrue(_path_has_escaping_symlink(self.root / "projects" / "to_fs_root" / "etc" / "passwd", self.root))
+
+    def test_a_link_back_into_the_state_folder_is_harmless(self) -> None:
+        from backend.orchestrator_security import _path_has_escaping_symlink
+
+        (self.root / "projects" / "loop").symlink_to(self.root)
+        self.assertFalse(_path_has_escaping_symlink(self.root / "projects" / "loop" / "p.db", self.root))
+
+    def test_the_registry_accepts_a_database_registered_through_the_link(self) -> None:
+        from backend.orchestrator_security import ExplicitProjectRegistry
+
+        reg = ExplicitProjectRegistry(self.alias_root)
+        got = reg._validate_contained_path(self.alias_root / "projects" / "p.db", kind="db_path")
+        self.assertEqual(got, self.root / "projects" / "p.db")
+        (self.root / "projects" / "evil").symlink_to(self.base / "outside")
+        with self.assertRaisesRegex(PermissionError, "SYMLINK_ESCAPE_FORBIDDEN"):
+            reg._validate_contained_path(self.alias_root / "projects" / "evil" / "p.db", kind="db_path")
+
+
+@unittest.skipIf(host_platform() == WINDOWS, "Windows uses named pipes")
+class LocalSocketPathTests(unittest.TestCase):
+    """A Unix socket path may be at most 107 bytes on Linux and 103 on macOS. A deeper state folder keeps its sockets
+    in a private per-user folder that must be a real, owner-only directory of this user."""
+
+    def setUp(self) -> None:
+        # a short base, as /run/user/<uid> or macOS's per-user temporary folder would be
+        self.td = tempfile.TemporaryDirectory(prefix="x5s_", dir="/tmp")
+        self.tmp = Path(self.td.name).resolve()
+        self.env = mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": ""})
+        self.env.start()
+        self.gettmp = mock.patch("tempfile.gettempdir", return_value=str(self.tmp))
+        self.gettmp.start()
+
+    def tearDown(self) -> None:
+        self.gettmp.stop()
+        self.env.stop()
+        self.td.cleanup()
+
+    def test_a_short_state_folder_keeps_its_socket(self) -> None:
+        from backend.platform_support.local_ipc import private_socket_path
+
+        self.assertEqual(private_socket_path(self.tmp / "s", "launcher.sock"), self.tmp / "s" / "launcher.sock")
+
+    def test_a_deep_state_folder_uses_a_private_folder_that_server_and_client_agree_on(self) -> None:
+        from backend.orchestrator_server import launcher_socket_path
+        from backend.platform_support.local_ipc import socket_path_limit
+
+        deep = self.tmp / ("d" * 120) / "state"
+        client = launcher_socket_path(deep)  # clients never create the folder
+        self.assertFalse(client.parent.exists())
+        server = launcher_socket_path(deep, create=True)
+        self.assertEqual(client, server)
+        self.assertNotEqual(server.parent, deep)
+        self.assertLessEqual(len(os.fsencode(str(server))), socket_path_limit())
+        st = os.lstat(server.parent)
+        self.assertTrue(stat.S_ISDIR(st.st_mode))
+        self.assertEqual(st.st_mode & 0o077, 0)
+        self.assertEqual(st.st_uid, os.getuid())
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.bind(str(server))  # the system accepts it
+
+    def test_a_folder_someone_else_prepared_is_refused(self) -> None:
+        from backend.platform_support.local_ipc import private_socket_path
+
+        deep = self.tmp / ("d" * 120) / "state"
+        folder = private_socket_path(deep, "x.sock", create=False).parent
+        folder.mkdir(mode=0o777)
+        os.chmod(folder, 0o777)
+        with self.assertRaisesRegex(PermissionError, "SOCKET_DIR_INSECURE"):
+            private_socket_path(deep, "x.sock")
+        folder.rmdir()
+        (self.tmp / "elsewhere").mkdir(mode=0o700)
+        folder.symlink_to(self.tmp / "elsewhere")
+        with self.assertRaisesRegex(PermissionError, "SOCKET_DIR_INSECURE"):
+            private_socket_path(deep, "x.sock")
+
+    def test_the_wakeup_socket_uses_the_same_rule(self) -> None:
+        from integration.local_execution_service import _resolve_wake_socket_path
+
+        deep = self.tmp / ("d" * 120) / "state"
+        deep.mkdir(parents=True)
+        p = _resolve_wake_socket_path(deep)
+        self.assertEqual(p.name, "service.wake.sock")
+        self.assertTrue(p.parent.name.startswith(f"deciplain-{os.getuid()}-"))
+        self.assertEqual(os.lstat(p.parent).st_mode & 0o077, 0)
+
+
+NATIVE = sys.platform in ("win32", "darwin")
+
+
+@unittest.skipUnless(NATIVE, "runs only on a real Windows or macOS system (CI or a real computer)")
+class NativeSandboxTests(unittest.TestCase):
+    """The Windows (AppContainer + Job Object) and macOS (Seatbelt) sandboxes for model-written code."""
+
+    def setUp(self) -> None:
+        from backend.platform_support.sandbox import candidate_sandbox_module
+
+        self.box = candidate_sandbox_module()
+        self.td = tempfile.TemporaryDirectory(prefix="x5n_")
+        self.repo = Path(self.td.name) / "repo"
+        self.repo.mkdir()
+
+    def tearDown(self) -> None:
+        self.td.cleanup()
+
+    def _run(self, code: str, timeout: float = 60):
+        (self.repo / "main.py").write_text(code, encoding="utf-8")
+        return self.box.run([(str(self.repo), "/work/repo", False)], ["python3", "/work/repo/main.py"], timeout,
+                            chdir="/work/repo")
+
+    def test_the_probe_finds_nothing_reachable(self) -> None:
+        self.assertEqual(self.box.isolation_problems(self.repo), [])
+
+    def test_the_verifier_accepts_the_sandbox_before_running_anything(self) -> None:
+        from integration.project_verifier import IsolatedProjectVerifier
+
+        IsolatedProjectVerifier().require_isolation()
+
+    def test_ordinary_code_runs_and_its_output_comes_back(self) -> None:
+        res = self._run("import json, os, sys\nprint(json.dumps({'cwd': os.getcwd(), 'ok': 1}))\n"
+                        "sys.stderr.write('to stderr')\n")
+        self.assertEqual(res["returncode"], 0, res["stderr"])
+        self.assertIn('"ok": 1', res["stdout"])
+        self.assertIn("to stderr", res["stderr"])
+
+    def test_a_run_that_takes_too_long_is_ended(self) -> None:
+        import time
+
+        t0 = time.monotonic()
+        res = self._run("import time\ntime.sleep(60)\n", timeout=3)
+        self.assertTrue(res["timed_out"])
+        self.assertIsNone(res["returncode"])
+        self.assertLess(time.monotonic() - t0, 30)
+
+    def test_nothing_the_run_started_outlives_it(self) -> None:
+        import time
+
+        marker = Path(self.td.name) / "alive.txt"  # outside the sandbox: only the parent can look
+        res = self._run(
+            "import subprocess, sys\n"
+            "p = subprocess.Popen([sys.executable, '-c', 'import time, os\\nwhile True: time.sleep(0.2)'])\n"
+            "print(p.pid, flush=True)\n")
+        self.assertEqual(res["returncode"], 0, res["stderr"])
+        child = int(res["stdout"].split()[0])
+        time.sleep(1.5)
+        from backend.platform_support.processes import pid_alive_same_user
+
+        self.assertFalse(pid_alive_same_user(child), "a process started in the sandbox survived the run")
+        self.assertFalse(marker.exists())
+
+    def test_the_project_copy_is_read_only_and_the_temporary_folder_is_private(self) -> None:
+        res = self._run(
+            "import os, tempfile\n"
+            "try:\n    open('written.txt', 'w').write('x'); print('repo-writable')\nexcept OSError: print('repo-ro')\n"
+            "d = tempfile.mkdtemp(); open(os.path.join(d, 'a'), 'w').write('x'); print('tmp-ok')\n")
+        self.assertEqual(res["returncode"], 0, res["stderr"])
+        self.assertIn("repo-ro", res["stdout"])
+        self.assertIn("tmp-ok", res["stdout"])
+        self.assertFalse((self.repo / "written.txt").exists())
+
+
+@unittest.skipUnless(sys.platform == "win32", "Windows only")
+class WindowsSandboxDetailTests(unittest.TestCase):
+    def test_each_run_gets_its_own_appcontainer_and_leaves_no_profile_behind(self) -> None:
+        from backend.platform_support import sandbox_windows as sw
+
+        seen = []
+        real = sw._AppContainer
+
+        class Recording(real):
+            def __init__(self) -> None:
+                super().__init__()
+                seen.append(self.sid_string)
+
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(sw, "_AppContainer", Recording):
+            for _ in range(2):
+                res = sw.run([(td, "/work/repo", False)], ["python3", "-c", "print(1)"], 60, chdir="/work/repo")
+                self.assertEqual(res["returncode"], 0, res["stderr"])
+        self.assertEqual(len(set(seen)), 2)
+        self.assertEqual(sw.remove_leftover_profiles(), 0)
+
+    def test_the_job_limits_memory(self) -> None:
+        from backend.platform_support import sandbox_windows as sw
+
+        with tempfile.TemporaryDirectory() as td:
+            res = sw.run([(td, "/work/repo", False)],
+                         ["python3", "-c", "b = bytearray(3 * 1024 ** 3); print('allocated')"], 120, chdir="/work/repo")
+        self.assertNotEqual(res["returncode"], 0)
+        self.assertNotIn("allocated", res["stdout"])
+
+
+@unittest.skipUnless(sys.platform == "darwin", "macOS only")
+class MacSandboxDetailTests(unittest.TestCase):
+    def test_the_profile_denies_by_default_and_names_no_user_folder(self) -> None:
+        from backend.platform_support import sandbox_macos as sm
+
+        prof = sm.profile(["/private/tmp/ro"], ["/private/tmp/rw"])
+        self.assertIn("(deny default)", prof)
+        self.assertNotIn("network", prof)
+        self.assertNotIn(str(Path.home()), prof.replace(str(Path(sys.base_prefix).resolve()), ""))
+
+
+if __name__ == "__main__":
+    unittest.main()

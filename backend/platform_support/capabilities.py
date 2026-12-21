@@ -20,10 +20,11 @@ EVIDENCE_LEVELS = ("simulated", "emulated", "ci", "real-device")
 
 # feature -> {platform: (implemented, mechanism or the step that brings it)}
 _FEATURES: Dict[str, Dict[str, Tuple[bool, str]]] = {
-    "sandbox_candidate_code": {LINUX: (True, "bubblewrap"), MACOS: (False, "Seatbelt (Step X4)"),
-                               WINDOWS: (False, "AppContainer + Job Object (Step X5)")},
-    "sandbox_external_agents": {LINUX: (True, "bubblewrap"), MACOS: (False, "Seatbelt (Step X4)"),
-                                WINDOWS: (False, "AppContainer or a dedicated user (Step X5)")},
+    "sandbox_candidate_code": {LINUX: (True, "bubblewrap"), MACOS: (True, "Seatbelt (sandbox-exec)"),
+                               WINDOWS: (True, "AppContainer + Job Object")},
+    "sandbox_external_agents": {LINUX: (True, "bubblewrap"),
+                                MACOS: (False, "Seatbelt with network: designed, waits for a real-agent test"),
+                                WINDOWS: (False, "AppContainer with internetClient: designed, waits for a real-agent test")},
     "credential_store": {LINUX: (True, "Secret Service (KDE Wallet, GNOME Keyring)"), MACOS: (True, "login Keychain"),
                          WINDOWS: (True, "Windows Credential Manager")},
     "owner_only_files": {LINUX: (True, "POSIX permissions"), MACOS: (True, "POSIX permissions"),

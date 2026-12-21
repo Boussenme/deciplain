@@ -396,7 +396,11 @@ def _is_canonically_contained(candidate: Path, root: Path) -> bool:
 
 
 def _path_has_escaping_symlink(path: Path, root: Path) -> bool:
-    """Checks both the path and every existing component under root for symlink escapes outside root."""
+    """Checks both the path and every existing component under root for symlink escapes outside root.
+
+    The walk stops at the component that is the root itself, however it is spelled: links above the root (macOS's
+    /var -> /private/var, a symlinked /home) only say where the root lives, which was checked when it was chosen. Every
+    link below the root is still checked, and so is where the whole path finally resolves."""
     root_res = root.resolve(strict=False)
     cur = path
     checked: Set[Path] = set()
@@ -404,6 +408,8 @@ def _path_has_escaping_symlink(path: Path, root: Path) -> bool:
         if cur in checked:
             break
         checked.add(cur)
+        if cur == root or cur.resolve(strict=False) == root_res:
+            break
         if cur.is_symlink():
             target_res = cur.resolve(strict=False)
             if not _is_canonically_contained(target_res, root_res):

@@ -228,7 +228,7 @@ class SimulatedOtherSystemsTests(unittest.TestCase):
                 info = capabilities.summary()
                 self.assertFalse(info["supported"])
                 feats = {f["feature"]: f for f in info["features"]}
-                self.assertFalse(feats["sandbox_candidate_code"]["implemented"])
+                self.assertTrue(feats["sandbox_candidate_code"]["implemented"])  # X5; evidence stays "simulated"
                 self.assertFalse(feats["sandbox_external_agents"]["implemented"])
                 self.assertFalse(feats["sign_in_window"]["implemented"])
                 self.assertTrue(all(f["verified_on"] == "" for f in info["features"]), "nothing is verified there")

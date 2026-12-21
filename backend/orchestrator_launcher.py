@@ -51,6 +51,7 @@ from backend.orchestrator_server import (
     DEFAULT_ORCHESTRATOR_HOST,
     DEFAULT_ORCHESTRATOR_PORT,
     LAUNCHER_SOCKET_NAME,
+    launcher_socket_path,
     SERVER_PID_NAME,
     send_launcher_ipc_request,
 )
@@ -130,7 +131,7 @@ def verify_running_server_identity(
     resolved_root = state_root.expanduser().resolve()
     _assert_not_protected_state_location(resolved_root)
     expected_root_hash = state_root_sha256(resolved_root)
-    sock_path = resolved_root / LAUNCHER_SOCKET_NAME
+    sock_path = launcher_socket_path(resolved_root)
 
     ipc_ping: Optional[Dict[str, Any]] = None
     if sock_path.exists() or sock_path.is_symlink() or named_pipes_available():  # Windows: the owner-only pipe
@@ -346,7 +347,7 @@ def arm_browser_handoff(
     bind_port = int(port)
     resolved_root = state_root.expanduser().resolve()
     expected_origin = f"http://{f'[{bind_host}]' if ':' in bind_host else bind_host}:{bind_port}"
-    sock_path = resolved_root / LAUNCHER_SOCKET_NAME
+    sock_path = launcher_socket_path(resolved_root)
     kr = keyring or default_keyring()
 
     store = TrustedDeviceStore(resolved_root, clock_fn=clock_fn)
@@ -647,7 +648,7 @@ def auto_enroll_first_launch_device(
     bind_port = int(port)
     resolved_root = state_root.expanduser().resolve()
     expected_origin = f"http://{f'[{bind_host}]' if ':' in bind_host else bind_host}:{bind_port}"
-    sock_path = resolved_root / LAUNCHER_SOCKET_NAME
+    sock_path = launcher_socket_path(resolved_root)
     kr = keyring or default_keyring()
 
     TrustedDeviceStore(resolved_root, clock_fn=clock_fn)

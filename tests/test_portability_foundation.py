@@ -486,6 +486,15 @@ class DoctorTests(unittest.TestCase):
         with NO_ARCHIVE, mock.patch.dict(os.environ, {"DBUS_SESSION_BUS_ADDRESS": ""}):
             rep = run_diagnostics(state_root=deep, probe_versions=False)
         ids = {c["id"]: c for c in rep["checks"]}
+        # The socket then lives in a private per-user folder, so a deep state folder still starts.
+        self.assertEqual(ids["state_path_length"]["status"], "info")
+        self.assertIn("deciplain-", ids["state_path_length"]["detail"])
+        from backend.platform_support import local_ipc
+
+        with NO_ARCHIVE, mock.patch.dict(os.environ, {"DBUS_SESSION_BUS_ADDRESS": ""}), \
+                mock.patch.object(local_ipc, "socket_path_limit", return_value=12):
+            rep = run_diagnostics(state_root=deep, probe_versions=False)
+        ids = {c["id"]: c for c in rep["checks"]}
         self.assertEqual(ids["state_path_length"]["status"], "missing")
         self.assertFalse(rep["ready_to_start"])
 

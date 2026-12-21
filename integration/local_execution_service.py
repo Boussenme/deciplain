@@ -65,19 +65,11 @@ class ServiceLockError(RuntimeError):
 
 
 def _resolve_wake_socket_path(state_dir: Path) -> Path:
-    """Computes a safe private AF_UNIX path <= 95 chars (avoiding Linux 108-byte sun_path limit)."""
-    resolved = state_dir.expanduser().resolve()
-    direct = resolved / "service.wake.sock"
-    if len(str(direct)) <= 95:
-        return direct
-    digest = hashlib.sha256(str(resolved).encode("utf-8")).hexdigest()[:16]
-    runtime_base = Path(os.getenv("XDG_RUNTIME_DIR") or "/tmp") / "luna_sol_svc"
-    runtime_base.mkdir(parents=True, exist_ok=True)
-    try:
-        os.chmod(str(runtime_base), 0o700)
-    except OSError:
-        pass
-    return runtime_base / f"wake_{digest}.sock"
+    """The service's private wakeup socket: inside the state folder when the path fits the system's socket-path limit,
+    otherwise in a checked owner-only per-user folder (see `private_socket_path`)."""
+    from backend.platform_support.local_ipc import private_socket_path
+
+    return private_socket_path(state_dir.expanduser().resolve(), "service.wake.sock")
 
 
 def notify_local_service_wakeup(state_dir: str | Path, *, reason: str = "operator_event") -> bool:

@@ -26,6 +26,61 @@ def unix_sockets_available() -> bool:
     return hasattr(socket, "AF_UNIX") and host_platform() != WINDOWS
 
 
+# sun_path holds 108 bytes on Linux and 104 on macOS, including the terminating NUL.
+SOCKET_PATH_LIMIT = {LINUX: 107, MACOS: 103}
+
+
+def socket_path_limit() -> int:
+    return SOCKET_PATH_LIMIT.get(host_platform(), 103)
+
+
+def private_socket_path(state_dir: Path, name: str, *, create: bool = True) -> Path:
+    """Where a Unix socket for `state_dir` lives: inside it when the path fits the system's limit, otherwise in a
+    private per-user folder named after the state folder. That folder is the user's runtime folder ($XDG_RUNTIME_DIR)
+    when it is ours and owner-only, else the temporary folder; it must be a real directory owned by this user with
+    no group or other access, or PermissionError is raised. Server and clients get the same path for the same folder.
+    Windows has no Unix sockets here (named pipes are used); the in-folder path is returned unchanged."""
+    state_dir = Path(state_dir).expanduser()
+    direct = state_dir / name
+    if host_platform() == WINDOWS or len(os.fsencode(str(direct))) <= socket_path_limit():
+        return direct
+    resolved = state_dir.resolve(strict=False)
+    digest = hashlib.sha256(os.fsencode(str(resolved))).hexdigest()[:12]
+    uid = os.getuid()
+    bases = []
+    xdg = os.environ.get("XDG_RUNTIME_DIR", "")
+    if xdg and _owner_only_dir(Path(xdg), uid):
+        bases.append(Path(xdg))
+    import tempfile
+
+    bases.append(Path(tempfile.gettempdir()))
+    for base in bases:
+        folder = base / f"deciplain-{uid}-{digest}"
+        path = folder / name
+        if len(os.fsencode(str(path))) > socket_path_limit():
+            continue
+        if create and not folder.exists() and not folder.is_symlink():
+            try:
+                folder.mkdir(mode=0o700)
+            except FileExistsError:
+                pass
+        if (folder.exists() or folder.is_symlink()) and not _owner_only_dir(folder, uid):
+            raise PermissionError(
+                f"SOCKET_DIR_INSECURE: {folder} must be a directory owned by this user with no group or other access.")
+        return path
+    raise OSError(f"SOCKET_PATH_TOO_LONG: no socket path for {state_dir} fits the {socket_path_limit()}-byte limit.")
+
+
+def _owner_only_dir(folder: Path, uid: int) -> bool:
+    import stat
+
+    try:
+        st = os.lstat(folder)
+    except OSError:
+        return False
+    return stat.S_ISDIR(st.st_mode) and st.st_uid == uid and (st.st_mode & 0o077) == 0
+
+
 def peer_credentials_available() -> bool:
     plat = host_platform()
     if plat == LINUX:

@@ -567,7 +567,9 @@ class SandboxStillRefusedTests(unittest.TestCase):
                     with self.assertRaises(ps.PlatformFeatureUnavailable):
                         sandbox.isolation_backend(purpose)
                 feats = {f["feature"]: f for f in capabilities.capabilities()}
-                self.assertFalse(feats["sandbox_candidate_code"]["implemented"])
+                # X5 adds the Windows and macOS sandboxes for model-written code; they still refuse to run where
+                # the system itself is only simulated (here), and coding agents stay refused.
+                self.assertTrue(feats["sandbox_candidate_code"]["implemented"])
                 self.assertFalse(feats["sandbox_external_agents"]["implemented"])
                 self.assertEqual(feats["credential_store"]["evidence"], ["simulated"])
 

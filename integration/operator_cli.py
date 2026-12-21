@@ -1251,7 +1251,7 @@ def dispatch_cli_command(argv: Optional[Sequence[str]] = None) -> Dict[str, Any]
 
     if args.group == "session" and args.action == "issue-unlock":
         from backend.orchestrator_launcher import verify_running_server_identity
-        from backend.orchestrator_server import LAUNCHER_SOCKET_NAME, send_launcher_ipc_request
+        from backend.orchestrator_server import launcher_socket_path, send_launcher_ipc_request
 
         sroot = Path(args.state_root).expanduser().resolve()
         ident = verify_running_server_identity(sroot, args.host, int(args.port))
@@ -1260,7 +1260,7 @@ def dispatch_cli_command(argv: Optional[Sequence[str]] = None) -> Dict[str, Any]
                 f"SERVER_NOT_RUNNING: no verified Deciplain server found for state_root={sroot} at {args.host}:{args.port}."
             )
         resp = send_launcher_ipc_request(
-            sroot / LAUNCHER_SOCKET_NAME,
+            launcher_socket_path(sroot),
             {"op": "issue_unlock_token", "owner_actor": args.actor},
         )
         if not resp.get("ok"):
@@ -1330,7 +1330,7 @@ def dispatch_cli_command(argv: Optional[Sequence[str]] = None) -> Dict[str, Any]
             generate_ed25519_keypair,
             sign_ed25519,
         )
-        from backend.orchestrator_server import LAUNCHER_SOCKET_NAME, send_launcher_ipc_request
+        from backend.orchestrator_server import launcher_socket_path, send_launcher_ipc_request
         from backend.trusted_device_store import (
             DEVICE_STATUS_ACTIVE,
             TrustedDeviceStore,
@@ -1362,7 +1362,7 @@ def dispatch_cli_command(argv: Optional[Sequence[str]] = None) -> Dict[str, Any]
                 raise KeyError(f"DEVICE_NOT_FOUND: trusted device {args.device_id!r} not found.")
             ipc_notified = False
             revoked_sessions = 0
-            sock_p = sroot / LAUNCHER_SOCKET_NAME
+            sock_p = launcher_socket_path(sroot)
             if sock_p.exists():
                 try:
                     ires = send_launcher_ipc_request(
@@ -1398,7 +1398,7 @@ def dispatch_cli_command(argv: Optional[Sequence[str]] = None) -> Dict[str, Any]
             )
             ipc_notified = False
             revoked_sessions = 0
-            sock_p = sroot / LAUNCHER_SOCKET_NAME
+            sock_p = launcher_socket_path(sroot)
             if sock_p.exists():
                 try:
                     ires = send_launcher_ipc_request(
@@ -1442,7 +1442,7 @@ def dispatch_cli_command(argv: Optional[Sequence[str]] = None) -> Dict[str, Any]
             enrollment_code_sha = hashlib.sha256(enrollment_code.encode("utf-8")).hexdigest()
             raw_priv, pub_b64 = generate_ed25519_keypair()
             priv_buf = bytearray(raw_priv)
-            sock_p = sroot / LAUNCHER_SOCKET_NAME
+            sock_p = launcher_socket_path(sroot)
             stored_in_keyring = False
             try:
                 keyring.store_device_private_key(

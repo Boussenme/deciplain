@@ -186,12 +186,22 @@ def run_diagnostics(*, state_root: Optional[Path] = None, keyring: Any = None, o
                              "" if mode & 0o077 == 0 else f"chmod 700 {sroot}", "starting Deciplain"))
     else:
         checks.append(_check("state", "application", "info", "State folder will be created at first start", str(sroot)))
-    # The local sign-in channel is a Unix socket inside the state folder; Linux limits its path to 107 bytes.
-    sock_len = len(os.fsencode(str(sroot / "launcher.sock"))) if is_posix() else 0  # Windows uses a named pipe
-    if sock_len > 107:
-        checks.append(_check("state_path_length", "application", "missing", "State folder path is too long",
-                             f"Deciplain's local socket would be {sock_len} bytes long; Linux allows at most 107.",
-                             "Use a shorter state folder, e.g. --state-root ~/.local/state/deciplain.", "starting Deciplain"))
+    # The local sign-in channel is a Unix socket. When the state folder's path is too long for one (Linux: 107 bytes,
+    # macOS: 103), it lives in a private per-user folder instead; only when even that cannot fit is it missing.
+    if is_posix():
+        from backend.platform_support.local_ipc import private_socket_path, socket_path_limit
+
+        try:
+            sock = private_socket_path(sroot, "launcher.sock", create=False)
+            if sock.parent != sroot:
+                checks.append(_check("state_path_length", "application", "info",
+                                     "Local socket kept outside the state folder",
+                                     f"The state folder path is too long for a local socket ({socket_path_limit()} bytes "
+                                     f"at most), so it is kept in the private folder {sock.parent}."))
+        except (OSError, PermissionError) as exc:
+            checks.append(_check("state_path_length", "application", "missing", "State folder path is too long",
+                                 f"No place for Deciplain's local socket: {exc}",
+                                 "Use a shorter state folder, e.g. the default one.", "starting Deciplain"))
     # --- desktop
     has_display = desktop_session_available(environ)
     checks.append(_check("desktop", "desktop", "ok" if has_display else "info",
