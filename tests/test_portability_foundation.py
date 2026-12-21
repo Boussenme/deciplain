@@ -482,7 +482,8 @@ class DoctorTests(unittest.TestCase):
 
         # A deep temporary folder (as macOS gives) is too long for a local socket: then the doctor only explains where
         # the socket lives instead, which still starts.
-        too_deep = os.name != "nt" and len(str(state / "launcher.sock").encode()) > socket_path_limit()
+        # (measured on the resolved path, as the doctor does: macOS adds /private in front of /var)
+        too_deep = os.name != "nt" and len(str(state.resolve() / "launcher.sock").encode()) > socket_path_limit()
         text = json.dumps(rep) + format_report(rep)
         self.assertNotIn("sk-should-not-appear", text)
         assert_ready_except_unbuilt_interface(self, rep)

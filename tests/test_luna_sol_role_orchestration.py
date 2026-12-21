@@ -1085,6 +1085,10 @@ class TestLunaSolIntelligentRoleOrchestration(unittest.TestCase):
             finally:
                 srv.should_exit = True
                 th.join(timeout=3.0)
+                # Replies stream in background threads that record their last event after the HTTP answer; let them
+                # finish before the folder goes (Windows cannot delete a database a thread still has open).
+                for worker in [t for t in threading.enumerate() if t.name.startswith("conv-stream-")]:
+                    worker.join(timeout=10.0)
 
 
 if __name__ == "__main__":
