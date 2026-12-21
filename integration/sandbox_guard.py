@@ -109,6 +109,24 @@ def _install():
 
         _posixsubprocess.fork_exec = fork_exec
 
+    if sys.platform == "win32":
+        # asyncio's Windows event loop connects and sends through overlapped I/O, which raises no audit event.
+        try:
+            from asyncio import windows_events
+        except ImportError:
+            windows_events = None
+        proactor = getattr(windows_events, "IocpProactor", None)
+        for name, event in (("connect", "socket.connect"), ("sendto", "socket.sendto"), ("connect_pipe", "socket.connect")):
+            original = getattr(proactor, name, None)
+            if original is None:
+                continue
+
+            def reported(self, *args, _original=original, _event=event, **kwargs):
+                check(_event, args)
+                return _original(self, *args, **kwargs)
+
+            setattr(proactor, name, reported)
+
     if os.environ.get("DECIPLAIN_SANDBOX_CHILD") != "1":
         os.environ["DECIPLAIN_SANDBOX_CHILD"] = "1"
         main_pid = getpid()
