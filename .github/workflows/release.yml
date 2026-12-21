@@ -1,0 +1,71 @@
+# Publishes a release on GitHub Releases, the only official download source, when a version tag (v*) is pushed.
+# Runs the full CI first (which builds and tests every package), then attaches exactly those packages, a SHA256SUMS.txt
+# and release notes from CHANGELOG.md. A version with a hyphen (0.1.0-rc.2) is published as a prerelease.
+# Free GitHub-hosted runners only; no signing certificate, no secrets beyond the workflow's own token.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Tag matches VERSION and CHANGELOG
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          VERSION=$(tr -d ' \n' < VERSION)
+          [ "v$VERSION" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME does not match VERSION $VERSION"; exit 1; }
+          python3 -B packaging/release_notes.py "$VERSION" "$GITHUB_REPOSITORY" > /dev/null
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+  ci:
+    name: CI
+    needs: [check]
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: Publish the release
+    needs: [check, ci]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write  # to start the website rebuild (a release made with this token triggers no other workflow)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          path: dist
+          merge-multiple: true
+      - name: Every package is present
+        run: |
+          V=${{ needs.check.outputs.version }}
+          for f in "Deciplain-$V-windows-x64-experimental-setup.exe" "Deciplain-$V-macos-arm64-experimental.dmg" \
+                   "Deciplain-$V-macos-x86_64-experimental.dmg" "deciplain-$V.tar.gz"; do
+            [ -f "dist/$f" ] || { echo "missing: $f"; ls -l dist; exit 1; }
+          done
+      - name: Checksums and notes
+        run: |
+          (cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          python3 -B packaging/release_notes.py "${{ needs.check.outputs.version }}" "$GITHUB_REPOSITORY" > notes.md
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=${{ needs.check.outputs.version }}
+          PRE=""; case "$V" in *-*) PRE="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "Deciplain $V" --notes-file notes.md $PRE
+      - name: Rebuild the website so its Download page lists this release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref main

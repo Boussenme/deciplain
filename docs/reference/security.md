@@ -1,0 +1,70 @@
+# Privacy and security
+
+Deciplain runs on your computer and works for you alone. This page summarises what it protects and how. The details
+are in [Architecture](architecture.md). To report a vulnerability, see the [Security policy](../project/security-policy.md).
+
+## What leaves your computer
+
+Only what you set up:
+
+| Destination | When | What |
+|---|---|---|
+| The AI provider you chose for a role | When it lists its models, and when you send a message or authorized work runs | The message, and the project context needed to answer it |
+| A coding agent's own service | When an authorized task runs (Linux) | What the agent sends from its private copy of the project, under your account |
+| Notion | Only if you connect it | Reads from the pages you shared, and status written back to them |
+
+Deciplain has no telemetry, no analytics, no update check, no account and no server of its own. This website is
+static and serves no downloads: every file comes from GitHub Releases.
+
+## Your data on disk
+
+- One state folder per installation, readable only by you. See [Update and uninstall](../install/update-uninstall.md#removing-your-data-too)
+  for where it is on each system.
+- Keys and the device secret live in the system keyring, not in files.
+- Deciplain writes to a project folder only through a verified, permitted change.
+
+## Local access
+
+- The server listens on loopback only (`127.0.0.1`) and refuses any other address.
+- The window holds a session cookie and a CSRF token. Protected actions also need a step-up confirmation signed by
+  the trusted device.
+- The trusted device key lives in the keyring. The window's key is a non-extractable browser key, and only public keys
+  are stored on disk.
+- Sessions end after one hour without interactive use, and after eight hours at most. Locking the app or revoking the
+  device ends them at once.
+- The launcher pairs with the server over an owner-only local channel. It checks the peer, so another user on the same
+  computer cannot take over a session.
+
+## Permissions
+
+- A project runs only under a permission you signed for its actions, folders, model routes and plan.
+- Changing a role's provider or model never widens an existing permission.
+- Models cannot approve their own work. Sensitive steps wait for your explicit approval, bound to that exact task.
+
+## Keys
+
+- Each key is bound to the address it was saved for. It is never sent elsewhere, and never followed through a
+  redirect.
+- Keys are never logged, never shown again, never exported and never given to a sandbox.
+
+## Sandboxes
+
+Coding agents and any code a model produces run only in a verified sandbox: bubblewrap on Linux. A sandboxed run:
+
+- gets a private copy of the project;
+- gets its own isolated sign-in profile;
+- gets no access to your keyring, desktop session or other files;
+- runs with capabilities dropped and resource limits.
+
+The project's tests run in a second sandbox with no network. A change is applied only after those tests pass.
+
+**Where no sandbox has been verified, these features do not run.** On Windows and macOS today, Deciplain refuses to
+run coding agents or generated code, rather than running them with weaker isolation. The planned mechanisms
+(AppContainer and Job Objects on Windows, Seatbelt on macOS) will be enabled only after they pass the same isolation
+checks. See [Platform support](platform-support.md).
+
+## Unsigned installers
+
+The Windows installer and the macOS app are not code-signed yet. No paid certificate or Apple Developer ID is used.
+Download them only from the official GitHub Releases page, and compare their SHA-256 checksums with `SHA256SUMS.txt`,
+as shown on [Download](../download.md#check-the-download).

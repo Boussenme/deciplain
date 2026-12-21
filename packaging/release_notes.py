@@ -1,0 +1,58 @@
+"""Writes the GitHub release notes for one version: its CHANGELOG section, then what to download and how far each
+platform has been verified. Used by .github/workflows/release.yml.
+
+    python packaging/release_notes.py VERSION REPOSITORY > notes.md
+
+Fails when CHANGELOG.md has no section for VERSION, so a release cannot go out without notes."""
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SITE = "https://deciplain.boussen.me"
+
+
+def changelog_section(version: str, text: str) -> str:
+    m = re.search(rf"^## {re.escape(version)}\b[^\n]*\n(.*?)(?=^## |\Z)", text, flags=re.M | re.S)
+    if not m:
+        raise SystemExit(f"CHANGELOG.md has no section for {version}")
+    return m.group(1).strip()
+
+
+def notes(version: str, repo: str) -> str:
+    section = changelog_section(version, (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+    pre = "-" in version
+    lines = [
+        f"**Deciplain {version}**" + (" is a prerelease." if pre else "."),
+        "",
+        section,
+        "",
+        "## Downloads",
+        "",
+        "| Computer | File | Status |",
+        "|---|---|---|",
+        f"| Windows 10 and 11 (64-bit) | `Deciplain-{version}-windows-x64-experimental-setup.exe` | Experimental |",
+        f"| macOS 11+ on Apple Silicon | `Deciplain-{version}-macos-arm64-experimental.dmg` | Experimental |",
+        f"| macOS 11+ on Intel | `Deciplain-{version}-macos-x86_64-experimental.dmg` | Experimental |",
+        f"| Linux x86-64 | `deciplain-{version}.tar.gz` | {'Release candidate' if pre else 'Supported'} |",
+        "",
+        "**Experimental** means the build passed Deciplain's automated checks on GitHub's hosted Windows or macOS",
+        "machines (security mechanisms, packaging, install, start, stop and uninstall), but has not yet been verified on",
+        "real desktops. Coding agents and AI-written code changes are not available on Windows and macOS: Deciplain never",
+        "runs them without a verified sandbox.",
+        "",
+        "The Windows installer and the macOS app are not code-signed yet, so Windows and macOS warn on first use. Check",
+        "each file against `SHA256SUMS.txt` (below) before running it.",
+        "",
+        f"Install guides: {SITE}/download/ · Platform support: {SITE}/reference/platform-support/ · "
+        f"Report a problem: https://github.com/{repo}/issues",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        raise SystemExit(__doc__)
+    sys.stdout.write(notes(sys.argv[1], sys.argv[2]))

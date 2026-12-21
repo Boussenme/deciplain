@@ -1,0 +1,56 @@
+{
+  "simulated": true,
+  "notice": "Demonstration. Every response below is a fixed, recorded example from Deciplain's offline fixtures. No AI service is connected and nothing here was written by a model.",
+  "source": "integration/demo_local_workflow.py via tools/build_demo_walkthrough.py",
+  "requests_to_ai_services": 0,
+  "simulated_responses": 10,
+  "final_status": "COMPLETED_VERIFIED",
+  "steps": [
+    {
+      "who": "owner",
+      "title": "You describe the work",
+      "text": "Harden the local LedgerLite microservice: fix integer ceiling pricing and negative-amount validation (T1), enforce fail-closed tenant export authorization with human policy sign-off (T2), implement an independent CSV summary reporter (T3), and wire pricing + authz in the service entrypoint (T4)."
+    },
+    {
+      "who": "sol",
+      "title": "The Architect plans",
+      "text": "4 tasks, each limited to its own files and checked by the project's tests:",
+      "items": [
+        "T1 · Fix integer ceiling pricing and negative-amount validation",
+        "T2 · Enforce fail-closed tenant export authorization (needs your approval)",
+        "T3 · Implement independent CSV summary report generator",
+        "T4 · Wire fail-closed authz and ceiling pricing into service facade"
+      ]
+    },
+    {
+      "who": "sol",
+      "title": "T1 · the first attempt fails its tests",
+      "text": "3 of 4 tests pass; test_negative_amount_rejected fails. Nothing is written to the project yet."
+    },
+    {
+      "who": "sol",
+      "title": "T1 · corrected and verified",
+      "text": "The Architect corrects the change from the test output. 4 of 4 tests pass, and only then is the change applied."
+    },
+    {
+      "who": "owner",
+      "title": "T2 waits for your approval",
+      "text": "Human authorization required before modifying ledgerlite/authz.py (T2). Silence is never taken as approval; independent tasks continue meanwhile."
+    },
+    {
+      "who": "owner",
+      "title": "You approve T2",
+      "text": "T2 runs, passes its tests and is applied."
+    },
+    {
+      "who": "sol",
+      "title": "T3 and T4 · verified",
+      "text": "The remaining tasks pass their tests. The project is complete and every change was verified."
+    },
+    {
+      "who": "system",
+      "title": "If the Architect's model is unavailable",
+      "text": "In a second run the Architect's model is made unavailable. Its tasks (T1, T3) wait safely; the Guide never stands in for the Architect, and no other model is used without your approval."
+    }
+  ]
+}

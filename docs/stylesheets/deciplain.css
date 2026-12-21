@@ -1,0 +1,60 @@
+/* Deciplain identity for the documentation site: the application's night palette, calm blue accent, and the Sol
+   and Luna colours used only where they carry meaning. No web fonts: the same system font stack as the app. */
+
+:root {
+  --md-text-font-family: "Noto Sans", "Inter", "Liberation Sans", "DejaVu Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --md-code-font-family: "Noto Sans Mono", "JetBrains Mono", "DejaVu Sans Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --dp-sol: #D9B070;
+  --dp-luna: #A9B0DA;
+  --dp-accent: #7F9FC9;
+}
+
+body, input { font-family: var(--md-text-font-family); }
+code, kbd, pre { font-family: var(--md-code-font-family); }
+
+[data-md-color-scheme="slate"] {
+  --md-hue: 225;
+  --md-default-bg-color: #141720;
+  --md-default-fg-color: #EEF0F6;
+  --md-default-fg-color--light: #C0C6D6;
+  --md-default-fg-color--lighter: #9BA3B7;
+  --md-default-fg-color--lightest: #2A3040;
+  --md-primary-fg-color: #0D0F15;
+  --md-primary-bg-color: #EEF0F6;
+  --md-accent-fg-color: #96B3D8;
+  --md-typeset-a-color: #A9C2E2;
+  --md-code-bg-color: #0B0D12;
+  --md-code-fg-color: #EEF0F6;
+  --md-footer-bg-color: #0D0F15;
+  --md-footer-bg-color--dark: #0B0D12;
+  --md-typeset-table-color: #2A3040;
+  --md-admonition-bg-color: #1B1F2B;
+}
+
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #0D0F15;
+  --md-primary-bg-color: #EEF0F6;
+  --md-accent-fg-color: #4F6F99;
+  --md-typeset-a-color: #3F5F8A;
+}
+
+.md-header, .md-tabs { background-color: #0D0F15; color: #EEF0F6; }
+.md-header__button.md-logo img { height: 1.6rem; }
+.md-typeset h1 { font-weight: 600; letter-spacing: -0.01em; }
+.md-typeset h2 { font-weight: 600; }
+
+/* Role names carry their identity colour, sparingly. */
+.dp-guide { color: var(--dp-luna); font-weight: 600; }
+.dp-architect { color: var(--dp-sol); font-weight: 600; }
+
+/* Home page hero */
+.dp-hero { text-align: center; margin: 1.5rem 0 2rem; }
+.dp-hero img.dp-logo { width: min(320px, 70%); }
+.dp-hero p.dp-tagline { font-size: 1.05rem; color: var(--md-default-fg-color--light); max-width: 40rem; margin: 1rem auto; }
+.dp-hero .md-button { margin: 0.3rem; }
+[data-md-color-scheme="default"] .dp-only-dark, [data-md-color-scheme="slate"] .dp-only-light { display: none; }
+
+.md-typeset img.dp-shot { border: 1px solid var(--md-default-fg-color--lightest); border-radius: 9px; }
+
+.dp-status-experimental { color: #D4AE6F; font-weight: 600; }
+.dp-status-verified { color: #76B896; font-weight: 600; }
