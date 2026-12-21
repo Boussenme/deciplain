@@ -3787,7 +3787,11 @@ class FloodgateClient(BaseLLMClient):
                                 )
                             if isinstance(self.last_http_diagnostics, dict):
                                 self.last_http_diagnostics["sse_evidence"] = stream_res.get("sse_evidence") or sse_recorder.snapshot()
-                                if stream_res.get("cancelled_by_owner"):
+                                # A stream that failed while the owner's cancel was set was cancelled by the owner, even
+                                # when the local socket abort surfaced as a read error before the reader saw the cancel.
+                                if stream_res.get("cancelled_by_owner") or (
+                                    not stream_res.get("ok") and cancel_event is not None and cancel_event.is_set()
+                                ):
                                     self.last_http_diagnostics["cancelled_by_owner"] = True
                                     self.last_http_diagnostics["upstream_close_attempted"] = True
                                     self.last_http_diagnostics["upstream_confirmed_terminated"] = False
