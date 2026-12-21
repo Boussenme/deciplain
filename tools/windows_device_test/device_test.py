@@ -54,7 +54,7 @@ SECURITY_GATES = (
     "credential_round_trip", "credential_size_limit",
     "pipe_request_and_peer", "pipe_other_process", "pipe_name_protected", "pipe_owner_only", "pipe_closed",
     "udp_wakeup_token",
-    "sandbox_refused",
+    "sandbox_isolates", "coding_agents_refused",
 )
 WORK: Optional[Path] = None
 _MASKS: List[tuple] = []
@@ -582,16 +582,27 @@ def check_desktop_static() -> None:
 def check_sandbox_and_capabilities() -> None:
     from backend.platform_support import PlatformFeatureUnavailable, capabilities, sandbox
 
-    def refused():
-        for purpose in (sandbox.CANDIDATE_CODE, sandbox.EXTERNAL_AGENTS):
-            try:
-                sandbox.isolation_backend(purpose)
-                raise AssertionError(f"{purpose} was allowed without a Windows sandbox")
-            except PlatformFeatureUnavailable:
-                pass
-        return "model-written code and coding agents are refused (no Windows sandbox yet)"
+    def isolates():
+        # Model-written code runs only in the AppContainer sandbox, and only after its probe, run in exactly that
+        # sandbox, finds nothing it can reach (network, your files, Deciplain's process, your environment).
+        from backend.platform_support import sandbox_windows
 
-    run_check("sandbox_refused", "sandbox", refused)
+        name = sandbox.isolation_backend(sandbox.CANDIDATE_CODE)
+        assert name == sandbox_windows.NAME, f"model-written code would use {name!r}"
+        probe = Path(tempfile.mkdtemp(prefix="dcp_probe_", dir=str(WORK) if WORK else None))
+        problems = sandbox_windows.isolation_problems(probe)
+        assert not problems, f"the sandbox could reach: {problems}"
+        return f"model-written code runs in {name}; the isolation probe found nothing reachable"
+
+    def agents_refused():
+        try:
+            sandbox.isolation_backend(sandbox.EXTERNAL_AGENTS)
+        except PlatformFeatureUnavailable:
+            return "coding agents are refused on Windows (not enabled until tested with real agents)"
+        raise AssertionError("coding agents were allowed on Windows")
+
+    run_check("sandbox_isolates", "sandbox", isolates)
+    run_check("coding_agents_refused", "sandbox", agents_refused)
     RESULTS.append({"id": "capabilities", "area": "summary", "status": "INFO", "detail": capabilities.summary()})
 
 

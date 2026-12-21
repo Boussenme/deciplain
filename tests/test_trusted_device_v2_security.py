@@ -39,6 +39,7 @@ import threading
 import time
 from typing import Any, Dict, Tuple
 import unittest
+from tests._private_files import assert_private
 
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, utils as asym_utils
@@ -50,6 +51,7 @@ from backend.kde_keyring import (
     reconcile_store_and_keyring,
 )
 from tests.synthetic_fixtures import install_synthetic_configuration
+from backend.platform_support.local_ipc import current_user_id
 from backend.orchestrator_api import OrchestratorRuntime
 from backend.orchestrator_launcher import (
     ServerIdentityError,
@@ -200,7 +202,7 @@ class TestTrustedDeviceV2Security(unittest.TestCase):
             device_id=dev_id,
             device_label=label,
             owner_actor="local_owner",
-            linux_uid=os.getuid(),
+            linux_uid=current_user_id(),
             device_public_key_ed25519_b64=dev_pub_b64,
             nonce_b64=lnonce,
             signature_b64=dev_sig,
@@ -254,7 +256,7 @@ class TestTrustedDeviceV2Security(unittest.TestCase):
     def _arm_handoff(self, enrolled: Dict[str, Any]) -> Dict[str, Any]:
         nonce = self.sess_mgr.begin_launcher_arm(
             device_id=enrolled["device_id"],
-            peer_uid=os.getuid(),
+            peer_uid=current_user_id(),
         )
         sig = sign_ed25519(
             enrolled["dev_priv"],
@@ -266,7 +268,7 @@ class TestTrustedDeviceV2Security(unittest.TestCase):
         )
         res = self.sess_mgr.complete_launcher_arm(
             device_id=enrolled["device_id"],
-            peer_uid=os.getuid(),
+            peer_uid=current_user_id(),
             nonce_b64=nonce,
             signature_b64=sig,
         )
@@ -374,7 +376,7 @@ class TestTrustedDeviceV2Security(unittest.TestCase):
     def test_at02_sqlite_full_read_compromise_yields_zero_signing_capability(self) -> None:
         enrolled = self._complete_full_enrollment()
         db_path = self.state_root / "trusted_devices.db"
-        self.assertEqual(db_path.stat().st_mode & 0o777, 0o600)
+        assert_private(self, db_path, 0o600)
 
         conn = sqlite3.connect(str(db_path))
         try:
@@ -393,7 +395,7 @@ class TestTrustedDeviceV2Security(unittest.TestCase):
         self.assertEqual(dump["browser_public_key_p256_spki_b64"], enrolled["br_spki_b64"])
 
         # Attempting to arm using the stored public key as fake private seed fails cryptographically
-        nonce = self.sess_mgr.begin_launcher_arm(device_id=enrolled["device_id"], peer_uid=os.getuid())
+        nonce = self.sess_mgr.begin_launcher_arm(device_id=enrolled["device_id"], peer_uid=current_user_id())
         fake_seed = hashlib.sha256(dump["device_public_key_ed25519_b64"].encode("utf-8")).digest()
         bad_sig = sign_ed25519(
             fake_seed,
@@ -402,7 +404,7 @@ class TestTrustedDeviceV2Security(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.sess_mgr.complete_launcher_arm(
                 device_id=enrolled["device_id"],
-                peer_uid=os.getuid(),
+                peer_uid=current_user_id(),
                 nonce_b64=nonce,
                 signature_b64=bad_sig,
             )
@@ -431,8 +433,9 @@ class TestTrustedDeviceV2Security(unittest.TestCase):
 
     # ---------------- AT-04: Cross-UID SO_PEERCRED & Socket Mode ----------------
 
+    @unittest.skipIf(os.name == "nt", "Unix socket and SO_PEERCRED; Windows uses an owner-only named pipe with its own peer check (tests/test_platform_x2.py)")
     def test_at04_cross_uid_so_peercred_rejected_and_socket_0600(self) -> None:
-        fake_other_uid = os.getuid() + 1000
+        fake_other_uid = current_user_id() + 1000
         ipc = LauncherIpcServer(
             self.runtime,
             bind_host="127.0.0.1",
@@ -483,7 +486,7 @@ class TestTrustedDeviceV2Security(unittest.TestCase):
         enrolled = self._complete_full_enrollment()
 
         # 1. Replay launcher_nonce rejected
-        nonce = self.sess_mgr.begin_launcher_arm(device_id=enrolled["device_id"], peer_uid=os.getuid())
+        nonce = self.sess_mgr.begin_launcher_arm(device_id=enrolled["device_id"], peer_uid=current_user_id())
         sig = sign_ed25519(
             enrolled["dev_priv"],
             build_handoff_arm_transcript(enrolled["device_id"], self.runtime.state_root_hash, nonce),
@@ -491,7 +494,7 @@ class TestTrustedDeviceV2Security(unittest.TestCase):
         self.assertTrue(
             self.sess_mgr.complete_launcher_arm(
                 device_id=enrolled["device_id"],
-                peer_uid=os.getuid(),
+                peer_uid=current_user_id(),
                 nonce_b64=nonce,
                 signature_b64=sig,
             )["ok"]
@@ -499,7 +502,7 @@ class TestTrustedDeviceV2Security(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.sess_mgr.complete_launcher_arm(
                 device_id=enrolled["device_id"],
-                peer_uid=os.getuid(),
+                peer_uid=current_user_id(),
                 nonce_b64=nonce,
                 signature_b64=sig,
             )
@@ -573,12 +576,12 @@ class TestTrustedDeviceV2Security(unittest.TestCase):
         enrolled = self._complete_full_enrollment()
 
         # 1. Launcher nonce expires at > 5s
-        ln = self.sess_mgr.begin_launcher_arm(device_id=enrolled["device_id"], peer_uid=os.getuid())
+        ln = self.sess_mgr.begin_launcher_arm(device_id=enrolled["device_id"], peer_uid=current_user_id())
         self.clock.advance(5.1)
         with self.assertRaises(PermissionError):
             self.sess_mgr.complete_launcher_arm(
                 device_id=enrolled["device_id"],
-                peer_uid=os.getuid(),
+                peer_uid=current_user_id(),
                 nonce_b64=ln,
                 signature_b64=sign_ed25519(
                     enrolled["dev_priv"],
@@ -927,7 +930,7 @@ class TestTrustedDeviceV2Security(unittest.TestCase):
                 device_id=did,
                 device_label=lbl,
                 owner_actor="local_owner",
-                linux_uid=os.getuid(),
+                linux_uid=current_user_id(),
                 device_public_key_ed25519_b64=pub,
                 nonce_b64=ln,
                 signature_b64=sign_ed25519(priv, build_device_enroll_transcript(did, self.runtime.state_root_hash, ln)),

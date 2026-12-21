@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 import unittest
+from tests._private_files import assert_private
 from typing import Any, Dict, Optional
 
 from client.floodgate import (
@@ -405,7 +406,7 @@ class TestCacheHitTariffIntegration(unittest.TestCase):
                 clock_fn=lambda: fixed_now,
             )
             self.assertEqual(srv.post_count, 0)
-            self.assertEqual(stat.S_IMODE(ev_path.stat().st_mode), 0o600)
+            assert_private(self, ev_path, 0o600)
 
             loaded = load_and_verify_preflight_evidence(
                 ev_path, operator_boundary=boundary, clock_fn=lambda: fixed_now + 10.0

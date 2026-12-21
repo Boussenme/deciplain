@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 import unittest
+from tests._private_files import assert_private
 import uuid
 from typing import Any, Dict, List, Optional
 from unittest import mock
@@ -961,7 +962,7 @@ class ChatApprovalTests(unittest.TestCase):
 
     def test_c04_sources_are_owner_signed_checked_and_never_pilots(self) -> None:
         path = self.state_root / "notion_sources.json"
-        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        assert_private(self, path, 0o600)
         self.assertEqual(load_notion_sources(self.state_root, boundary=self.boundary).tasks_data_source_id, TASKS)
         with self.assertRaises(OperatorAuthenticationError):
             save_notion_sources(self.state_root, self._sources(), proof=None, boundary=self.boundary)

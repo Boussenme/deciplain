@@ -19,6 +19,7 @@ import stat
 import tempfile
 import threading
 import unittest
+from tests._private_files import assert_private
 from typing import Any, Dict, List, Optional
 
 from integration.demo_local_workflow import (
@@ -879,7 +880,7 @@ class Phase2CLiveLocalReadinessTests(unittest.TestCase):
                 "--state-dir", str(state_dir), "--operator-key-path", str(key_path), "init-operator-key"
             ])
             self.assertEqual(init_k["status"], "ok")
-            self.assertEqual(stat.S_IMODE(key_path.stat().st_mode), 0o600)
+            assert_private(self, key_path, 0o600)
 
             # 2. Create & inspect project, run steps until T2 awaits approval
             dispatch_cli_command([

@@ -95,6 +95,17 @@ def is_pid_alive(pid: int, expected_boot_time: float = 0.0) -> bool:
     return pid_alive(pid)  # never os.kill(pid, 0): on Windows that ends the process
 
 
+
+class _ClosingConnection(sqlite3.Connection):
+    """`with conn:` commits or rolls back as usual, then also closes the connection. sqlite3's own `with` leaves it
+    open until garbage collection, and on Windows an open database file cannot be replaced or deleted."""
+
+    def __exit__(self, *exc):
+        try:
+            return super().__exit__(*exc)
+        finally:
+            self.close()
+
 class BenchmarkDB:
     """SQLite storage engine for the benchmark system."""
 
@@ -115,9 +126,10 @@ class BenchmarkDB:
 
     def _get_connection(self) -> sqlite3.Connection:
         if getattr(self, "is_readonly", False):
-            conn = sqlite3.connect(f"file:{self.db_path.resolve()}?mode=ro", uri=True, timeout=10.0)
+            conn = sqlite3.connect(f"file:{self.db_path.resolve()}?mode=ro", uri=True, timeout=10.0,
+                                   factory=_ClosingConnection)
         else:
-            conn = sqlite3.connect(str(self.db_path), timeout=10.0)
+            conn = sqlite3.connect(str(self.db_path), timeout=10.0, factory=_ClosingConnection)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON;")
         conn.execute("PRAGMA busy_timeout = 5000;")

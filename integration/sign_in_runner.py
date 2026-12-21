@@ -35,11 +35,9 @@ from __future__ import annotations
 
 import argparse
 import errno
-import fcntl
 import glob
 import json
 import os
-import pty
 import re
 import select
 import shlex
@@ -49,11 +47,17 @@ import socket
 import subprocess
 import sys
 import tempfile
-import termios
 import threading
 import time
-import tty
 from typing import Any, Dict, List, Optional, Tuple
+
+try:  # terminals exist on Linux and macOS only; sign-in from Deciplain runs on Linux, but constants here are shared
+    import fcntl
+    import pty
+    import termios
+    import tty
+except ImportError:  # Windows
+    fcntl = pty = termios = tty = None  # type: ignore[assignment]
 from urllib.parse import urlsplit
 
 REASONS = ("FINISHED", "SAVED_STILL_OPEN", "CANCELLED", "CANCELLED_IN_APP", "WINDOW_CLOSED", "TIMED_OUT", "DNS", "NETWORK",

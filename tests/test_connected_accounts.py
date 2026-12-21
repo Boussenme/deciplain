@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import types
 import unittest
+from tests._private_files import assert_private
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from unittest import mock
@@ -69,9 +70,6 @@ def tearDownModule() -> None:
         account_service.terminal_argv = _REAL_TERMINAL_ARGV
 
 
-def _mode(p: Path) -> int:
-    return stat.S_IMODE(p.stat().st_mode)
-
 
 def _ok() -> None:
     return None
@@ -108,9 +106,9 @@ class AccountStoreTests(unittest.TestCase):
         rec = st.create_profile("codex", "Work")
         home = Path(rec["home"])
         self.assertTrue(home.is_dir())
-        self.assertEqual(_mode(home), 0o700)
-        self.assertEqual(_mode(Path(rec["profile_dir"])), 0o700)
-        self.assertEqual(_mode(st.state_path), 0o600)
+        assert_private(self, home, 0o700)
+        assert_private(self, Path(rec["profile_dir"]), 0o700)
+        assert_private(self, st.state_path, 0o600)
         self.assertTrue(str(home).startswith(str(st.user_dir)))
         self.assertEqual(st.resolve_active("codex").profile_id, "codex:computer")
         doc = json.loads(st.state_path.read_text())

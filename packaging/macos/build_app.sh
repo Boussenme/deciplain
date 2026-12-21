@@ -77,5 +77,11 @@ codesign --verify --deep --strict "$APP"
 cp "$HERE/README-FIRST.txt" "$WORK/dmg/Read me first.txt"
 ln -s /Applications "$WORK/dmg/Applications"
 DMG=$OUT/Deciplain-$VERSION-macos-$ARCH-experimental.dmg
-hdiutil create -volname "Deciplain $VERSION" -srcfolder "$WORK/dmg" -ov -format UDZO "$DMG" >/dev/null
+# hdiutil sometimes fails with "Resource busy" while the system still scans the new files; try again a few times.
+tries=0
+until hdiutil create -volname "Deciplain $VERSION" -srcfolder "$WORK/dmg" -ov -format UDZO "$DMG" >/dev/null; do
+  tries=$((tries + 1))
+  [ "$tries" -ge 5 ] && { echo "hdiutil create failed $tries times" >&2; exit 1; }
+  sleep $((tries * 5))
+done
 echo "built $DMG"

@@ -16,6 +16,7 @@ import sys
 import tempfile
 from typing import Any, Dict, List, Optional
 import unittest
+from tests._private_files import assert_private
 from unittest import mock
 
 from fastapi import FastAPI
@@ -195,7 +196,7 @@ class OperationalConfigTests(_Base):
         self.assertTrue(summary["roles"]["sol"]["live_transport_available"])  # Phase 2: the provider engine calls it
         self.assertNotIn("ADAPTER_NOT_AVAILABLE_YET", [d["code"] for d in op.diagnostics])
         self.assertEqual(op.system.sol.primary.endpoint, "/chat/completions")
-        self.assertEqual(oct(rc.config_path(self.state).stat().st_mode & 0o777), "0o600")
+        assert_private(self, rc.config_path(self.state), 0o600)
 
     def test_an_edited_or_copied_configuration_is_not_trusted(self) -> None:
         path = self._write(self._doc())

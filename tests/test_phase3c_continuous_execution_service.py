@@ -41,6 +41,7 @@ import tempfile
 import threading
 import time
 import unittest
+from tests._private_files import assert_private
 from typing import Any, Dict, List, Optional
 
 from integration.claude_code_adapter import ClaudeCodeAgentAdapter
@@ -1268,7 +1269,7 @@ class Phase3CContinuousExecutionServiceTests(unittest.TestCase):
 
         log_path = self.state_dir / "service.log"
         self.assertTrue(log_path.exists())
-        self.assertEqual(os.stat(log_path).st_mode & 0o777, 0o600)
+        assert_private(self, log_path, 0o600)
         raw_log = log_path.read_text(encoding="utf-8")
         self.assertNotIn("sk-codex-should-redact-99999", raw_log)
         tail = read_redacted_service_log_tail(self.state_dir, limit=50)

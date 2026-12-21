@@ -34,6 +34,7 @@ import stat
 import tempfile
 import threading
 import unittest
+from tests._private_files import assert_private
 from typing import Any, Dict, List
 
 from integration.freeze_selection import verify_freeze_manifest
@@ -478,7 +479,7 @@ class QuotaGuardPreflightReadinessTests(unittest.TestCase):
                 self.assertEqual(pre_out["catalog_version"], "live-fresh-catalog-test-v9")
                 self.assertEqual(len(srv.post_requests), 0)
                 pre_file = Path(pre_out["preflight_evidence_path"])
-                self.assertEqual(stat.S_IMODE(pre_file.stat().st_mode), 0o600)
+                assert_private(self, pre_file, 0o600)
 
                 # 3. Now live `plan generate` succeeds AND consumes the FRESH 0.02500/1M catalog version!
                 gen_out = dispatch_cli_command([
@@ -653,8 +654,8 @@ class QuotaGuardPreflightReadinessTests(unittest.TestCase):
                 "--state-dir", str(state_dir), "--operator-key-path", str(key_path),
                 "project", "create", "--project-id", "qg_priv", "--workspace", str(ws_dir), "--seed-quotaguard-pilot",
             ])
-            self.assertEqual(stat.S_IMODE(state_dir.stat().st_mode), 0o700)
-            self.assertEqual(stat.S_IMODE(ws_dir.stat().st_mode), 0o700)
+            assert_private(self, state_dir, 0o700)
+            assert_private(self, ws_dir, 0o700)
 
         # Preservation invariant untouched
         self.assertFalse(self.cfg.paid_benchmark_dispatch_allowed)

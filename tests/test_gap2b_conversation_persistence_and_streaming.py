@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 import unittest
+from tests._private_files import assert_private
 from typing import Any, Callable, Dict, List, Optional
 
 from client.floodgate import _consume_sse_chat_completion_stream
@@ -207,8 +208,8 @@ class TestGap2BMigrationAndPersistence(unittest.TestCase):
         orch_db = self.tmp_dir / "dedicated" / "orchestrator.db"
         store_priv = ProjectStateStore(orch_db, enable_orchestrator_v2_schema=True, enforce_private_mode=True)
         self.assertTrue(store_priv.has_orchestrator_v2_schema())
-        self.assertEqual(stat.S_IMODE(orch_db.stat().st_mode), 0o600)
-        self.assertEqual(stat.S_IMODE(orch_db.parent.stat().st_mode), 0o700)
+        assert_private(self, orch_db, 0o600)
+        assert_private(self, orch_db.parent, 0o700)
 
     def test_conversation_persistence_across_restart_and_actor_spoofing_rejection(self) -> None:
         db_path = self.tmp_dir / "orch_conv.db"

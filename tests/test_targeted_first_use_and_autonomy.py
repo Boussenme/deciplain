@@ -270,7 +270,10 @@ class TargetedFirstUseAndAutonomyTests(unittest.TestCase):
         app = FastAPI()
         app.include_router(create_orchestrator_router(lambda: rt))
         client = TestClient(app, base_url="http://127.0.0.1:8788")
-        ipc = LauncherIpcServer(runtime=rt, bind_host="127.0.0.1", bind_port=8788)
+        earlier = getattr(self, "_ipc", None)
+        if earlier is not None:  # one launcher channel per state folder: Windows refuses a second pipe server
+            earlier.stop()
+        ipc = self._ipc = LauncherIpcServer(runtime=rt, bind_host="127.0.0.1", bind_port=8788)
         ipc.start()
         self.addCleanup(ipc.stop)
         return rt, client, ipc
