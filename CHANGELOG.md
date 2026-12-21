@@ -19,6 +19,13 @@
   a few files had changed; it now notices a change to any of Deciplain's Python code.
 - **Windows uninstall** also removes any sandbox profile an interrupted run left behind. The installer test now
   updates over a running copy and uninstalls while it runs, and checks that your data is kept.
+- **Promoted files keep their exact bytes.** When verified work was copied into your project, text files were
+  rewritten with the system's line endings; on Windows a file with Unix line endings then failed the final hash
+  check and the change was rolled back. Files are now read and written byte-exact on every system.
+- **Database connections close after each use.** A connection used in a `with` block stayed open after an error, so
+  Windows could not delete or replace the database file afterwards.
+- **Provider requests honour the overall deadline** even before the first response arrives, and a cancelled request
+  closes its connection on Windows instead of leaving it half open.
 - **Clearer refusals.** A local connection the launcher refuses now gets the reason instead of a broken-pipe error.
 - **Measurements.** Each change is now measured on Linux, Windows and macOS for start-up time, memory and response
   times, and the full test suite reports every test on all three systems.

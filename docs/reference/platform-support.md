@@ -54,6 +54,23 @@ On the development branch, these checks also run:
 - the full test suite, reported test by test, and a measurement of start-up time, memory and response times on all
   three systems.
 
+### Measured on GitHub's hosted machines
+
+One run of the development branch (21 December 2026). Hosted machines are shared and vary between runs, so these
+numbers show the order of magnitude, not a guarantee for your computer.
+
+| | Linux (Ubuntu 24.04, x86-64) | Windows (Server 2025, x86-64) | macOS 15 (Apple Silicon) |
+|---|---|---|---|
+| Start, first time | 2.5 s | 3.6 s | 2.3 s |
+| Start, server already installed | 2.3 s | 3.6 s | 2.0 s |
+| Memory after start / after 900 requests | 80 / 85 MB | 72 / 83 MB | 107 / 109 MB |
+| Page request, median / 95th percentile | 2.1 / 2.3 ms | 3.4 / 25 ms | 2.5 / 3.7 ms |
+| Page request with 8 at once, median / 95th percentile | 20 / 24 ms | 25 / 44 ms | 18 / 28 ms |
+| Failed requests | 0 | 0 | 0 |
+
+Checking AI-written code costs more on Windows: each check starts a new AppContainer twice (once for the isolation
+probe, once for the project's tests), a few seconds more than on Linux.
+
 For 0.1.0-rc.2, all of these passed on GitHub's hosted machines (Windows Server 2025, macOS 15). No real-device
 report exists yet.
 
