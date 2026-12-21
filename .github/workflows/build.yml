@@ -37,6 +37,16 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Python packages
         run: python -m pip install -r requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build the interface (the app stage's diagnostics require it, as an installed copy has it)
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
       - name: Platform layer tests
         run: python -m unittest -v tests.test_platform_layer tests.test_platform_x2
       - name: Mechanism checks (access lists, local pipe, credentials, processes, sandbox refusal) and app stages
@@ -91,21 +101,22 @@ jobs:
           Invoke-WebRequest -Uri $env:INNO_URL -OutFile innosetup.exe
           $hash = (Get-FileHash innosetup.exe -Algorithm SHA256).Hash.ToLower()
           if ($hash -ne $env:INNO_SHA256) { throw "Inno Setup checksum mismatch: $hash" }
-          # On the hosted runner the Inno Setup installer finishes its work but its process may not exit (it once kept
-          # the job waiting for 45 minutes). Its own log says when the installation succeeded; then any process it
-          # left behind is stopped. The compiler must exist either way.
-          $log = "$env:RUNNER_TEMP\inno_setup.log"
-          $p = Start-Process innosetup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/CURRENTUSER',"/DIR=$env:RUNNER_TEMP\inno","/LOG=$log" -PassThru
-          $deadline = (Get-Date).AddMinutes(6); $done = $false
-          while ((Get-Date) -lt $deadline) {
-            if ($p.HasExited) { $done = $true; break }
-            if ((Test-Path $log) -and (Select-String -Path $log -Pattern 'Installation process succeeded' -Quiet)) { $done = $true; break }
-            Start-Sleep -Seconds 5
+          # Inno Setup's own installer opens its IDE (Compil32) when it has finished and waits for that window to
+          # close, which never happens on a runner (this once held the job for 45 minutes). Once ISCC.exe exists and
+          # the IDE is open, the installation is complete: close the IDE, then the installer must exit.
+          $iscc = "$env:RUNNER_TEMP\inno\ISCC.exe"
+          $p = Start-Process innosetup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/CURRENTUSER',"/DIR=$env:RUNNER_TEMP\inno" -PassThru
+          $deadline = (Get-Date).AddMinutes(6)
+          while (-not $p.HasExited -and (Get-Date) -lt $deadline) {
+            if ((Test-Path $iscc) -and (Get-Process -Name Compil32 -ErrorAction SilentlyContinue)) {
+              Get-Process -Name Compil32 | Stop-Process -Force
+              [void]$p.WaitForExit(60000)
+              break
+            }
+            Start-Sleep -Seconds 3
           }
           Get-Process | Where-Object { $_.MainWindowTitle } | Format-Table Id, ProcessName, MainWindowTitle -AutoSize | Out-String | Write-Host
-          if (Test-Path $log) { Get-Content $log -Tail 25 | Write-Host }
-          Get-Process | Where-Object { $_.ProcessName -like 'innosetup*' -or $_.ProcessName -eq 'Compil32' } | Stop-Process -Force -ErrorAction SilentlyContinue
-          if (-not $done) { throw "Inno Setup installer did not finish" }
+          if (-not $p.HasExited) { throw "Inno Setup installer did not finish" }
           if (-not (Test-Path "$env:RUNNER_TEMP\inno\ISCC.exe")) { throw "ISCC.exe missing" }
       - name: Compile the installer
         shell: pwsh
