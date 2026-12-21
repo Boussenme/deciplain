@@ -205,9 +205,15 @@ class SimulatedOtherSystemsTests(unittest.TestCase):
             with self._as("win32"):
                 # Step X2: Windows reads the real access list. When that check cannot be made (here: no Windows),
                 # the key is refused, never trusted on a weaker check.
-                # On a real Windows host the real access-list check runs instead, and refuses the key as well.
-                with self.assertRaisesRegex(OperatorAuthenticationError, "cannot be checked here|must be owner-only"):
-                    b.issue_proof(actor_id="local_owner", action="x", target_id="p")
+                if os.name == "nt":
+                    # A real Windows host makes the real check: the key was created owner-only, so it is trusted
+                    # only because that access-list check passes. (Broad access being refused is checked by the
+                    # Windows security gates in tools/windows_device_test.)
+                    self.assertIsNone(file_security.owner_only_problem(Path(d) / "operator.key"))
+                    self.assertTrue(b.issue_proof(actor_id="local_owner", action="x", target_id="p"))
+                else:
+                    with self.assertRaisesRegex(OperatorAuthenticationError, "cannot be checked here|must be owner-only"):
+                        b.issue_proof(actor_id="local_owner", action="x", target_id="p")
                 with self.assertRaises(ps.PlatformFeatureUnavailable):
                     file_security.nofollow_flag()  # POSIX-only flag; Windows callers use open_nofollow()
                 self.assertIsNone(processes.unlock_code_signal())
