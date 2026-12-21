@@ -31,7 +31,8 @@ say which checks each build passed.
 | Launcher pairing with peer check | Unix socket | Named pipe | Unix socket |
 | Background project workers | Yes | Experimental | Experimental |
 | Folder dialog, notifications | Yes | Experimental | Experimental |
-| Coding agents and AI-written code changes | bubblewrap sandbox | **Not available** (planned: AppContainer and Job Objects) | **Not available** (planned: Seatbelt) |
+| AI-written code changes | bubblewrap sandbox | **Not available** in 0.1.0-rc.2; on the development branch: AppContainer and Job Object (CI) | **Not available** in 0.1.0-rc.2; on the development branch: Seatbelt (CI) |
+| Coding agents | bubblewrap sandbox | **Not available** (designed, not enabled) | **Not available** (designed, not enabled) |
 | Coding-agent sign-in from Deciplain | Yes | Not available | Not available |
 
 ## How Windows and macOS are checked
@@ -44,6 +45,14 @@ On every change, GitHub's free hosted Windows and macOS machines run:
   that your data folder is kept;
 - on macOS (Apple Silicon and Intel), a build of the app and disk image, then the app from the disk image is started,
   checked and stopped.
+
+On the development branch, these checks also run:
+
+- the sandbox for model-written code, with its isolation probe and the same attack cases as on Linux;
+- on Windows, an update installed over a running copy and an uninstall while it runs, checking that no process or
+  sandbox profile is left and that your data is kept; on macOS, a newer copy that replaces a running one;
+- the full test suite, reported test by test, and a measurement of start-up time, memory and response times on all
+  three systems.
 
 For 0.1.0-rc.2, all of these passed on GitHub's hosted machines (Windows Server 2025, macOS 15). No real-device
 report exists yet.
