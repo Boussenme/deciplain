@@ -158,6 +158,7 @@ jobs:
             *_smoke.json
             install.log
             uninstall.log
+            update.log
           retention-days: 30
 
   macos:
@@ -206,6 +207,15 @@ jobs:
           codesign --verify --deep --strict "$APP"
           python -B packaging/common/smoke_test.py --python "$APP/Contents/Resources/python/bin/python3" \
             --app "$APP/Contents/Resources/app" --launcher "$APP/Contents/MacOS/Deciplain" --report macos_smoke_${{ matrix.arch }}.json
+      - name: Update test (a newer copy replaces the app while it runs)
+        run: |
+          OLD="$RUNNER_TEMP/Deciplain.app"; NEW="$RUNNER_TEMP/new/Deciplain.app"
+          mkdir -p "$RUNNER_TEMP/new" && cp -R "$OLD" "$NEW"
+          echo "# update test" >> "$NEW/Contents/Resources/app/backend/platform_support/capabilities.py"
+          python -B packaging/common/update_test.py \
+            --old-python "$OLD/Contents/Resources/python/bin/python3" --old-app "$OLD/Contents/Resources/app" \
+            --new-python "$NEW/Contents/Resources/python/bin/python3" --new-app "$NEW/Contents/Resources/app" \
+            --report macos_update_${{ matrix.arch }}.json
       - uses: actions/upload-artifact@v4
         with:
           name: package-macos-${{ matrix.arch }}
@@ -217,6 +227,7 @@ jobs:
           name: macos-reports-${{ matrix.arch }}
           path: |
             macos_smoke_*.json
+            macos_update_*.json
             tools/platform_smoke/macos_smoke_report_*.json
           retention-days: 30
 

@@ -1,6 +1,7 @@
 # Installs a Deciplain installer silently on a clean Windows machine (CI), checks the Start-menu entry, runs the
-# package smoke test with the installed Python, uninstalls, and checks that the application is gone and the user's
-# data is kept. Used by build.yml (unsigned) and release.yml (signed). Exit code 0 only when every step passed.
+# package smoke test with the installed Python, installs again over the running copy (an update), uninstalls while the
+# server runs, and checks that the application, its processes and its sandbox profiles are gone and the user's data
+# is kept. Used by build.yml (unsigned) and release.yml (signed). Exit code 0 only when every step passed.
 #
 #   pwsh packaging/windows/install_test.ps1 -Setup dist\Deciplain-...-setup.exe [-Report installed_smoke.json]
 param(
@@ -29,6 +30,38 @@ if (-not (Get-ChildItem $menu -Recurse -Filter "Deciplain.lnk" -ErrorAction Sile
 python -B packaging/common/smoke_test.py --python "$inst\runtime\python.exe" --app "$inst\app" --report $Report
 if ($LASTEXITCODE -ne 0) { throw "installed smoke test failed" }
 
+$py = "$inst\runtime\python.exe"
+function Start-Server() {
+  Push-Location "$inst\app"
+  & $py -I -X utf8 -m backend.orchestrator_launcher --no-browser | Out-Null
+  $rc = $LASTEXITCODE
+  Pop-Location
+  if ($rc -ne 0) { throw "the installed Deciplain did not start (exit $rc)" }
+}
+function Test-Running() {
+  Push-Location "$inst\app"
+  $out = & $py -I -X utf8 -m backend.orchestrator_launcher --status 2>$null | Out-String
+  Pop-Location
+  return ($out -match '"running":\s*true')
+}
+
+# Update over a running copy: the installer must stop the server first, replace every file and keep the data.
+Start-Server
+if (-not (Test-Running)) { throw "the server did not report running before the update" }
+$marker = "$env:LOCALAPPDATA\Deciplain\state\x5_update_marker.txt"
+Set-Content -Path $marker -Value "kept across update and uninstall"
+$p = Start-Process $Setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/LOG=update.log' -PassThru
+if (-not $p.WaitForExit(300000)) { Show-Diagnostics "update.log"; throw "the update did not finish" }
+if ($p.ExitCode -ne 0) { Show-Diagnostics "update.log"; throw "update exit code $($p.ExitCode)" }
+if (Test-Running) { throw "the server from before the update is still running" }
+python -B packaging/common/smoke_test.py --python "$inst\runtime\python.exe" --app "$inst\app" --report updated_smoke.json
+if ($LASTEXITCODE -ne 0) { throw "smoke test after the update failed" }
+if (-not (Test-Path $marker)) { throw "user data was lost in the update" }
+"Update over a running copy passed: server stopped, files replaced, smoke test passed, data kept."
+
+# Uninstall while the server runs.
+Start-Server
+
 function Show-State([string]$when) {
   Write-Host "--- Deciplain data folder $when ($env:LOCALAPPDATA\Deciplain):"
   Get-ChildItem "$env:LOCALAPPDATA\Deciplain" -Force -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName | Write-Host
@@ -45,4 +78,11 @@ while ((Test-Path "$inst\app") -and ((Get-Date) -lt $deadline)) { Start-Sleep -S
 if (Test-Path "$inst\app") { throw "application files left after uninstall" }
 Show-State "after uninstall"
 if (-not (Test-Path "$env:LOCALAPPDATA\Deciplain\state")) { throw "user data was not kept" }
-"Installer round trip passed: install, Start menu, smoke test, uninstall, data kept."
+if (-not (Test-Path $marker)) { throw "user data was not kept (marker missing)" }
+$left = Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($inst, [StringComparison]::OrdinalIgnoreCase) }
+if ($left) { $left | Format-Table Id, Path | Out-String | Write-Host; throw "Deciplain processes still running after uninstall" }
+$maps = "HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer\Mappings"
+$profiles = Get-ChildItem $maps -ErrorAction SilentlyContinue | ForEach-Object { (Get-ItemProperty $_.PSPath).Moniker } |
+  Where-Object { $_ -like "Deciplain.Sandbox.*" }
+if ($profiles) { throw "sandbox profiles left after uninstall: $profiles" }
+"Installer round trip passed: install, Start menu, smoke test, update over a running copy, uninstall while running, no process or sandbox profile left, data kept."

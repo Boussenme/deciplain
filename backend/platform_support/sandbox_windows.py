@@ -557,3 +557,12 @@ def remove_leftover_profiles() -> int:
         if _delete_profile(n) == 0:
             removed += 1
     return removed
+
+
+if __name__ == "__main__":  # the uninstaller: python -I -m backend.platform_support.sandbox_windows --remove-profiles
+    import argparse
+
+    _ap = argparse.ArgumentParser(description="Deciplain's Windows sandbox")
+    _ap.add_argument("--remove-profiles", action="store_true", help="delete AppContainer profiles left by interrupted runs")
+    if _ap.parse_args().remove_profiles:
+        print(json.dumps({"removed_profiles": remove_leftover_profiles()}))

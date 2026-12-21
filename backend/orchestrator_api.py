@@ -227,17 +227,28 @@ def _work_item_task_prerequisites(store: Any, project_id: str) -> Dict[str, List
     return out
 
 
+_FINGERPRINT_PACKAGES = ("backend", "integration", "client")
+_FINGERPRINT_EXTRA = ("VERSION", "config.py", "models.py", "registry.py")
+
+
 def compute_backend_code_fingerprint(repo_root: Optional[Path] = None) -> str:
-    """Computes a deterministic non-secret SHA-256 fingerprint of core backend modules on disk.
+    """Computes a deterministic non-secret SHA-256 fingerprint of the application's Python code on disk.
 
     Allows `orchestrator_launcher` to detect when a background `--daemon-mode` server was started
-    from older backend Python code than what is currently installed on disk (e.g. while `StaticFiles`
-    dynamically serves newer `frontend/dist` assets) and cleanly restart the UI daemon without
-    touching autonomous `LocalExecutionService` workers.
+    from older code than what is currently installed on disk (an update replaced the application while it ran) and
+    cleanly restart the UI daemon without touching autonomous `LocalExecutionService` workers. It covers every module
+    of the application packages plus VERSION, so an update of any module restarts it; a server that kept running old
+    code while new modules are imported later would otherwise mix two versions.
     """
     base = (repo_root or Path(__file__).resolve().parent.parent).resolve()
+    rels = list(_BACKEND_FINGERPRINT_FILES)
+    for pkg in _FINGERPRINT_PACKAGES:
+        root = base / pkg
+        if root.is_dir():
+            rels += sorted(p.relative_to(base).as_posix() for p in root.rglob("*.py") if "__pycache__" not in p.parts)
+    rels += list(_FINGERPRINT_EXTRA)
     h = hashlib.sha256()
-    for rel in _BACKEND_FINGERPRINT_FILES:
+    for rel in dict.fromkeys(rels):
         p = base / rel
         h.update(rel.encode("utf-8"))
         h.update(b"\0")

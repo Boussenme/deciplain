@@ -94,6 +94,8 @@ Filename: "{app}\runtime\pythonw.exe"; Parameters: "{#Launch}"; WorkingDir: "{ap
 [UninstallRun]
 ; Stops Deciplain's local server (never a project's background worker) before the files are removed.
 Filename: "{app}\runtime\python.exe"; Parameters: "-I -m backend.orchestrator_launcher --stop"; WorkingDir: "{app}\app"; Flags: runhidden waituntilterminated; RunOnceId: "StopDeciplainServer"
+; Removes sandbox profiles (AppContainers) that interrupted verification runs may have left behind.
+Filename: "{app}\runtime\python.exe"; Parameters: "-I -m backend.platform_support.sandbox_windows --remove-profiles"; WorkingDir: "{app}\app"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveDeciplainSandboxProfiles"
 
 [UninstallDelete]
 ; Bytecode caches written while Deciplain ran. User data in %LOCALAPPDATA%\Deciplain is not touched.

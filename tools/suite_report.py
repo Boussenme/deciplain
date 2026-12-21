@@ -2,7 +2,7 @@
 
 Each test module runs in its own process. A test that runs longer than --test-timeout is stopped with a stack dump
 (Python's faulthandler) and marked "hung"; the rest of its module then runs in a new process. Tests that never ran
-because a class or module setup failed are marked "not_run". Nothing here changes how a test passes or fails.
+because a class or module setup failed are marked "not_run"; a test during which the process ended is "crashed". Nothing here changes how a test passes or fails.
 
     python tools/suite_report.py --out suite-report [--jobs 3] [--test-timeout 120] [tests.test_x ...]
 
@@ -25,7 +25,8 @@ import traceback
 import unittest
 
 ROOT = Path(__file__).resolve().parent.parent
-STATUSES = ("pass", "fail", "error", "skip", "expected_failure", "unexpected_success", "hung", "not_run")
+STATUSES = ("pass", "fail", "error", "skip", "expected_failure", "unexpected_success", "hung", "crashed",
+            "not_run")
 
 
 def _flatten(suite):
@@ -144,6 +145,8 @@ def run_module(module: str, work: Path, test_timeout: float, module_timeout: flo
     out_file, skip_file, log = work / "results.jsonl", work / "done.txt", []
     deadline = time.monotonic() + module_timeout
     finished: dict = {}
+    done_before = -1
+    rc = 0
     for _attempt in range(len(expected) + 1):
         skip_file.write_text("\n".join(finished), encoding="utf-8")
         left = deadline - time.monotonic()
@@ -164,17 +167,27 @@ def run_module(module: str, work: Path, test_timeout: float, module_timeout: flo
                 if rec["id"] == started:
                     started = None
         if started is not None and started not in finished:
-            why = "module time limit reached" if timed_out else f"no result after {test_timeout:.0f}s (stack dump below)"
-            finished[started] = {"id": started, "status": "hung", "message": why, "traceback": text[-4000:]}
+            if timed_out:
+                finished[started] = {"id": started, "status": "hung", "message": "module time limit reached",
+                                     "traceback": text[-4000:]}
+            elif "Timeout (" in text:
+                finished[started] = {"id": started, "status": "hung", "traceback": text[-4000:],
+                                     "message": f"no result after {test_timeout:.0f}s (stack dump below)"}
+            else:
+                finished[started] = {"id": started, "status": "crashed", "traceback": text[-4000:],
+                                     "message": f"the test process ended during this test (exit code {rc})"}
         if all(t in finished for t in expected) or timed_out:
             break
-        if started is None:
-            break  # the child finished without starting the remaining tests: a fixture failed
+        if len(finished) == done_before:
+            break  # no progress: a class or module fixture keeps failing, or the process dies at once
+        done_before = len(finished)
     results = list(finished.values())
+    last = log[-1] if log else ""
     for t in expected:
         if t not in finished:
-            results.append({"id": t, "status": "not_run", "message": "never started (a class or module setup failed, "
-                            "or the module ran out of time)"})
+            results.append({"id": t, "status": "not_run", "message": f"never started (exit code {rc}"
+                            f"{', module time limit' if timed_out else ''}; a fixture failed or the process ended)",
+                            "traceback": last[-3000:]})
     return results
 
 
