@@ -146,11 +146,17 @@ def send_launcher_ipc_request(
     try:
         s.connect(str(sock_p))
         raw_req = (json.dumps(payload, separators=(",", ":")) + "\n").encode("utf-8")
-        s.sendall(raw_req)
+        try:
+            s.sendall(raw_req)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # the server refused this peer and closed before reading; its refusal is still waiting to be read
         chunks = []
         total = 0
         while total < 65536:
-            part = s.recv(4096)
+            try:
+                part = s.recv(4096)
+            except ConnectionResetError:
+                break
             if not part:
                 break
             chunks.append(part)

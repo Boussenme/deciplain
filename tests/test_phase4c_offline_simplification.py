@@ -1051,7 +1051,9 @@ class Phase4COfflineSimplificationTests(unittest.TestCase):
         self.assertNotIn("fg_live_supersecret", msg_secret)
 
         shown_cmds: list[list[str]] = []
-        with patch("backend.orchestrator_launcher.shutil.which", side_effect=lambda b: "/usr/bin/kdialog" if b == "kdialog" else None):
+        env = {k: v for k, v in os.environ.items() if k != "LUNA_SOL_SUPPRESS_DESKTOP_DIALOG"}  # CI sets it globally
+        with patch.dict(os.environ, env, clear=True), \
+                patch("backend.orchestrator_launcher.shutil.which", side_effect=lambda b: "/usr/bin/kdialog" if b == "kdialog" else None):
             ok = show_desktop_startup_error(msg_port, notifier=lambda argv: shown_cmds.append(argv))
         self.assertTrue(ok)
         self.assertEqual(len(shown_cmds), 1)

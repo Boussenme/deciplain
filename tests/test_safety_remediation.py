@@ -879,8 +879,20 @@ class TestSafetyRemediation(unittest.TestCase):
 
     def test_17_f15_offline_network_isolation_and_no_external_fonts(self):
         """F-15: Verifies Selenium telemetry suppression env vars and absence of external font URLs in frontend HTML."""
-        self.assertEqual(os.environ.get("SE_AVOID_STATS"), "true")
-        self.assertEqual(os.environ.get("SE_OFFLINE"), "true")
+        # Every test module that drives a browser through Selenium turns its telemetry and downloads off before it
+        # imports Selenium. (Checked in the sources: whether this process has imported one of them depends on order.)
+        import re
+
+        tests_dir = Path(__file__).parent
+        users = [f for f in sorted(tests_dir.glob("*.py"))
+                 if re.search(r"^\s*(from|import) selenium", f.read_text(encoding="utf-8"), re.M)]
+        self.assertTrue(users)
+        for f in users:
+            text = f.read_text(encoding="utf-8")
+            first_import = re.search(r"^\s*(from|import) selenium", text, re.M).start()
+            for var in ("SE_AVOID_STATS", "SE_OFFLINE"):
+                setting = text.find(f'os.environ["{var}"] = "true"')
+                self.assertTrue(0 <= setting < first_import, f"{f.name} must set {var} before importing Selenium")
 
         repo_root = Path(__file__).parent.parent
         for rel_html in ("frontend/index.html", "frontend/dist/index.html"):

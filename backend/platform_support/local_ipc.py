@@ -37,7 +37,7 @@ def socket_path_limit() -> int:
 def private_socket_path(state_dir: Path, name: str, *, create: bool = True) -> Path:
     """Where a Unix socket for `state_dir` lives: inside it when the path fits the system's limit, otherwise in a
     private per-user folder named after the state folder. That folder is the user's runtime folder ($XDG_RUNTIME_DIR)
-    when it is ours and owner-only, else the temporary folder; it must be a real directory owned by this user with
+    when it is ours and owner-only, else the temporary folder, else /tmp; it must be a real directory owned by this user with
     no group or other access, or PermissionError is raised. Server and clients get the same path for the same folder.
     Windows has no Unix sockets here (named pipes are used); the in-folder path is returned unchanged."""
     state_dir = Path(state_dir).expanduser()
@@ -54,6 +54,8 @@ def private_socket_path(state_dir: Path, name: str, *, create: bool = True) -> P
     import tempfile
 
     bases.append(Path(tempfile.gettempdir()))
+    if Path("/tmp") not in bases:  # $TMPDIR itself can be too deep; /tmp is short on every Unix
+        bases.append(Path("/tmp"))
     for base in bases:
         folder = base / f"deciplain-{uid}-{digest}"
         path = folder / name
