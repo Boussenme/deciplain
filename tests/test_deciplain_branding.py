@@ -1,6 +1,7 @@
 """Deciplain rename: user-visible name + logo wiring, and the internal identifiers that must NOT change."""
 import importlib.util
 import re
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class DeciplainBrandingTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform.startswith("linux"), "the Linux applications-menu entry (.desktop file)")
     def test_desktop_entry_is_named_and_has_an_icon(self) -> None:
         from backend.orchestrator_launcher import install_kde_desktop_entry, render_kde_desktop_entry
 

@@ -131,6 +131,7 @@ class PortalFolderDialogTests(unittest.TestCase):
                                                                 timeout_seconds=10, bus=self._bus()))
 
 
+@unittest.skipUnless(sys.platform.startswith("linux"), "Linux desktop behaviour (kdialog, zenity, the desktop portal); the Windows and macOS paths are tested in tests/test_platform_x2.py")
 class FolderDialogOrderTests(unittest.TestCase):
     def test_portal_is_used_only_without_kdialog_and_zenity(self):
         from backend import orchestrator_api as api
@@ -159,6 +160,7 @@ class FolderDialogOrderTests(unittest.TestCase):
             portal.assert_not_called()
 
 
+@unittest.skipUnless(sys.platform.startswith("linux"), "Linux desktop behaviour (browsers found on PATH); the Windows and macOS paths are tested in tests/test_platform_x2.py")
 class BrowserWindowTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()

@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import sys
 import tempfile
 from typing import Any, Dict, List, Optional
 import unittest
@@ -420,6 +421,7 @@ class PortableTreeTests(unittest.TestCase):
                 offenders.append(str(p.relative_to(REPO_DIR)))
         self.assertEqual(offenders, [])
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "the Linux (XDG) state folder; Windows and macOS: tests/test_platform_x2.py")
     def test_default_state_folder_keeps_existing_installations_and_uses_xdg_otherwise(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             home = Path(td)
@@ -430,6 +432,7 @@ class PortableTreeTests(unittest.TestCase):
                              (home / ".local/state/system_orchestrator").resolve())
 
 
+@unittest.skipUnless(sys.platform.startswith("linux"), "Linux desktop behaviour (browsers on PATH, zenity); the Windows and macOS paths are tested in tests/test_platform_x2.py")
 class DesktopFallbackTests(unittest.TestCase):
     def test_any_chromium_based_browser_opens_the_app_window(self) -> None:
         from backend import orchestrator_launcher as ol

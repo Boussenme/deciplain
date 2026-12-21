@@ -131,6 +131,59 @@ class LocalSocketPathTests(unittest.TestCase):
         self.assertEqual(os.lstat(p.parent).st_mode & 0o077, 0)
 
 
+class SystemFoldersAreNeverProjectsTests(unittest.TestCase):
+    """macOS keeps /etc, /var and /tmp under /private; Windows has drive roots, its system and program folders. None
+    of them may be registered as a project, on any system."""
+
+    def test_the_lists_cover_each_system(self) -> None:
+        from backend import orchestrator_security as sec
+
+        with mock.patch.object(sys, "platform", "darwin"):
+            roots, fold = sec._forbidden_pick_roots()
+            self.assertTrue(fold)
+            for p in ("/private/etc", "/private/var", "/private/tmp", "/system", "/library", "/users", "/etc"):
+                self.assertIn(p, roots)
+        env = {"SystemRoot": r"C:\Windows", "ProgramFiles": r"C:\Program Files", "ProgramData": r"C:\ProgramData",
+               "USERPROFILE": r"C:\Users\someone", "SystemDrive": "C:"}
+        with mock.patch.object(sys, "platform", "win32"), mock.patch.dict(os.environ, env):
+            roots, fold = sec._forbidden_pick_roots()
+            self.assertTrue(fold)
+            for p in (r"C:\Windows", r"C:\Program Files", r"C:\ProgramData", r"C:\Users"):
+                import ntpath
+
+                self.assertIn(ntpath.normcase(ntpath.normpath(p)), roots)
+        with mock.patch.object(sys, "platform", "linux"):
+            roots, fold = sec._forbidden_pick_roots()
+            self.assertFalse(fold)
+            self.assertIn("/etc", roots)
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS only")
+    def test_macos_system_folders_are_refused(self) -> None:
+        from backend.orchestrator_security import validate_native_picked_folder
+
+        with tempfile.TemporaryDirectory() as td:
+            for p in ("/etc", "/var", "/tmp", "/private/etc", "/System", "/Library", "/Users", "/"):
+                with self.subTest(p), self.assertRaisesRegex(PermissionError, "FORBIDDEN_SYSTEM_DIRECTORY"):
+                    validate_native_picked_folder(p, state_root=Path(td) / "state")
+            ok = Path(td) / "project"
+            ok.mkdir()
+            self.assertEqual(validate_native_picked_folder(ok, state_root=Path(td) / "state"), ok.resolve())
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows only")
+    def test_windows_system_folders_are_refused(self) -> None:
+        from backend.orchestrator_security import validate_native_picked_folder
+
+        with tempfile.TemporaryDirectory() as td:
+            drive = os.environ.get("SystemDrive", "C:") + "\\"
+            for p in (drive, os.environ["SystemRoot"], os.environ["ProgramFiles"], os.environ["ProgramData"],
+                      str(Path(os.environ["USERPROFILE"]).parent)):
+                with self.subTest(p), self.assertRaisesRegex(PermissionError, "FORBIDDEN_SYSTEM_DIRECTORY"):
+                    validate_native_picked_folder(p, state_root=Path(td) / "state")
+            ok = Path(td) / "project"
+            ok.mkdir()
+            self.assertEqual(validate_native_picked_folder(ok, state_root=Path(td) / "state"), ok.resolve())
+
+
 NATIVE = sys.platform in ("win32", "darwin")
 
 

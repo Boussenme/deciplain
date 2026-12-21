@@ -2607,7 +2607,35 @@ _FORBIDDEN_PICK_DIR_NAMES = frozenset({
     ".aws",
     "kwalletd",
     "keyrings",
+    "keychains",  # macOS ~/Library/Keychains
 })
+# macOS keeps /etc, /var and /tmp under /private (the short names are links), and has its own system folders.
+_FORBIDDEN_PICK_ROOTS_MACOS = frozenset({
+    "/private", "/private/etc", "/private/var", "/private/tmp", "/System", "/Library", "/Applications", "/Users",
+    "/Volumes", "/cores", "/Network",
+})
+
+
+def _forbidden_pick_roots() -> Tuple[frozenset, bool]:
+    """(system folders that can never be registered as a project, compare case-insensitively) for this system."""
+    import ntpath
+
+    from backend.platform_support import MACOS, WINDOWS, host_platform
+
+    plat = host_platform()
+    if plat == MACOS:
+        return frozenset(r.lower() for r in _FORBIDDEN_PICK_ROOTS | _FORBIDDEN_PICK_ROOTS_MACOS), True
+    if plat == WINDOWS:
+        roots = set()
+        for var in ("SystemRoot", "windir", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData"):
+            if os.environ.get(var):
+                roots.add(os.environ[var])
+        if os.environ.get("USERPROFILE"):
+            roots.add(ntpath.dirname(os.environ["USERPROFILE"].rstrip("\\")))  # C:\Users, everyone's profiles
+        drive = os.environ.get("SystemDrive", "C:")
+        roots |= {drive + "\\$Recycle.Bin", drive + "\\System Volume Information", drive + "\\Recovery"}
+        return frozenset(ntpath.normcase(ntpath.normpath(r)) for r in roots), True
+    return _FORBIDDEN_PICK_ROOTS, False
 
 
 def validate_native_picked_folder(candidate: str | Path, *, state_root: Path) -> Path:
@@ -2624,7 +2652,9 @@ def validate_native_picked_folder(candidate: str | Path, *, state_root: Path) ->
     _assert_not_protected_state_location(resolved)
 
     res_str = str(resolved)
-    if res_str in _FORBIDDEN_PICK_ROOTS:
+    roots, fold = _forbidden_pick_roots()
+    is_drive_root = resolved.parent == resolved  # "/" or a Windows drive such as C:\
+    if is_drive_root or (os.path.normcase(res_str).lower() if fold else res_str) in roots:
         raise PermissionError(f"FORBIDDEN_SYSTEM_DIRECTORY: cannot register OS directory ({res_str}).")
     for part in resolved.parts:
         if part.lower() in _FORBIDDEN_PICK_DIR_NAMES:
