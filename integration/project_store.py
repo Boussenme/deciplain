@@ -225,8 +225,15 @@ VALID_GRANT_CATEGORIES = frozenset({
 })
 
 def _default_orchestrator_state_root() -> Path:
-    """An existing installation keeps its folder (~/.local/state/system_orchestrator); a new one uses the XDG state
-    folder ($XDG_STATE_HOME/deciplain, normally ~/.local/state/deciplain). Same rule as integration/runtime_config.py."""
+    """Windows: %LOCALAPPDATA%\\Deciplain\\state; macOS: ~/Library/Application Support/Deciplain/state. Linux: an existing
+    installation keeps its folder (~/.local/state/system_orchestrator); a new one uses the XDG state folder
+    ($XDG_STATE_HOME/deciplain, normally ~/.local/state/deciplain). Same rule as integration/runtime_config.py, so the
+    launcher, the server and diagnostics always agree on one folder."""
+    from backend.platform_support.paths import native_state_root
+
+    native = native_state_root(os.environ, Path.home())
+    if native is not None:
+        return native.resolve()
     legacy = Path.home() / ".local" / "state" / "system_orchestrator"
     if legacy.is_dir():
         return legacy.resolve()

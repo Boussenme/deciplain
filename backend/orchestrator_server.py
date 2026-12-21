@@ -715,7 +715,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--state-root",
         default=str(DEFAULT_ORCHESTRATOR_STATE_ROOT),
-        help="Explicit isolated state root directory (default: an existing ~/.local/state/system_orchestrator, else $XDG_STATE_HOME/deciplain).",
+        help="Explicit isolated state root directory (default: Windows %%LOCALAPPDATA%%\\Deciplain\\state; macOS ~/Library/Application Support/Deciplain/state; Linux an existing ~/.local/state/system_orchestrator, else $XDG_STATE_HOME/deciplain).",
     )
     parser.add_argument(
         "--owner-actor",

@@ -945,7 +945,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--state-root",
         default=str(DEFAULT_ORCHESTRATOR_STATE_ROOT),
-        help="Isolated orchestrator state root (default: an existing ~/.local/state/system_orchestrator, else $XDG_STATE_HOME/deciplain).",
+        help="Isolated orchestrator state root (default: Windows %%LOCALAPPDATA%%\\Deciplain\\state; macOS ~/Library/Application Support/Deciplain/state; Linux an existing ~/.local/state/system_orchestrator, else $XDG_STATE_HOME/deciplain).",
     )
     p.add_argument("--host", default=DEFAULT_ORCHESTRATOR_HOST, help="Loopback bind host ONLY (127.0.0.1 or ::1).")
     p.add_argument("--port", type=int, default=DEFAULT_ORCHESTRATOR_PORT, help="Local TCP port (default: 8000).")
