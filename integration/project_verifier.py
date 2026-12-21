@@ -792,11 +792,23 @@ def compute_extracted_file_hashes(extracted_files: Dict[str, str]) -> Dict[str, 
     return {rel: compute_text_sha256(content) for rel, content in sorted(extracted_files.items())}
 
 
+def _read_exact_text(path: Path) -> str:
+    """A file's text exactly as stored: no line-ending translation, so hashes, backups and restores are byte-exact."""
+    with open(path, "r", encoding="utf-8", newline="") as fh:
+        return fh.read()
+
+
+def _write_exact_text(path: Path, content: str) -> None:
+    """Writes `content` exactly: Windows' text mode would otherwise turn every \n into \r\n."""
+    with open(path, "w", encoding="utf-8", newline="") as fh:
+        fh.write(content)
+
+
 def _atomic_write_text(dest: Path, content: str) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = dest.parent / f".tmp_promote_{dest.name}_{uuid.uuid4().hex[:8]}"
     try:
-        with open(tmp_path, "w", encoding="utf-8") as fh:
+        with open(tmp_path, "w", encoding="utf-8", newline="") as fh:
             fh.write(content)
             fh.flush()
             os.fsync(fh.fileno())
@@ -830,7 +842,7 @@ def rollback_promoted_files(
                 raise RuntimeError(
                     f"PROMOTION_ROLLBACK_FAILED: durable backup missing for {rel!r} at {bpath}"
                 )
-            content = bpath.read_text(encoding="utf-8")
+            content = _read_exact_text(bpath)
             exp_sha = entry.get("backup_sha256")
             if exp_sha and compute_text_sha256(content) != exp_sha:
                 raise RuntimeError(
@@ -857,7 +869,7 @@ def verify_workspace_matches_manifest(
         if not dest.exists():
             mismatches.append(f"MISSING:{rel}")
             continue
-        got_sha = compute_text_sha256(dest.read_text(encoding="utf-8"))
+        got_sha = compute_text_sha256(_read_exact_text(dest))
         exp_sha = entry.get("new_sha256")
         if got_sha != exp_sha:
             mismatches.append(f"HASH_MISMATCH:{rel}:expected={exp_sha}:got={got_sha}")
@@ -1005,7 +1017,7 @@ class IsolatedProjectVerifier:
             for rel, content in extracted.items():
                 dest = iso_repo / rel
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                dest.write_text(content, encoding="utf-8")
+                _write_exact_text(dest, content)
 
             total_passed = 0
             total_tests = 0
@@ -1122,7 +1134,7 @@ class IsolatedProjectVerifier:
             backup_path_str: Optional[str] = None
             backup_sha: Optional[str] = None
             if existed:
-                orig_content = dest.read_text(encoding="utf-8")
+                orig_content = _read_exact_text(dest)
                 backup_sha = compute_text_sha256(orig_content)
                 bpath = backup_dir / f"bak_{idx:03d}_{dest.name}.bak"
                 _atomic_write_text(bpath, orig_content)
@@ -1176,7 +1188,7 @@ class IsolatedProjectVerifier:
             dest = workspace_dir / rel
             if backup_manifest is None:
                 if dest.exists():
-                    in_memory_preimages[rel] = (True, dest.read_text(encoding="utf-8"))
+                    in_memory_preimages[rel] = (True, _read_exact_text(dest))
                 else:
                     in_memory_preimages[rel] = (False, None)
             validated.append((rel, dest, content))

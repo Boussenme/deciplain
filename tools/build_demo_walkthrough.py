@@ -48,7 +48,11 @@ def demo_config():
 def _snapshot(db: Path) -> Dict[str, Any]:
     from integration.project_store import ProjectStateStore
 
-    pid = sqlite3.connect(str(db)).execute("SELECT project_id FROM projects").fetchone()[0]
+    conn = sqlite3.connect(str(db))
+    try:  # closed at once: Windows cannot delete the demonstration's folder while the file is open
+        pid = conn.execute("SELECT project_id FROM projects").fetchone()[0]
+    finally:
+        conn.close()
     return ProjectStateStore(db).export_project_snapshot(pid)
 
 

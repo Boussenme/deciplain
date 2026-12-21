@@ -8,6 +8,11 @@ from __future__ import annotations
 
 import json
 import os
+import unittest
+
+if os.name == "nt":  # before the POSIX-only imports below
+    raise unittest.SkipTest("signing in to a coding agent from Deciplain uses a terminal and bubblewrap: Linux only; "
+                            "Windows refuses coding agents")
 import pty
 import select
 import shutil
@@ -18,7 +23,6 @@ import termios
 import threading
 import time
 import types
-import unittest
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 from unittest import mock

@@ -503,7 +503,7 @@ class SwitchRaceTests(_Accounts):
         holder = self._holder("work")
         with self.assertRaises(AccountChangeRefused):
             self.switch("codex", "b")
-        holder.send_signal(signal.SIGKILL)
+        holder.kill()  # SIGKILL on POSIX, TerminateProcess on Windows
         holder.wait(10)
         self.switch("codex", "b")
 

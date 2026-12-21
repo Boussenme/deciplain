@@ -296,6 +296,7 @@ class TestGap2COnboardingAndErgonomics(unittest.TestCase):
         self.assertEqual(r_replay.status_code, 403)
         self.assertIn("REPLAYED", r_replay.text)
 
+    @unittest.skipUnless(hasattr(signal, "SIGUSR1"), "SIGUSR1 is POSIX; on Windows a new unlock code comes from `operator_cli session issue-unlock`")
     def test_03_unlock_expiry_session_expiry_and_sigusr1_zero_restart_recovery(self) -> None:
         buf = io.StringIO()
         cleanup = install_sigusr1_unlock_reissuer(

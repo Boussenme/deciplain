@@ -214,13 +214,13 @@ class AccountStoreTests(unittest.TestCase):
         self.assertEqual(official_sign_in_argv("claude_code", home, "claude", method="browser")[-4:], ["claude", "auth", "login", "--claudeai"])
         with self.assertRaises(ValueError):
             official_sign_in_argv("codex", home, "codex", method="pigeon")
-        self.assertIn("HOME=/x/profile", agy)
+        self.assertIn(f"HOME={Path('/x/profile')}", agy)
         self.assertIn("DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent", agy)
         codex = official_sign_in_argv("codex", home, "codex")
-        self.assertIn("CODEX_HOME=/x/profile", codex)
+        self.assertIn(f"CODEX_HOME={Path('/x/profile')}", codex)
         self.assertIn("--device-auth", codex)
         claude = official_sign_in_argv("claude_code", home, "claude")
-        self.assertIn("CLAUDE_CONFIG_DIR=/x/profile", claude)
+        self.assertIn(f"CLAUDE_CONFIG_DIR={Path('/x/profile')}", claude)
         self.assertIn("--claudeai", claude)
         for argv in (agy, codex, claude):
             self.assertFalse({"--with-api-key", "--with-access-token", "--console"} & set(argv))

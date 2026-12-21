@@ -405,7 +405,12 @@ class PortableTreeTests(unittest.TestCase):
     def test_the_verifier_sandbox_is_part_of_the_product_and_equal_to_the_frozen_oracle(self) -> None:
         from integration import candidate_sandbox, project_verifier
 
-        self.assertIs(project_verifier._import_sandbox(), candidate_sandbox)
+        if sys.platform.startswith("linux"):
+            self.assertIs(project_verifier._import_sandbox(), candidate_sandbox)
+        else:  # Windows and macOS: Deciplain's own native sandbox module, never a stand-in
+            from backend.platform_support.sandbox import is_native_sandbox
+
+            self.assertTrue(is_native_sandbox(project_verifier._import_sandbox()))
         frozen = REPO_DIR / "advanced_benchmark" / "harness_v2" / "sandbox.py"
         if frozen.is_file():  # owner installation: the copy must stay byte-identical to the frozen oracle's sandbox
             self.assertEqual(Path(candidate_sandbox.__file__).read_bytes(), frozen.read_bytes())
@@ -477,12 +482,14 @@ class DoctorTests(unittest.TestCase):
         assert_ready_except_unbuilt_interface(self, rep)
         ids = {c["id"]: c for c in rep["checks"]}
         self.assertEqual(ids["role_sol"]["status"], "info")  # not configured is fine for starting
-        # Without Python's D-Bus module (as on CI's own Python) the keyring is "missing"; with it, no bus is a warning.
-        import importlib.util
-        self.assertEqual(ids["keyring"]["status"], "warning" if importlib.util.find_spec("dbus") else "missing")
-        self.assertIn("environment variables", ids["keyring"]["fix"])
+        if sys.platform.startswith("linux"):
+            # Without Python's D-Bus module (as on CI's own Python) the keyring is "missing"; with it, no bus is a warning.
+            import importlib.util
+            self.assertEqual(ids["keyring"]["status"], "warning" if importlib.util.find_spec("dbus") else "missing")
+            self.assertIn("environment variables", ids["keyring"]["fix"])
         self.assertNotIn("state_path_length", ids)
 
+    @unittest.skipIf(os.name == "nt", "Windows uses named pipes, which have no path length limit")
     def test_the_doctor_explains_a_state_folder_too_deep_for_the_local_socket(self) -> None:
         from backend.doctor import run_diagnostics
 

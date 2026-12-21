@@ -20,6 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 import json
+import os
 import socket
 import threading
 import time
@@ -228,9 +229,18 @@ def _shutdown_socket(resp: Any) -> None:
         if isinstance(sock, socket.socket):
             try:
                 sock.shutdown(socket.SHUT_RDWR)
-                return
             except OSError:
                 continue
+            if os.name == "nt":
+                # Windows: a shutdown neither wakes a read waiting in another thread nor makes the provider see the
+                # connection end, so a cancelled stream could go on (and be billed). Closing the socket does both.
+                # (POSIX keeps it open until the reader is done: there a shutdown is enough, and closing a descriptor
+                # another thread waits on could let a new file take its number.)
+                try:
+                    sock.close()
+                except OSError:
+                    pass
+            return
 
 
 def _iter_available(resp: Any, size: int = 65536) -> Iterator[bytes]:
@@ -398,7 +408,9 @@ class ProtocolAdapter:
             try:
                 resp = session.post(
                     url, data=json.dumps(body).encode("utf-8"), headers=hdrs, stream=True,
-                    timeout=(t["connect"], max(t["initial_response"], t["stream_inactivity"])),
+                    # A read never waits past the overall limit: before the reply's headers arrive there is no
+                    # response yet that the watch could close.
+                    timeout=(t["connect"], min(max(t["initial_response"], t["stream_inactivity"]), t["overall_deadline"])),
                     allow_redirects=False, proxies=_proxies_for(url),
                 )
             except requests.exceptions.RequestException as exc:

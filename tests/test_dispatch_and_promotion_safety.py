@@ -435,6 +435,7 @@ class PromotionOrderTests(_chat_harness.ChatApprovalTests):
             self.tearDown(); self.doCleanups(); self.setUp()
         self.assertEqual(set(results), {"COMPLETED", "SUPERSEDED"}, results)  # both orders really happened
 
+    @unittest.skipUnless(hasattr(os, "fork"), "kills a forked worker at an exact point; Windows has no fork")
     def test_p04_worker_killed_while_writing_releases_the_lock_and_recovery_undoes_the_files(self) -> None:
         """The process dies after the files are in place but before the task is recorded, then the owner withdraws."""
         for point in ("promotion_after_file_hook", "after_promotion_before_commit_hook"):
@@ -673,6 +674,7 @@ class HoldOrderTests(PromotionOrderTests):
         self.assertEqual(self.store.settle_requested_hold("demo")["status"], "HOLD_ACTIVE")
         self._assert_held_for_good(self.OLD)
 
+    @unittest.skipUnless(hasattr(os, "fork"), "kills a forked worker at an exact point; Windows has no fork")
     def test_h06_worker_killed_after_one_of_two_files_with_the_stop_already_saved(self) -> None:
         for how in ("settle", "restart"):
             with self.subTest(how):

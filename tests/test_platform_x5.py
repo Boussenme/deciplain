@@ -299,5 +299,37 @@ class MacSandboxDetailTests(unittest.TestCase):
         self.assertNotIn(str(Path.home()), prof.replace(str(Path(sys.base_prefix).resolve()), ""))
 
 
+
+class PromotionIsByteExactTests(unittest.TestCase):
+    """What was verified is what lands in the project, byte for byte, and a rollback restores the original exactly.
+    (Windows' text mode used to turn every \\n of a promoted file into \\r\\n; reading with newline translation
+    made backups of files with \\r\\n endings inexact on every system.)"""
+
+    def test_promotion_and_rollback_keep_the_exact_bytes(self):
+        from integration.project_verifier import (IsolatedProjectVerifier, ProjectVerificationContract,
+                                                  compute_extracted_file_hashes, rollback_promoted_files,
+                                                  verify_workspace_matches_manifest)
+
+        with tempfile.TemporaryDirectory() as td:
+            ws, backups = Path(td) / "ws", Path(td) / "backups"
+            (ws / "pkg").mkdir(parents=True)
+            original = b"a = 1\r\nb = 2\r\n"
+            (ws / "pkg" / "m.py").write_bytes(original)
+            files = {"pkg/m.py": "x = 1\n", "pkg/n.py": "y = 2\r\nz = 3\n"}
+            scope = sorted(files)
+            contract = ProjectVerificationContract(project_name="t", allowed_write_paths=tuple(scope), forbidden_paths=(),
+                                                   acceptance_criteria=(), test_commands=(("python3", "-m", "unittest"),))
+            v = IsolatedProjectVerifier
+            manifest = v.build_promotion_manifest_and_backups(ws, contract, files, backups, task_scope_paths=scope,
+                                                              expected_file_hashes=compute_extracted_file_hashes(files))
+            v.promote_verified_files(ws, contract, files, task_scope_paths=scope,
+                                     expected_file_hashes=compute_extracted_file_hashes(files), backup_manifest=manifest)
+            self.assertEqual((ws / "pkg" / "m.py").read_bytes(), b"x = 1\n")
+            self.assertEqual((ws / "pkg" / "n.py").read_bytes(), b"y = 2\r\nz = 3\n")
+            self.assertEqual(verify_workspace_matches_manifest(ws, manifest), (True, []))
+            rollback_promoted_files(ws, manifest)
+            self.assertEqual((ws / "pkg" / "m.py").read_bytes(), original)
+            self.assertFalse((ws / "pkg" / "n.py").exists())
+
 if __name__ == "__main__":
     unittest.main()
