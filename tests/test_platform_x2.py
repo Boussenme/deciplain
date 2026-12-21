@@ -530,6 +530,24 @@ class StateFolderTests(unittest.TestCase):
         if ps.host_platform() == ps.LINUX:
             self.assertIsNone(paths.native_state_root({}, Path("/home/me")))  # Linux keeps its own rule
 
+    def test_launcher_and_diagnostics_use_the_same_state_folder(self):
+        """The launcher and server default (project_store) and diagnostics (runtime_config) name one folder. On
+        Windows and macOS that is the native folder; before this check the launcher used ~/.local/state/deciplain
+        there (found by the installer round trip on a real Windows runner)."""
+        from integration import project_store
+        from integration.runtime_config import default_state_root
+
+        root = "C:/" if os.name == "nt" else "/c/"
+        local = root + "Users/me/AppData/Local"
+        with as_windows(), mock.patch.dict(os.environ, {"LOCALAPPDATA": local}), \
+                mock.patch.object(Path, "home", return_value=Path(root + "Users/me")):
+            got = project_store._default_orchestrator_state_root()
+            self.assertEqual(got, (Path(local) / "Deciplain" / "state").resolve())
+            self.assertEqual(got, default_state_root(os.environ, Path(root + "Users/me")))
+        with as_macos(), mock.patch.object(Path, "home", return_value=Path("/Users/me")):
+            self.assertEqual(project_store._default_orchestrator_state_root(),
+                             Path("/Users/me/Library/Application Support/Deciplain/state").resolve())
+
     def test_doctor_names_the_native_keyring(self):
         from backend.doctor import _secret_service_status
 
