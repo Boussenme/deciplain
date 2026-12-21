@@ -163,7 +163,7 @@ export const ProjectsDirectoryDesk: React.FC<ProjectsDirectoryDeskProps> = ({
         <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flexWrap: 'wrap' }}>
           <button type="button" className="btn btn-primary btn-sm" onClick={onOpenFolder} disabled={openingFolder}>
             <FolderOpen size={14} aria-hidden="true" />
-            <span>{openingFolder ? 'Opening KDE picker…' : 'Open Folder'}</span>
+            <span>{openingFolder ? 'Opening folder picker…' : 'Open Folder'}</span>
           </button>
           <button type="button" className="btn btn-secondary btn-sm" onClick={onCreateProject}>
             <FolderPlus size={14} aria-hidden="true" />
@@ -191,7 +191,7 @@ export const ProjectsDirectoryDesk: React.FC<ProjectsDirectoryDeskProps> = ({
             {loading ? 'Loading registered projects…' : 'No projects registered yet'}
           </div>
           <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-secondary)', lineHeight: 1.55, maxWidth: '58ch' }}>
-            Choose a local folder with Debian KDE&apos;s native picker (starts strictly read-only) or create a clean isolated sandbox inside your state folder.
+            Choose a local folder with your system&apos;s folder picker (starts strictly read-only) or create a clean isolated sandbox inside your state folder.
           </p>
           {!loading && (
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>

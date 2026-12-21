@@ -1,7 +1,9 @@
 """Writes the GitHub release notes for one version: its CHANGELOG section, then what to download and how far each
 platform has been verified. Used by .github/workflows/release.yml.
 
-    python packaging/release_notes.py VERSION REPOSITORY > notes.md
+    python packaging/release_notes.py VERSION REPOSITORY [signed|unsigned] > notes.md
+
+"signed" is passed only after the workflow verified the Windows installer's Authenticode signature and timestamp.
 
 Fails when CHANGELOG.md has no section for VERSION, so a release cannot go out without notes."""
 from __future__ import annotations
@@ -21,7 +23,7 @@ def changelog_section(version: str, text: str) -> str:
     return m.group(1).strip()
 
 
-def notes(version: str, repo: str) -> str:
+def notes(version: str, repo: str, windows_signing: str = "unsigned") -> str:
     section = changelog_section(version, (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
     pre = "-" in version
     lines = [
@@ -43,8 +45,14 @@ def notes(version: str, repo: str) -> str:
         "real desktops. Coding agents and AI-written code changes are not available on Windows and macOS: Deciplain never",
         "runs them without a verified sandbox.",
         "",
-        "The Windows installer and the macOS app are not code-signed yet, so Windows and macOS warn on first use. Check",
-        "each file against `SHA256SUMS.txt` (below) before running it.",
+        *(["The Windows installer is code-signed: free code signing provided by SignPath.io, certificate by SignPath",
+           "Foundation (the publisher shown by Windows). Windows SmartScreen may still warn while the new release builds",
+           "reputation. The macOS app is not signed with an Apple Developer ID yet, so macOS warns on first use."]
+          if windows_signing == "signed" else
+          ["The Windows installer and the macOS app are not code-signed yet, so Windows and macOS warn on first use."]),
+        "Check each file against `SHA256SUMS.txt` (below) before running it. Build provenance attestations are",
+        f"published for every file (`gh attestation verify <file> --repo {repo}`); they show where and how a file was",
+        "built, and do not replace operating-system code signing.",
         "",
         f"Install guides: {SITE}/download/ · Platform support: {SITE}/reference/platform-support/ · "
         f"Report a problem: https://github.com/{repo}/issues",
@@ -53,6 +61,6 @@ def notes(version: str, repo: str) -> str:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
+    if len(sys.argv) not in (3, 4) or (len(sys.argv) == 4 and sys.argv[3] not in ("signed", "unsigned")):
         raise SystemExit(__doc__)
-    sys.stdout.write(notes(sys.argv[1], sys.argv[2]))
+    sys.stdout.write(notes(sys.argv[1], sys.argv[2], sys.argv[3] if len(sys.argv) == 4 else "unsigned"))

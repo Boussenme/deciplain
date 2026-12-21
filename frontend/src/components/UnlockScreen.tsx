@@ -46,7 +46,7 @@ export const UnlockScreen: React.FC<UnlockScreenProps> = ({
     const unlocked = await onRetryTrustedUnlock();
     if (!unlocked) {
       setRetryFeedback(
-        'No active trusted launcher handoff was ready. Click Deciplain in KDE Applications to arm a fresh 15-second handoff, or use emergency terminal recovery below.'
+        'No active trusted launcher handoff was ready. Open Deciplain from your applications menu to arm a fresh 15-second handoff, or use emergency terminal recovery below.'
       );
     }
   };
@@ -116,7 +116,7 @@ export const UnlockScreen: React.FC<UnlockScreenProps> = ({
         </div>
 
         <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-          Click <strong>Deciplain</strong> in your KDE Applications menu to sign back in automatically without restarting background workers, or retry below if you just clicked the launcher.
+          Open <strong>Deciplain</strong> from your applications menu (Start menu on Windows) to sign back in automatically without restarting background workers, or retry below if you just clicked the launcher.
         </p>
 
         {backendNotice && (

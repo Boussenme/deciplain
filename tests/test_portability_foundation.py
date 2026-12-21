@@ -473,7 +473,9 @@ class DoctorTests(unittest.TestCase):
         assert_ready_except_unbuilt_interface(self, rep)
         ids = {c["id"]: c for c in rep["checks"]}
         self.assertEqual(ids["role_sol"]["status"], "info")  # not configured is fine for starting
-        self.assertEqual(ids["keyring"]["status"], "warning")
+        # Without Python's D-Bus module (as on CI's own Python) the keyring is "missing"; with it, no bus is a warning.
+        import importlib.util
+        self.assertEqual(ids["keyring"]["status"], "warning" if importlib.util.find_spec("dbus") else "missing")
         self.assertIn("environment variables", ids["keyring"]["fix"])
         self.assertNotIn("state_path_length", ids)
 

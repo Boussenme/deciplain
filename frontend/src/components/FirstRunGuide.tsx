@@ -495,7 +495,10 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
                 Connect a model
               </button>
             </div>
-            <p className="frg-foot">About two minutes. Nothing is sent to any service until you choose one.</p>
+            <p className="frg-foot">
+              The demonstration is a recorded example and needs no key or account. Connecting a model takes about two
+              minutes; nothing is sent to any service until you choose one.
+            </p>
           </section>
         )}
 

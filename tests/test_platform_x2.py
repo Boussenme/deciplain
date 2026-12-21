@@ -323,8 +323,9 @@ class LocalIpcTests(unittest.TestCase):
             self.assertFalse(local_ipc.unix_sockets_available())
             with mock.patch.object(_win32, "current_user_sid", return_value=USER):
                 self.assertEqual(local_ipc.current_user_id(), _win32.user_id_from_sid(USER))
-        with as_macos():
-            self.assertTrue(local_ipc.peer_credentials_available())
+        if hasattr(socket, "AF_UNIX"):  # simulating macOS needs Unix sockets on the host (absent on Windows)
+            with as_macos():
+                self.assertTrue(local_ipc.peer_credentials_available())
 
     def test_macos_peer_credentials_decoding(self):
         from backend.platform_support import _macos
@@ -438,7 +439,7 @@ class DesktopTests(unittest.TestCase):
             self.assertEqual(cmd[0], edge)
             self.assertFalse(any(a.startswith("--class=") for a in cmd), "--class is a Linux window-manager hint")
         with as_macos():
-            self.assertIn("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            self.assertIn(str(Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")),
                           desktop.browser_candidates("chromium", home=Path("/Users/me")))
 
     def test_dialog_and_notification_text_is_data_not_script(self):
@@ -497,17 +498,20 @@ class DesktopTests(unittest.TestCase):
 
 class StateFolderTests(unittest.TestCase):
     def test_native_state_folders(self):
+        # Absolute paths in the host's own form (a drive letter on a real Windows host).
+        root = "C:/" if os.name == "nt" else "/c/"
+        home, local = Path(root + "Users/me"), root + "Users/me/AppData/Local"
         with as_windows():
-            self.assertEqual(paths.native_state_root({"LOCALAPPDATA": "/c/Users/me/AppData/Local"}, Path("/c/Users/me")),
-                             Path("/c/Users/me/AppData/Local/Deciplain/state"))
-            self.assertEqual(paths.native_state_root({}, Path("/c/Users/me")), Path("/c/Users/me/AppData/Local/Deciplain/state"))
+            self.assertEqual(paths.native_state_root({"LOCALAPPDATA": local}, home), Path(local) / "Deciplain" / "state")
+            self.assertEqual(paths.native_state_root({}, home), home / "AppData" / "Local" / "Deciplain" / "state")
             from integration.runtime_config import default_state_root
 
-            self.assertEqual(default_state_root({"LOCALAPPDATA": "/c/L"}, Path("/c/Users/me")), Path("/c/L/Deciplain/state"))
+            self.assertEqual(default_state_root({"LOCALAPPDATA": root + "L"}, home), Path(root + "L") / "Deciplain" / "state")
         with as_macos():
             self.assertEqual(paths.native_state_root({}, Path("/Users/me")),
                              Path("/Users/me/Library/Application Support/Deciplain/state"))
-        self.assertIsNone(paths.native_state_root({}, Path("/home/me")))  # Linux keeps its own rule
+        if ps.host_platform() == ps.LINUX:
+            self.assertIsNone(paths.native_state_root({}, Path("/home/me")))  # Linux keeps its own rule
 
     def test_doctor_names_the_native_keyring(self):
         from backend.doctor import _secret_service_status

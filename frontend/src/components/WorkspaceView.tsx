@@ -1274,7 +1274,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                   </h2>
                 </div>
                 <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-                  Choose an existing directory using KDE&apos;s native picker. Folders start strictly read-only.
+                  Choose an existing folder with your system&apos;s folder picker. Folders start strictly read-only.
                 </p>
               </div>
               <button
@@ -1285,7 +1285,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                 style={{ width: '100%' }}
               >
                 <FolderOpen size={14} aria-hidden="true" />
-                <span>{pickingFolder ? 'Waiting for KDE dialog...' : 'Open Folder'}</span>
+                <span>{pickingFolder ? 'Waiting for the folder picker…' : 'Open Folder'}</span>
               </button>
             </section>
 

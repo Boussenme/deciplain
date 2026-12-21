@@ -34,7 +34,8 @@ def cloexec_flag() -> int:
 
 
 def _is_link_or_reparse(st: os.stat_result) -> bool:
-    return stat.S_ISLNK(st.st_mode) or bool(getattr(st, "st_file_attributes", 0) & FILE_ATTRIBUTE_REPARSE_POINT)
+    # A status record without the attribute field (None) counts as "no attributes"; the identity checks still apply.
+    return stat.S_ISLNK(st.st_mode) or bool((getattr(st, "st_file_attributes", 0) or 0) & FILE_ATTRIBUTE_REPARSE_POINT)
 
 
 def open_nofollow(path: PathLike, flags: int, mode: int = 0o600) -> int:

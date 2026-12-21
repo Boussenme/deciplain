@@ -13,6 +13,10 @@
 #ifndef BundleDir
   #error Pass /DBundleDir=<folder made by build_bundle.py>
 #endif
+#ifndef AppNumVersion
+  ; Four numbers for Windows file metadata: 0.1.0-rc.2 -> 0.1.0.2, a final 0.1.0 -> 0.1.0.1000 (set by the workflow).
+  #define AppNumVersion "0.0.0.0"
+#endif
 #ifndef OutputDir
   #define OutputDir "."
 #endif
@@ -40,7 +44,15 @@ AppPublisher={#Publisher}
 AppPublisherURL={#HomeURL}
 AppSupportURL={#HomeURL}/troubleshooting/
 AppUpdatesURL={#ReleasesURL}
-VersionInfoVersion=0.0.0.0
+; File metadata (also required for code signing: product name = project name, one product version per build)
+VersionInfoVersion={#AppNumVersion}
+VersionInfoProductName=Deciplain
+VersionInfoProductVersion={#AppNumVersion}
+VersionInfoProductTextVersion={#AppVersion}
+VersionInfoTextVersion={#AppVersion}
+VersionInfoCompany={#Publisher}
+VersionInfoDescription=Deciplain installer
+VersionInfoCopyright=Copyright 2026 The Deciplain authors
 DefaultDirName={localappdata}\Programs\Deciplain
 DisableDirPage=yes
 DisableProgramGroupPage=yes

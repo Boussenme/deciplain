@@ -172,3 +172,11 @@ dialog.frg-dialog::backdrop { background: rgba(8, 10, 14, 0.78); }
 .frg-options.two { grid-template-columns: 1fr 1fr; }
 .frg-option.plain::after { display: none; }
 @media (max-width: 560px) { .frg-options.two { grid-template-columns: 1fr; } }
+
+/* Short windows (for example 1360×900 at 150% scaling): tighter spacing so the demonstration's own list is the only
+   scrolling area and the buttons stay visible. */
+@media (max-height: 700px) {
+  .frg-card { gap: var(--space-3); padding-top: var(--space-4); padding-bottom: var(--space-4); }
+  .frg-body { gap: var(--space-3); }
+  .frg-dialog .demo-walk.compact .demo-steps { max-height: max(140px, calc(100dvh - 340px)); }
+}

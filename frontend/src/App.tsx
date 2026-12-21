@@ -565,7 +565,7 @@ export const App: React.FC = () => {
                 revokedDevice = true;
                 await deleteBrowserKeyRecord(keyRec.browser_key_id);
                 setSession({ authenticated: false, actor_id: null, can_auto_sign_operator_proof: false });
-                setBackendNotice('This trusted device was revoked. Use emergency recovery or re-launch from KDE Applications.');
+                setBackendNotice('This trusted device was revoked. Use emergency recovery or open Deciplain again from your applications menu.');
                 return false;
               }
             }
@@ -618,7 +618,7 @@ export const App: React.FC = () => {
       setSession(s);
       if (s.explicitly_locked) {
         setBackendNotice(
-          'Workspace is locked. Click Deciplain in KDE Applications to unlock automatically, or use emergency recovery.'
+          'Workspace is locked. Open Deciplain from your applications menu to unlock automatically, or use emergency recovery.'
         );
       }
       return false;
@@ -1424,7 +1424,7 @@ export const App: React.FC = () => {
     } catch (err: unknown) {
       if (err instanceof OrchestratorApiError && err.status === 503) {
         setPickerError(
-          'Native KDE folder picker is unavailable in this display session. Register a folder via the Terminal CLI tab.'
+          'The system folder picker is unavailable in this session. Register a folder via the Terminal CLI tab.'
         );
         setPendingFolderPick(null);
         setOnboardingMode('cli');

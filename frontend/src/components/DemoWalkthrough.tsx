@@ -13,10 +13,10 @@ interface Step {
   who: string;
   title: string;
   text: string;
-  items?: string[];
+  evidence?: string[];
 }
 
-const WHO_LABEL: Record<string, string> = { owner: 'You', luna: GUIDE, sol: ARCHITECT, system: 'Safety' };
+const WHO_LABEL: Record<string, string> = { owner: 'You', luna: GUIDE, sol: ARCHITECT, system: 'Deciplain' };
 
 export const DemoWalkthrough: React.FC<{ headingId?: string; compact?: boolean }> = ({ headingId, compact }) => {
   const steps = walkthrough.steps as Step[];
@@ -38,15 +38,20 @@ export const DemoWalkthrough: React.FC<{ headingId?: string; compact?: boolean }
               )}
             </span>
             <span className="demo-content">
-              <span className="demo-meta">{WHO_LABEL[s.who] || s.who}</span>
+              <span className="demo-meta">
+                Step {i + 1} of {steps.length} · {WHO_LABEL[s.who] || s.who}
+              </span>
               <strong>{s.title}</strong>
               <span>{s.text}</span>
-              {s.items && (
-                <ul>
-                  {s.items.map((it) => (
-                    <li key={it}>{it}</li>
-                  ))}
-                </ul>
+              {s.evidence && s.evidence.length > 0 && (
+                <details className="demo-evidence">
+                  <summary>Recorded evidence</summary>
+                  <ul>
+                    {s.evidence.map((it) => (
+                      <li key={it}>{it}</li>
+                    ))}
+                  </ul>
+                </details>
               )}
             </span>
           </li>
