@@ -102,14 +102,16 @@ jobs:
           $hash = (Get-FileHash innosetup.exe -Algorithm SHA256).Hash.ToLower()
           if ($hash -ne $env:INNO_SHA256) { throw "Inno Setup checksum mismatch: $hash" }
           # Inno Setup's own installer opens its IDE (Compil32) when it has finished and waits for that window to
-          # close, which never happens on a runner (this once held the job for 45 minutes). Once ISCC.exe exists and
-          # the IDE is open, the installation is complete: close the IDE, then the installer must exit.
-          $iscc = "$env:RUNNER_TEMP\inno\ISCC.exe"
+          # close, which never happens on a runner (this once held the job for 45 minutes), and it may install
+          # elsewhere than /DIR. Once the IDE is open next to ISCC.exe, the installation is complete: remember where
+          # the compiler is, close the IDE, then the installer must exit.
           $p = Start-Process innosetup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/CURRENTUSER',"/DIR=$env:RUNNER_TEMP\inno" -PassThru
-          $deadline = (Get-Date).AddMinutes(6)
+          $deadline = (Get-Date).AddMinutes(6); $iscc = $null
           while (-not $p.HasExited -and (Get-Date) -lt $deadline) {
-            if ((Test-Path $iscc) -and (Get-Process -Name Compil32 -ErrorAction SilentlyContinue)) {
-              Get-Process -Name Compil32 | Stop-Process -Force
+            $ide = Get-Process -Name Compil32 -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($ide -and $ide.Path -and (Test-Path (Join-Path (Split-Path $ide.Path) 'ISCC.exe'))) {
+              $iscc = Join-Path (Split-Path $ide.Path) 'ISCC.exe'
+              $ide | Stop-Process -Force
               [void]$p.WaitForExit(60000)
               break
             }
@@ -117,7 +119,14 @@ jobs:
           }
           Get-Process | Where-Object { $_.MainWindowTitle } | Format-Table Id, ProcessName, MainWindowTitle -AutoSize | Out-String | Write-Host
           if (-not $p.HasExited) { throw "Inno Setup installer did not finish" }
-          if (-not (Test-Path "$env:RUNNER_TEMP\inno\ISCC.exe")) { throw "ISCC.exe missing" }
+          if (-not $iscc) {
+            $iscc = @("$env:RUNNER_TEMP\inno\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
+                      "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
+                     Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) { throw "ISCC.exe missing" }
+          Write-Host "Inno Setup compiler: $iscc"
+          "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Compile the installer
         shell: pwsh
         timeout-minutes: 10
@@ -126,7 +135,7 @@ jobs:
           if ($version -notmatch '^(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?$') { throw "unexpected version $version" }
           $num = "$($Matches[1]).$($Matches[2]).$($Matches[3])." + $(if ($Matches[4]) { $Matches[4] } else { "1000" })
           $repo = "${{ github.repository }}"
-          & "$env:RUNNER_TEMP\inno\ISCC.exe" "/DAppVersion=$version" "/DAppNumVersion=$num" "/DBundleDir=$PWD\build\win\Deciplain" "/DOutputDir=$PWD\dist" "/DReleasesURL=https://github.com/$repo/releases" packaging\windows\deciplain.iss
+          & "$env:ISCC" "/DAppVersion=$version" "/DAppNumVersion=$num" "/DBundleDir=$PWD\build\win\Deciplain" "/DOutputDir=$PWD\dist" "/DReleasesURL=https://github.com/$repo/releases" packaging\windows\deciplain.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
           Get-ChildItem dist
       - name: Install silently, start, stop, uninstall (data must be kept)
