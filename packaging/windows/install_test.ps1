@@ -10,18 +10,28 @@ param(
 $ErrorActionPreference = "Stop"
 $inst = "$env:LOCALAPPDATA\Programs\Deciplain"
 
+function Show-Diagnostics([string]$log) {
+  # What is still running with a window, and the end of the setup log: enough to see a hidden prompt or a hang.
+  Get-Process | Where-Object { $_.MainWindowTitle } | Format-Table Id, ProcessName, MainWindowTitle -AutoSize | Out-String | Write-Host
+  if ($log -and (Test-Path $log)) { Get-Content $log -Tail 40 | Write-Host }
+}
+
 # Wait for the setup program itself only ("-Wait" would also wait for programs it starts afterwards).
 $p = Start-Process $Setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/LOG=install.log' -PassThru
-if (-not $p.WaitForExit(300000)) { throw "the installer did not finish" }
+if (-not $p.WaitForExit(300000)) { Show-Diagnostics "install.log"; throw "the installer did not finish" }
 if ($p.ExitCode -ne 0) { throw "installer exit code $($p.ExitCode)" }
-if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Deciplain.lnk")) { throw "Start-menu entry missing" }
+$menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs"
+if (-not (Get-ChildItem $menu -Recurse -Filter "Deciplain.lnk" -ErrorAction SilentlyContinue)) {
+  Get-ChildItem $menu -Recurse | Select-Object -ExpandProperty FullName | Write-Host
+  throw "Start-menu entry missing"
+}
 
 python -B packaging/common/smoke_test.py --python "$inst\runtime\python.exe" --app "$inst\app" --report $Report
 if ($LASTEXITCODE -ne 0) { throw "installed smoke test failed" }
 
 $unins = (Get-ChildItem "$inst\unins*.exe" | Select-Object -First 1).FullName
-$u = Start-Process $unins -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
-if (-not $u.WaitForExit(300000)) { throw "the uninstaller did not finish" }
+$u = Start-Process $unins -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/LOG=uninstall.log' -PassThru
+if (-not $u.WaitForExit(300000)) { Show-Diagnostics "uninstall.log"; throw "the uninstaller did not finish" }
 # The uninstaller hands over to a temporary copy of itself; wait until the files are really gone.
 $deadline = (Get-Date).AddMinutes(3)
 while ((Test-Path "$inst\app") -and ((Get-Date) -lt $deadline)) { Start-Sleep -Seconds 3 }

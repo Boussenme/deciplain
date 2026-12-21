@@ -91,10 +91,21 @@ jobs:
           Invoke-WebRequest -Uri $env:INNO_URL -OutFile innosetup.exe
           $hash = (Get-FileHash innosetup.exe -Algorithm SHA256).Hash.ToLower()
           if ($hash -ne $env:INNO_SHA256) { throw "Inno Setup checksum mismatch: $hash" }
-          # Wait for the setup program only: "-Wait" would also wait for the Inno Setup IDE it may open afterwards.
-          $p = Start-Process innosetup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/CURRENTUSER',"/DIR=$env:RUNNER_TEMP\inno" -PassThru
-          if (-not $p.WaitForExit(300000)) { throw "Inno Setup installer did not finish" }
-          Stop-Process -Name Compil32 -Force -ErrorAction SilentlyContinue
+          # On the hosted runner the Inno Setup installer finishes its work but its process may not exit (it once kept
+          # the job waiting for 45 minutes). Its own log says when the installation succeeded; then any process it
+          # left behind is stopped. The compiler must exist either way.
+          $log = "$env:RUNNER_TEMP\inno_setup.log"
+          $p = Start-Process innosetup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/CURRENTUSER',"/DIR=$env:RUNNER_TEMP\inno","/LOG=$log" -PassThru
+          $deadline = (Get-Date).AddMinutes(6); $done = $false
+          while ((Get-Date) -lt $deadline) {
+            if ($p.HasExited) { $done = $true; break }
+            if ((Test-Path $log) -and (Select-String -Path $log -Pattern 'Installation process succeeded' -Quiet)) { $done = $true; break }
+            Start-Sleep -Seconds 5
+          }
+          Get-Process | Where-Object { $_.MainWindowTitle } | Format-Table Id, ProcessName, MainWindowTitle -AutoSize | Out-String | Write-Host
+          if (Test-Path $log) { Get-Content $log -Tail 25 | Write-Host }
+          Get-Process | Where-Object { $_.ProcessName -like 'innosetup*' -or $_.ProcessName -eq 'Compil32' } | Stop-Process -Force -ErrorAction SilentlyContinue
+          if (-not $done) { throw "Inno Setup installer did not finish" }
           if (-not (Test-Path "$env:RUNNER_TEMP\inno\ISCC.exe")) { throw "ISCC.exe missing" }
       - name: Compile the installer
         shell: pwsh
@@ -126,6 +137,7 @@ jobs:
           path: |
             *_smoke.json
             install.log
+            uninstall.log
           retention-days: 30
 
   macos:
