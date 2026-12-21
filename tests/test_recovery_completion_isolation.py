@@ -15,6 +15,7 @@ import socket
 import sqlite3
 import subprocess
 import tempfile
+import sys
 import unittest
 from typing import Any, Callable, Dict, List, Optional
 from unittest import mock
@@ -706,7 +707,7 @@ class IsolationTests(unittest.TestCase):
 
     def test_s04_the_projects_own_tests_may_start_programs_and_use_loopback(self) -> None:
         test = _TEST.replace("import unittest\n", "import http.server\nimport subprocess\nimport sys\nimport threading\nimport unittest\nimport urllib.error\nimport urllib.request\n") + (
-            "\n    def test_program(self):\n        self.assertEqual(subprocess.run([sys.executable, '-c', 'print(1)'], capture_output=True).stdout, b'1\\n')\n"
+            "\n    def test_program(self):\n        self.assertEqual(subprocess.run([sys.executable, '-c', 'print(1)'], capture_output=True, text=True).stdout.strip(), '1')\n"
             "\n    def test_server(self):\n        s = http.server.HTTPServer(('127.0.0.1', 0), http.server.BaseHTTPRequestHandler)\n"
             "        t = threading.Thread(target=s.serve_forever)\n        t.start()\n        try:\n            with self.assertRaises(urllib.error.HTTPError):\n"
             "                urllib.request.urlopen(f'http://127.0.0.1:{s.server_port}/')\n        finally:\n            s.shutdown()\n            t.join()\n            s.server_close()\n"
@@ -757,8 +758,13 @@ class IsolationTests(unittest.TestCase):
 
         missing = mock.Mock(**{"run.side_effect": FileNotFoundError("bwrap")})
         failing = mock.Mock(**{"run.return_value": {"returncode": 1, "stdout": "", "stderr": "bwrap: No permissions to create new namespace", "timed_out": False}})
-        for name, box, reason in (("none", NoIsolation(), "network of this computer"), ("shared network", SharedNetwork(), "network of this computer"),
-                                  ("missing", missing, "FileNotFoundError"), ("failing", failing, "did not start")):
+        cases = [("none", NoIsolation(), "network of this computer"), ("shared network", SharedNetwork(), "network of this computer"),
+                 ("missing", missing, "FileNotFoundError"), ("failing", failing, "did not start")]
+        if not sys.platform.startswith("linux"):
+            # Anything but Deciplain's own Windows or macOS sandbox is checked with the Linux probe, which cannot even
+            # start there: still refused, for that reason. Faking a shared network needs bubblewrap.
+            cases = [("none", NoIsolation(), "did not start"), *cases[2:]]
+        for name, box, reason in cases:
             with self.subTest(name), mock.patch.object(project_verifier, "_import_sandbox", return_value=box):
                 with self.assertRaisesRegex(IsolationUnavailable, reason):
                     self._verify(_UPPER)

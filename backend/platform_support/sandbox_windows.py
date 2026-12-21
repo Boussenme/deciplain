@@ -379,8 +379,9 @@ def _spawn(container: _AppContainer, cap_sid, argv: Sequence[str], cwd: str, env
 # ---------------------------------------------------------------- the interface the verifier uses
 
 def visible_path(host_path: str, virtual: str) -> str:
-    """Generated code sees the run's real folders (there is no separate file-system view on Windows)."""
-    return str(Path(host_path))
+    """Generated code sees the run's real folders (there is no separate file-system view on Windows), spelled as
+    run() spells them: resolved, so a short 8.3 name such as RUNNER~1 becomes the long name code inside reports."""
+    return str(Path(host_path).resolve())
 
 
 def _translate(value: str, mapping: List[Tuple[str, str]]) -> str:
@@ -412,6 +413,46 @@ def _program(argv: Sequence[str]) -> List[str]:
     return argv
 
 
+_COMPAT = r'''"""Deciplain's Windows sandbox: loaded first, as sitecustomize, in every Python process of a sandboxed run.
+
+On Windows os.mkdir(path, 0o700), which tempfile.mkdtemp uses, gives the new folder a protected ACL naming only the
+user, SYSTEM and Administrators, so a process in an AppContainer cannot create or use it. Here such a folder takes the
+ACL of the folder it is made in instead; the only folders the run can write to are its own, which only this container,
+the user, SYSTEM and Administrators can open. Then the next sitecustomize on the path (Deciplain's guard, when the run
+has one) is loaded exactly as Python would have loaded it."""
+import os
+import sys
+
+_mkdir = os.mkdir
+
+
+def _sandbox_mkdir(path, mode=0o777, *, dir_fd=None):
+    return _mkdir(path, 0o777 if mode == 0o700 else mode, dir_fd=dir_fd)
+
+
+os.mkdir = _sandbox_mkdir
+
+
+def _load_next():
+    import importlib.util
+
+    here = os.path.normcase(os.path.dirname(os.path.abspath(__file__)))
+    for entry in sys.path:
+        if not entry or os.path.normcase(os.path.abspath(entry)) == here:
+            continue
+        candidate = os.path.join(entry, "sitecustomize.py")
+        if os.path.isfile(candidate):
+            spec = importlib.util.spec_from_file_location("sitecustomize", candidate)
+            module = importlib.util.module_from_spec(spec)
+            sys.modules["sitecustomize"] = module
+            spec.loader.exec_module(module)
+            return
+
+
+_load_next()
+'''
+
+
 def run(binds, argv, timeout, chdir="/work", env=None):
     """Runs `argv` in a new AppContainer and Job Object. `binds` are (host folder, virtual path, writable) as for
     bubblewrap; virtual paths in argv, chdir and env are translated to the host folders."""
@@ -429,10 +470,15 @@ def run(binds, argv, timeout, chdir="/work", env=None):
             _icacls(Path(host), container.sid_string, "M" if writable else "RX")
         _icacls(tmp, container.sid_string, "M")
         (tmp / "Packages" / container.name.lower() / "AC" / "Temp").mkdir(parents=True)  # see _base_env
+        compat = work / "compat"  # readable, never writable, by the container
+        compat.mkdir()
+        (compat / "sitecustomize.py").write_text(_COMPAT, encoding="utf-8")
+        _icacls(compat, container.sid_string, "RX")
         full_env = _base_env(tmp)
         for k, v in (env or {}).items():
             parts = [_translate(p, mapping) for p in str(v).split(":")] if k == "PYTHONPATH" else [_translate(v, mapping)]
             full_env[k] = os.pathsep.join(parts)
+        full_env["PYTHONPATH"] = os.pathsep.join(p for p in (str(compat), full_env.get("PYTHONPATH", "")) if p)
         cmd = [_translate(a, mapping) for a in _program(argv)]
         cwd = _translate(chdir, mapping)
         return _spawn(container, cap_sid, cmd, cwd, full_env, timeout)
@@ -489,7 +535,7 @@ print(json.dumps({
     "open_parent": bool(opened), "env": sorted(os.environ), "own_tmp": own_tmp,
 }))
 """
-_EXPECTED_ENV = {"SYSTEMROOT", "PATH", "TEMP", "TMP", "LOCALAPPDATA", "HOME", "USERPROFILE", "PYTHONHASHSEED",
+_EXPECTED_ENV = {"SYSTEMROOT", "PATH", "TEMP", "TMP", "LOCALAPPDATA", "HOME", "USERPROFILE", "PYTHONHASHSEED", "PYTHONPATH",
                  "PYTHONDONTWRITEBYTECODE", "PYTHONNOUSERSITE", "PYTHONUTF8"}
 INTERNET_PROBE_ADDRESS = "1.1.1.1"
 

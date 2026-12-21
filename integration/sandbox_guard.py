@@ -15,8 +15,17 @@ def _install():
     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "policy.json"), encoding="utf-8") as fh:
         policy = json.load(fh)
     normcase, normpath, isabs, join, sep = os.path.normcase, os.path.normpath, os.path.isabs, os.path.join, os.sep
-    root = normcase(normpath(policy["root"])).rstrip(sep) + sep  # POSIX: "/work/repo/"; Windows: the real folder
-    generated = frozenset(normcase(normpath(g)) for g in policy["generated_files"])
+    realpath = os.path.realpath
+    real_names = {}
+
+    def canonical(name):  # one spelling for one file: links and Windows short names (RUNNER~1) are resolved
+        found = real_names.get(name)
+        if found is None:
+            found = real_names[name] = normcase(realpath(normpath(name)))
+        return found
+
+    root = canonical(policy["root"]).rstrip(sep) + sep  # POSIX: "/work/repo/"; Windows and macOS: the real folder
+    generated = frozenset(canonical(g) for g in policy["generated_files"])
     permitted = frozenset(policy["permitted_capabilities"])
     marker = policy["marker"]
     fd = os.dup(2)  # kept, so that output capturing or redirection by the tests cannot hide a report
@@ -33,7 +42,7 @@ def _install():
 
     def path_of(code):
         name = code.co_filename
-        return normcase(name) if isabs(name) else normcase(normpath(join(root, name)))
+        return canonical(name if isabs(name) else join(root, name))
 
     def capability(event, args):
         if event in process_events:
