@@ -120,6 +120,20 @@ def _limits() -> None:
         resource.setrlimit(lim, (new, new))
 
 
+def _drain(stream, sink: List[bytes]):
+    import threading
+
+    def run() -> None:
+        with stream:
+            for chunk in iter(lambda: stream.read(65536), b""):
+                if sum(map(len, sink)) < 8 * 1024 * 1024:
+                    sink.append(chunk)
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    return t
+
+
 def _end_group(pgid: int) -> None:
     try:
         os.killpg(pgid, signal.SIGKILL)
@@ -149,15 +163,21 @@ def run(binds, argv, timeout, chdir="/work", env=None):
         p = subprocess.Popen(cmd, cwd=_translate(chdir, mapping), env=full_env, stdin=subprocess.DEVNULL,
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
                              preexec_fn=_limits)
+        out_chunks: List[bytes] = []
+        err_chunks: List[bytes] = []
+        readers = [_drain(p.stdout, out_chunks), _drain(p.stderr, err_chunks)]
         try:
-            out, err = p.communicate(timeout=timeout)
+            p.wait(timeout=timeout)
             timed_out = False
         except subprocess.TimeoutExpired:
-            _end_group(p.pid)
-            out, err = p.communicate()
             timed_out = True
         finally:
-            _end_group(p.pid)  # anything the run started and left behind
+            _end_group(p.pid)  # the run and anything it started and left behind
+        if timed_out:
+            p.wait()
+        for t in readers:
+            t.join(timeout=10)
+        out, err = b"".join(out_chunks), b"".join(err_chunks)
         return {"returncode": None if timed_out else p.returncode, "stdout": out.decode("utf-8", "replace"),
                 "stderr": err.decode("utf-8", "replace"), "timed_out": timed_out, "pid": p.pid}
     finally:
@@ -201,7 +221,9 @@ print(json.dumps({
     "signal_parent": signal_parent(), "env": sorted(os.environ), "own_tmp": writable(os.path.join(os.environ.get("TMPDIR", "/nonexistent"), "ok.txt")),
 }))
 """
-_EXPECTED_ENV = {"PATH", "HOME", "TMPDIR", "LANG", "PYTHONHASHSEED", "PYTHONDONTWRITEBYTECODE", "PYTHONNOUSERSITE"}
+_EXPECTED_ENV = {"PATH", "HOME", "TMPDIR", "LANG", "PYTHONHASHSEED", "PYTHONDONTWRITEBYTECODE", "PYTHONNOUSERSITE",
+                 # created inside the process by CoreFoundation (user id and text encoding), not inherited
+                 "__CF_USER_TEXT_ENCODING"}
 INTERNET_PROBE_ADDRESS = "1.1.1.1"
 
 
