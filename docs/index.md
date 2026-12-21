@@ -17,7 +17,7 @@ providers, models and coding agents you choose.</p>
 [Source on GitHub](https://github.com/Boussenme/deciplain){ .md-button }
 </div>
 
-![A conversation with the Guide and the Architect](screenshots/conversation.png){ .dp-shot }
+![A project in Deciplain: read-only, ready for your first message](screenshots/workspace.png){ .dp-shot }
 
 ## Two roles, your models
 
@@ -65,7 +65,7 @@ signed project permissions. A change is applied only after your project's own te
 | ![Choosing a provider for each role](screenshots/choose-provider.png){ .dp-shot } | ![A custom API provider](screenshots/custom-provider.png){ .dp-shot } |
 | **First start:** choose a popular online provider, any OpenAI- or Anthropic-compatible API, or local models, separately for each role. | **Custom API providers:** a name, an API format, a base URL and, if needed, a key. |
 | ![Settings, AI providers](screenshots/ai-providers.png){ .dp-shot } | ![The offline demonstration](screenshots/demonstration.png){ .dp-shot } |
-| **Settings → AI providers:** change a role's provider or model at any time. | **Offline demonstration:** a recorded, clearly labelled run you can watch before connecting anything. |
+| **Settings → AI providers:** change a role's provider or model at any time. | **Offline demonstration:** seven recorded steps, from your problem to the verified result, each with its evidence. Clearly labelled; nothing is sent. |
 
 ## Platforms
 

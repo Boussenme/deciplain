@@ -189,6 +189,23 @@ class WindowsAccessListTests(unittest.TestCase):
         self.assertIn("everyone", _win32.sddl_access_problem(f"O:{USER}D:NO_ACCESS_CONTROL", USER))
         self.assertIn("owner", _win32.sddl_access_problem(f"O:{OTHER}D:P(A;;FA;;;{USER})", USER))
 
+    def test_aliases_are_compared_as_full_sids(self):
+        """Windows writes the built-in Administrator account (RID 500, the user on GitHub's Windows runners) as 'LA'
+        even when it is the current user. The alias must count as that user, and only when it really is that user."""
+        sddl = "O:BAD:PAI(A;OICI;FA;;;LA)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
+        is_user = {"LA": USER}.get
+        self.assertIsNone(_win32.sddl_access_problem(sddl, USER, resolve=lambda t: is_user(t) or _win32.resolve_sddl_sid(t)))
+        self.assertIsNone(_win32.sddl_access_problem("O:LAD:P(A;;FA;;;LA)", USER, resolve=lambda t: is_user(t) or t))
+        someone_else = {"LA": OTHER}.get
+        self.assertEqual(_win32.sddl_access_problem(sddl, USER, resolve=lambda t: someone_else(t) or _win32.resolve_sddl_sid(t)),
+                         "LA:FA")
+        self.assertIn("owner", _win32.sddl_access_problem("O:LAD:P(A;;FA;;;LA)", USER, resolve=lambda t: someone_else(t) or t))
+        # An alias that cannot be resolved is never taken for the user.
+        self.assertEqual(_win32.sddl_access_problem(f"O:{USER}D:P(A;;FA;;;{USER})(A;;FA;;;LA)", USER, resolve=lambda t: t),
+                         "LA:FA")
+        self.assertEqual(_win32.resolve_sddl_sid("SY"), _win32.SYSTEM_SID)
+        self.assertEqual(_win32.resolve_sddl_sid(USER), USER)
+
     def test_entries_that_do_not_grant_access_here_are_ignored(self):
         sddl = f"O:{USER}D:P(A;;FA;;;{USER})(D;;FA;;;WD)(A;OICIIO;FA;;;CO)(A;;FA;;;OW)"
         self.assertIsNone(_win32.sddl_access_problem(sddl, USER))
