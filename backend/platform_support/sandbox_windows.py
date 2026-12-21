@@ -393,7 +393,10 @@ def _translate(value: str, mapping: List[Tuple[str, str]]) -> str:
 def _base_env(tmp: Path) -> Dict[str, str]:
     root = os.environ.get("SystemRoot", r"C:\Windows")
     py = str(Path(sys.executable).resolve().parent)
+    # Windows replaces LOCALAPPDATA, TEMP and TMP of an AppContainer process with the container's own folders, and
+    # refuses to start one whose environment lacks LOCALAPPDATA (error 203). The value given here is never used.
     return {"SystemRoot": root, "PATH": f"{py};{root}\\System32", "TEMP": str(tmp), "TMP": str(tmp),
+            "LOCALAPPDATA": str(tmp),
             "HOME": str(tmp), "USERPROFILE": str(tmp), "PYTHONHASHSEED": "0", "PYTHONDONTWRITEBYTECODE": "1",
             "PYTHONNOUSERSITE": "1", "PYTHONUTF8": "1"}
 
@@ -484,7 +487,7 @@ print(json.dumps({
     "open_parent": bool(opened), "env": sorted(os.environ), "own_tmp": own_tmp,
 }))
 """
-_EXPECTED_ENV = {"SYSTEMROOT", "PATH", "TEMP", "TMP", "HOME", "USERPROFILE", "PYTHONHASHSEED",
+_EXPECTED_ENV = {"SYSTEMROOT", "PATH", "TEMP", "TMP", "LOCALAPPDATA", "HOME", "USERPROFILE", "PYTHONHASHSEED",
                  "PYTHONDONTWRITEBYTECODE", "PYTHONNOUSERSITE", "PYTHONUTF8"}
 INTERNET_PROBE_ADDRESS = "1.1.1.1"
 

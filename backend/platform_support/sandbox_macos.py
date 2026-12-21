@@ -70,6 +70,9 @@ def profile(read_only: Sequence[str], writable: Sequence[str]) -> str:
     return "\n".join((
         "(version 1)",
         "(deny default)",
+        # Apple's baseline for any process to start (libSystem, dyld, the system logger); it grants no network and
+        # no access to user files. Everything else is listed below; the probe checks the result before every run.
+        "(import \"system.sb\")",
         "(allow process-fork)",
         f"(allow process-exec {execs})",
         f"(allow file-read* {reads} {lits})",
