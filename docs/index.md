@@ -6,8 +6,7 @@ hide:
 ---
 
 <div class="dp-hero" markdown>
-<img class="dp-logo dp-only-dark" src="assets/deciplain-logo-on-dark.svg" alt="Deciplain">
-<img class="dp-logo dp-only-light" src="assets/deciplain-logo-on-light.svg" alt="Deciplain">
+<h1 class="dp-hero-title"><img class="dp-logo dp-only-dark" src="assets/deciplain-logo-on-dark.svg" alt="Deciplain"><img class="dp-logo dp-only-light" src="assets/deciplain-logo-on-light.svg" alt="Deciplain"></h1>
 
 <p class="dp-tagline">An open-source desktop application that works on your software projects with two cooperating
 roles, the <span class="dp-guide">Guide</span> and the <span class="dp-architect">Architect</span>, using the AI
