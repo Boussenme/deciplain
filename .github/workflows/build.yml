@@ -40,9 +40,11 @@ jobs:
       - name: Platform layer tests
         run: python -m unittest -v tests.test_platform_layer tests.test_platform_x2
       - name: Mechanism checks (access lists, local pipe, credentials, processes, sandbox refusal) and app stages
+        if: ${{ !cancelled() }}  # the native gate evidence is collected even when a unit test above failed
         working-directory: tools/windows_device_test
         run: python -I device_test.py --full
       - name: Every security gate must pass
+        if: ${{ !cancelled() }}
         shell: python
         run: |
           import glob, json, sys
@@ -84,35 +86,34 @@ jobs:
         run: python -B packaging/common/smoke_test.py --python build/win/Deciplain/runtime/python.exe --app build/win/Deciplain/app --report bundle_smoke.json
       - name: Inno Setup 6.7.4 (pinned, checksum verified)
         shell: pwsh
+        timeout-minutes: 10
         run: |
           Invoke-WebRequest -Uri $env:INNO_URL -OutFile innosetup.exe
           $hash = (Get-FileHash innosetup.exe -Algorithm SHA256).Hash.ToLower()
           if ($hash -ne $env:INNO_SHA256) { throw "Inno Setup checksum mismatch: $hash" }
-          Start-Process innosetup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/CURRENTUSER',"/DIR=$env:RUNNER_TEMP\inno" -Wait
+          # Wait for the setup program only: "-Wait" would also wait for the Inno Setup IDE it may open afterwards.
+          $p = Start-Process innosetup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/CURRENTUSER',"/DIR=$env:RUNNER_TEMP\inno" -PassThru
+          if (-not $p.WaitForExit(300000)) { throw "Inno Setup installer did not finish" }
+          Stop-Process -Name Compil32 -Force -ErrorAction SilentlyContinue
           if (-not (Test-Path "$env:RUNNER_TEMP\inno\ISCC.exe")) { throw "ISCC.exe missing" }
       - name: Compile the installer
         shell: pwsh
+        timeout-minutes: 10
         run: |
           $version = (Get-Content VERSION -Raw).Trim()
+          if ($version -notmatch '^(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?$') { throw "unexpected version $version" }
+          $num = "$($Matches[1]).$($Matches[2]).$($Matches[3])." + $(if ($Matches[4]) { $Matches[4] } else { "1000" })
           $repo = "${{ github.repository }}"
-          & "$env:RUNNER_TEMP\inno\ISCC.exe" "/DAppVersion=$version" "/DBundleDir=$PWD\build\win\Deciplain" "/DOutputDir=$PWD\dist" "/DReleasesURL=https://github.com/$repo/releases" packaging\windows\deciplain.iss
+          & "$env:RUNNER_TEMP\inno\ISCC.exe" "/DAppVersion=$version" "/DAppNumVersion=$num" "/DBundleDir=$PWD\build\win\Deciplain" "/DOutputDir=$PWD\dist" "/DReleasesURL=https://github.com/$repo/releases" packaging\windows\deciplain.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
           Get-ChildItem dist
       - name: Install silently, start, stop, uninstall (data must be kept)
         shell: pwsh
+        timeout-minutes: 15
         run: |
           $setup = (Get-ChildItem dist\*-setup.exe | Select-Object -First 1).FullName
-          Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LOG=install.log' -Wait
-          $inst = "$env:LOCALAPPDATA\Programs\Deciplain"
-          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Deciplain.lnk")) { throw "Start-menu entry missing" }
-          python -B packaging/common/smoke_test.py --python "$inst\runtime\python.exe" --app "$inst\app" --report installed_smoke.json
-          if ($LASTEXITCODE -ne 0) { throw "installed smoke test failed" }
-          $unins = (Get-ChildItem "$inst\unins*.exe" | Select-Object -First 1).FullName
-          Start-Process $unins -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
-          Start-Sleep -Seconds 5
-          if (Test-Path "$inst\app") { throw "application files left after uninstall" }
-          if (-not (Test-Path "$env:LOCALAPPDATA\Deciplain\state")) { throw "user data was not kept" }
-          "Installer round trip passed."
+          pwsh packaging/windows/install_test.ps1 -Setup $setup -Report installed_smoke.json
+          if ($LASTEXITCODE -ne 0) { throw "installer round trip failed" }
       - uses: actions/upload-artifact@v4
         with:
           name: package-windows

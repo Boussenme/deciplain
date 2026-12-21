@@ -23,7 +23,7 @@
   --text-faint: #8F98AD;
 
   /* Type scale (root 14.5px). Every font-size in the app maps to one of these. */
-  --fs-micro: 0.75rem;   /* 10.9px — counters inside badges only */
+  --fs-micro: 0.77rem;   /* 11.2px — counters inside badges only (11px minimum) */
   --fs-xs: 0.8rem;       /* 11.6px — metadata, captions, badges */
   --fs-sm: 0.86rem;      /* 12.5px — secondary UI text, notes */
   --fs-body-sm: 0.93rem; /* 13.5px — dense body, card titles */

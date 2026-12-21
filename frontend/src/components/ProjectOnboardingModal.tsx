@@ -244,7 +244,7 @@ export const ProjectOnboardingModal: React.FC<ProjectOnboardingModalProps> = ({
               disabled={pickingFolder}
             >
               <FolderOpen size={14} aria-hidden="true" />
-              <span>{pickingFolder ? 'Waiting for KDE dialog...' : 'Choose Folder...'}</span>
+              <span>{pickingFolder ? 'Waiting for the folder picker…' : 'Choose Folder...'}</span>
             </button>
           </>
         ) : (

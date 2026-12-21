@@ -21,7 +21,8 @@
 2. Optional, recommended: [check the download](../download.md#check-the-download) against `SHA256SUMS.txt`.
 3. Run the installer. The installer is not code-signed yet, so **Windows SmartScreen** may show "Windows protected
    your PC". Choose **More info**, check that the file name is the one you downloaded from the official GitHub
-   Releases page, then choose **Run anyway**.
+   Releases page, then choose **Run anyway**. This allows only this one file. Never turn off SmartScreen, Microsoft
+   Defender or your antivirus to install Deciplain.
 4. Read the licence and the experimental-build notes, and choose **Install**. Deciplain installs for your user only,
    in `%LOCALAPPDATA%\Programs\Deciplain`.
 5. Leave **Open Deciplain now** ticked and choose **Finish**.

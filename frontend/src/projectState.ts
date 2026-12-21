@@ -95,12 +95,12 @@ export function describeBackgroundWork(worker: WorkerLike, activeHold: GlobalHol
   }
   if (!running) {
     if (latest === 'COMPLETED_VERIFIED') {
-      return { ...base, state: 'finished', label: 'Finished', detail: 'All planned work finished and verified. Chat is available.', tone: 'success' };
+      return { ...base, state: 'finished', label: 'Completed · verified', detail: 'All planned work finished and passed verification. Chat is available.', tone: 'success' };
     }
     if (runState === 'STOPPED') {
       return { ...base, state: 'stopped', label: 'Stopped', detail: `Background work is stopped. Chat with ${GUIDE} and ${ARCHITECT} stays available.`, tone: 'idle' };
     }
-    return { ...base, state: 'idle', label: 'Not running', detail: 'Nothing is running in the background. Chat is available.', tone: 'idle' };
+    return { ...base, state: 'idle', label: 'Ready', detail: 'Ready for your messages. No background work is running.', tone: 'idle' };
   }
   if (runState === 'PAUSED' || latest === 'PAUSED') {
     return {
@@ -126,7 +126,7 @@ export function describeBackgroundWork(worker: WorkerLike, activeHold: GlobalHol
     return {
       ...base,
       state: 'waiting',
-      label: 'Waiting for you',
+      label: 'Awaiting your approval',
       detail: 'A task is waiting for your answer or approval; independent work continues where possible.',
       tone: 'waiting',
       canPause: true,
@@ -153,7 +153,7 @@ export function describeBackgroundWork(worker: WorkerLike, activeHold: GlobalHol
     };
   }
   if (latest === 'COMPLETED_VERIFIED') {
-    return { ...base, state: 'finished', label: 'Finished', detail: 'All planned work finished and verified.', tone: 'success', canPause: true };
+    return { ...base, state: 'finished', label: 'Completed · verified', detail: 'All planned work finished and passed verification.', tone: 'success', canPause: true };
   }
   return {
     ...base,

@@ -31,3 +31,16 @@
 .help-demo { border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--bg-primary); padding: var(--space-2) var(--space-3); }
 .help-demo > summary { cursor: pointer; color: var(--text-secondary); font-size: var(--fs-sm); padding: var(--space-1) 0; }
 .help-demo[open] > summary { margin-bottom: var(--space-2); }
+.demo-evidence { margin-top: 2px; }
+.demo-evidence > summary {
+  cursor: pointer;
+  width: fit-content;
+  min-height: 24px;
+  display: flex;
+  align-items: center;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+.demo-evidence > summary:hover { color: var(--text-secondary); }
+.demo-evidence > summary:focus-visible { outline: 2px solid var(--accent-primary, #7F9FC9); outline-offset: 2px; border-radius: 4px; }
+.demo-evidence ul { margin: 4px 0 0; padding-left: 18px; overflow-wrap: anywhere; }

@@ -75,26 +75,48 @@ def build() -> Dict[str, Any]:
     decision = main["human_decisions"][0]
     stop_blocked = [t["task_id"] for t in stop["tasks"] if t["status"] == "ROLE_UNAVAILABLE_BLOCKED"]
 
+    # The seven-step story (problem, Guide, plan, approval, bounded work, verification, result). Every number and
+    # name below comes from the recorded run; the short text states only what that run shows.
+    guide_responses = sum(1 for a in main["model_artifacts"] if a.get("role") == "luna")
+    gated = [t for t in main["tasks"] if t["requires_human_approval"]]
+    verifications = main["verification_results"]
+    corrections = sum(int(t.get("correction_count") or 0) for t in main["tasks"])
+    completed = [t["task_id"] for t in main["tasks"] if t["status"] == "COMPLETED"]
     steps: List[Dict[str, Any]] = [
-        {"who": "owner", "title": "You describe the work", "text": DEMO_OBJECTIVE},
-        {"who": "sol", "title": f"The {ARCHITECT} plans",
-         "text": f"{len(tasks)} tasks, each limited to its own files and checked by the project's tests:",
-         "items": [f"{t['task_id']} · {t['title']}" + (" (needs your approval)" if t["requires_human_approval"] else "")
-                   for t in main["tasks"]]},
-        {"who": "sol", "title": "T1 · the first attempt fails its tests",
-         "text": f"{first_fail['test_passed_count']} of {first_fail['test_total_count']} tests pass; "
-                 f"{failing.group(1) if failing else 'one test'} fails. Nothing is written to the project yet."},
-        {"who": "sol", "title": "T1 · corrected and verified",
-         "text": f"The {ARCHITECT} corrects the change from the test output. {passed_t1['test_passed_count']} of "
-                 f"{passed_t1['test_total_count']} tests pass, and only then is the change applied."},
-        {"who": "owner", "title": "T2 waits for your approval",
-         "text": f"{decision['prompt_summary']} Silence is never taken as approval; independent tasks continue meanwhile."},
-        {"who": "owner", "title": "You approve T2", "text": "T2 runs, passes its tests and is applied."},
-        {"who": "sol", "title": "T3 and T4 · verified",
-         "text": "The remaining tasks pass their tests. The project is complete and every change was verified."},
-        {"who": "system", "title": f"If the {ARCHITECT}'s model is unavailable",
-         "text": f"In a second run the {ARCHITECT}'s model is made unavailable. Its tasks ({', '.join(stop_blocked)}) wait "
-                 f"safely; the {GUIDE} never stands in for the {ARCHITECT}, and no other model is used without your approval."},
+        {"who": "owner", "title": "Your problem",
+         "text": DEMO_OBJECTIVE.split(":")[0].strip() + ".",
+         "evidence": [DEMO_OBJECTIVE]},
+        {"who": "luna", "title": f"The {GUIDE}",
+         "text": f"Your conversational partner: it keeps the context and coordinates with the {ARCHITECT}. "
+                 + (f"This recording has no {GUIDE} responses; it starts with the {ARCHITECT}'s plan."
+                    if guide_responses == 0 else f"{guide_responses} recorded {GUIDE} responses.")},
+        {"who": "sol", "title": f"The {ARCHITECT}'s plan",
+         "text": f"{len(tasks)} tasks, each limited to its own files and checked by the project's tests.",
+         "evidence": [f"{t['task_id']} · {t['title']}" + (" (needs your approval)" if t["requires_human_approval"] else "")
+                      for t in main["tasks"]]},
+        {"who": "owner", "title": "Your approval",
+         "text": f"{', '.join(t['task_id'] for t in gated)} waits for you. Silence is never taken as approval; "
+                 "independent tasks continue meanwhile. You approve, and only then does it run.",
+         "evidence": [decision["prompt_summary"]]},
+        {"who": "sol", "title": "Work within the boundary",
+         "text": "Each task may change only the files the plan gave it. Nothing is written to the project until its "
+                 "tests pass.",
+         "evidence": [f"{t['task_id']} may change: {', '.join(t.get('scope_paths') or []) or 'no files'}"
+                      for t in main["tasks"]]},
+        {"who": "sol", "title": "Verification",
+         "text": f"{len(verifications)} test runs, {corrections} correction. T1's first attempt failed "
+                 f"({failing.group(1) if failing else 'one test'}); the {ARCHITECT} corrected it from the test output "
+                 f"and it passed {passed_t1['test_passed_count']} of {passed_t1['test_total_count']}.",
+         "evidence": [f"{v['task_id']} · {v['test_passed_count']} of {v['test_total_count']} tests · "
+                      + ("passed" if v["passed"] else "failed, nothing written") for v in verifications]},
+        {"who": "system", "title": "Result",
+         "text": f"{len(completed)} of {len(tasks)} tasks completed and verified.",
+         "evidence": [f"Final status: {report['final_status']}",
+                      f"{report['artifact_provenance_counts']['SIMULATED_OFFLINE_FIXTURE']} recorded responses, "
+                      f"{report['live_api_dispatches']} requests to AI services",
+                      f"If the {ARCHITECT}'s model is unavailable (a second recorded run): its tasks "
+                      f"({', '.join(stop_blocked)}) wait safely; the {GUIDE} never stands in for the {ARCHITECT}, and "
+                      "no other model is used without your approval."]},
     ]
     return {
         "simulated": True,

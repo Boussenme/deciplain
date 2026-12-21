@@ -31,12 +31,15 @@ The Guide and the Architect can use different providers and models. Each role's 
 own list, or you can type its ID. Prices and "free" labels are shown only as the provider lists them, never invented.
 Details: [AI providers and custom APIs](../guide/providers.md).
 
-You don't have to connect anything yet:
+You don't have to connect anything yet. The welcome screen offers **See a demonstration**, and **Skip for now**
+offers three choices:
 
-- **See a demonstration** plays a recorded, simulated run of a small project: planning, a failed test and its
-  correction, an approval, and a safe stop. It is clearly labelled and sends nothing.
-- **Look around the app** or **Connect a model later** skips the guide. You can set models up at any time in
-  **Settings → AI providers**, or with **Set up models** in the chat. The guide is also in **Help**.
+- **See a demonstration** plays a recorded, simulated run of a small project in seven steps: your problem, the
+  Guide, the Architect's plan, your approval, work within the permitted files, verification and the result, each with
+  its recorded evidence. It is clearly labelled, needs no key or account, and sends nothing.
+- **Look around the app** closes the guide so you can open a folder or start a project.
+- **Connect a model later** opens **Settings → AI providers**. You can also use **Set up models** in the chat at any
+  time. The guide is also in **Help**.
 
 ## 3. Your first project
 

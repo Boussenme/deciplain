@@ -18,6 +18,13 @@ First public release, on GitHub. Linux is the release-candidate platform; Window
   macOS Keychain), or "System keyring" in general text.
 - **Offline demonstration.** A message the demonstration has no recorded answer for now says that a model must be
   connected, once, instead of failing repeatedly.
+- **Clearer states.** A project with no background work shows **Ready** instead of "Not running"; finished work
+  shows **Completed · verified**, and a task waiting for you shows **Awaiting your approval**.
+- **Demonstration in seven steps.** Your problem, the Guide, the Architect's plan, your approval, work within the
+  boundary, verification and the result, each with its recorded evidence one click away. It is still a fixed recording:
+  no model, no key, no request to any service.
+- **Readability.** The smallest text is now at least 11 px; the welcome and demonstration dialogs fit at 125% and 150%
+  display scaling without a second scroll bar. Folder-picker and launcher wording no longer assumes KDE.
 - **Diagnostics** no longer fail on a Windows console that cannot show ✓ and ✗.
 - **Distribution.** Releases are built and tested by GitHub Actions and published on GitHub Releases with
   `SHA256SUMS.txt`. Documentation website: https://deciplain.boussen.me.

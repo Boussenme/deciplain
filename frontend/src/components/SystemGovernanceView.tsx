@@ -552,7 +552,7 @@ export const SystemGovernanceView: React.FC<SystemGovernanceViewProps> = ({
       setEnrollCode('');
       setEnrollModalOpen(false);
       setGovSuccess(
-        `Browser profile enrolled for "${done.device.device_label}" (${done.device.device_id}). Future launches from the KDE desktop launcher will authenticate automatically.`
+        `Browser profile enrolled for "${done.device.device_label}" (${done.device.device_id}). Future launches from the Deciplain launcher will authenticate automatically.`
       );
       await loadTrustedDevicesAndCreds();
     } catch (err: unknown) {
@@ -619,7 +619,7 @@ export const SystemGovernanceView: React.FC<SystemGovernanceViewProps> = ({
         </div>
 
         <p style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-secondary)', lineHeight: 1.5, marginBottom: '12px' }}>
-          Pair this browser profile to sign in from the KDE launcher. Protected actions still require your confirmation.
+          Pair this browser profile to sign in from the Deciplain launcher. Protected actions still require your confirmation.
         </p>
 
         {activeDevices.length === 0 ? (
