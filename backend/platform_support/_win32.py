@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from backend.platform_support import PlatformFeatureUnavailable
 
@@ -72,6 +72,7 @@ if ON_WINDOWS:  # pragma: no cover - Windows only
     _sig(advapi32.OpenProcessToken, BOOL, HANDLE, DWORD, ctypes.POINTER(HANDLE))
     _sig(advapi32.GetTokenInformation, BOOL, HANDLE, ctypes.c_int, LPVOID, DWORD, PDWORD)
     _sig(advapi32.ConvertSidToStringSidW, BOOL, LPVOID, ctypes.POINTER(wintypes.LPWSTR))
+    _sig(advapi32.ConvertStringSidToSidW, BOOL, wintypes.LPCWSTR, ctypes.POINTER(LPVOID))
     _sig(advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW, BOOL, wintypes.LPCWSTR, DWORD,
          ctypes.POINTER(LPVOID), ctypes.POINTER(wintypes.ULONG))
     _sig(advapi32.ConvertSecurityDescriptorToStringSecurityDescriptorW, BOOL, LPVOID, DWORD, DWORD,
@@ -157,12 +158,39 @@ def user_id_from_sid(sid: str) -> int:
 _ACE_RE = re.compile(r"\(([^;()]*);([^;()]*);([^;()]*);([^;()]*);([^;()]*);([^;()]*)(?:;[^()]*)?\)")
 
 
-def sddl_access_problem(sddl: str, user_sid: str) -> Optional[str]:
+def resolve_sddl_sid(token: str) -> str:
+    """The full SID for an SDDL SID token. Windows writes some accounts as two-letter aliases even when they are the
+    current user: the built-in Administrator account (RID 500, the account GitHub's Windows runners use) appears as
+    'LA'. Windows itself resolves the alias; a token it cannot resolve is returned unchanged and is never allowed."""
+    if token.startswith("S-"):
+        return token
+    if token in _SDDL_ALIASES:
+        return _SDDL_ALIASES[token]
+    if not ON_WINDOWS:
+        return token
+    psid = LPVOID()  # pragma: no cover - Windows only
+    if not advapi32.ConvertStringSidToSidW(token, ctypes.byref(psid)):
+        return token
+    try:
+        out = wintypes.LPWSTR()
+        if not advapi32.ConvertSidToStringSidW(psid, ctypes.byref(out)):
+            return token
+        try:
+            return str(out.value)
+        finally:
+            kernel32.LocalFree(ctypes.cast(out, LPVOID))
+    finally:
+        kernel32.LocalFree(psid)
+
+
+def sddl_access_problem(sddl: str, user_sid: str, resolve: Optional[Callable[[str], str]] = None) -> Optional[str]:
     """Reads an SDDL security descriptor and returns None when only `user_sid`, SYSTEM and the administrators can
-    access the object, otherwise a short description of who else can (for example 'BU:FA')."""
+    access the object, otherwise a short description of who else can (for example 'BU:FR'). Every SID token is
+    compared as a full SID (`resolve`, default resolve_sddl_sid); problems are reported as written in the SDDL."""
+    resolve = resolve or resolve_sddl_sid
     owner_m = re.search(r"O:([^:()]+?)(?=[GDS]:|$)", sddl)
     owner = owner_m.group(1) if owner_m else None
-    owner = _SDDL_ALIASES.get(owner, owner) if owner else None
+    owner = resolve(owner) if owner else None
     allowed = {user_sid, SYSTEM_SID, ADMINISTRATORS_SID}
     dacl_m = re.search(r"D:([^()]*)((?:\([^()]*\))*)", sddl)
     if dacl_m is None:
@@ -178,9 +206,7 @@ def sddl_access_problem(sddl: str, user_sid: str) -> Optional[str]:
             continue
         if "IO" in ace_flags:  # inherit-only: applies to children created later, not to this object
             continue
-        principal = _SDDL_ALIASES.get(sid, sid)
-        if principal == "OW":
-            principal = owner or principal
+        principal = (owner or sid) if sid == "OW" else resolve(sid)
         if principal not in allowed:
             problems.append(f"{sid}:{rights}")
     return ", ".join(problems) if problems else None
