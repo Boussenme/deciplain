@@ -563,9 +563,14 @@ class SandboxStillRefusedTests(unittest.TestCase):
 
         for plat in (as_windows, as_macos):
             with plat():
-                for purpose in (sandbox.CANDIDATE_CODE, sandbox.EXTERNAL_AGENTS):
+                with mock.patch.object(sandbox, "_native_module", return_value=None):  # a system without one
+                    for purpose in (sandbox.CANDIDATE_CODE, sandbox.EXTERNAL_AGENTS):
+                        with self.assertRaises(ps.PlatformFeatureUnavailable):
+                            sandbox.isolation_backend(purpose)
+                # Coding agents stay refused even where a native sandbox for model-written code exists.
+                with mock.patch.object(sandbox, "_native_module", return_value=object()):
                     with self.assertRaises(ps.PlatformFeatureUnavailable):
-                        sandbox.isolation_backend(purpose)
+                        sandbox.isolation_backend(sandbox.EXTERNAL_AGENTS)
                 feats = {f["feature"]: f for f in capabilities.capabilities()}
                 # X5 adds the Windows and macOS sandboxes for model-written code; they still refuse to run where
                 # the system itself is only simulated (here), and coding agents stay refused.

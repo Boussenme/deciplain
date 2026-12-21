@@ -159,7 +159,8 @@ class SimulatedOtherSystemsTests(unittest.TestCase):
         from integration.project_verifier import IsolatedProjectVerifier, _import_sandbox
 
         for value, _ in self.SYSTEMS:
-            with self._as(value):
+            # On a real Windows or Mac the host's own sandbox would be found; this test is about a system without one.
+            with self._as(value), mock.patch.object(sandbox, "_native_module", return_value=None):
                 with self.assertRaises(ps.PlatformFeatureUnavailable):
                     sandbox.isolation_backend(sandbox.CANDIDATE_CODE)
                 with self.assertRaisesRegex(IsolationUnavailable, "PLATFORM_FEATURE_UNAVAILABLE"):

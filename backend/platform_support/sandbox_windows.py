@@ -393,8 +393,9 @@ def _translate(value: str, mapping: List[Tuple[str, str]]) -> str:
 def _base_env(tmp: Path) -> Dict[str, str]:
     root = os.environ.get("SystemRoot", r"C:\Windows")
     py = str(Path(sys.executable).resolve().parent)
-    # Windows replaces LOCALAPPDATA, TEMP and TMP of an AppContainer process with the container's own folders, and
-    # refuses to start one whose environment lacks LOCALAPPDATA (error 203). The value given here is never used.
+    # Windows sets an AppContainer's LOCALAPPDATA to <LOCALAPPDATA given>\Packages\<name>\AC and its TEMP and TMP to
+    # ...\AC\Temp, and refuses to start one whose environment lacks LOCALAPPDATA (error 203). Giving the run's private
+    # folder keeps all of them inside it; run() creates them there.
     return {"SystemRoot": root, "PATH": f"{py};{root}\\System32", "TEMP": str(tmp), "TMP": str(tmp),
             "LOCALAPPDATA": str(tmp),
             "HOME": str(tmp), "USERPROFILE": str(tmp), "PYTHONHASHSEED": "0", "PYTHONDONTWRITEBYTECODE": "1",
@@ -427,6 +428,7 @@ def run(binds, argv, timeout, chdir="/work", env=None):
         for host, virtual, writable in binds:
             _icacls(Path(host), container.sid_string, "M" if writable else "RX")
         _icacls(tmp, container.sid_string, "M")
+        (tmp / "Packages" / container.name.lower() / "AC" / "Temp").mkdir(parents=True)  # see _base_env
         full_env = _base_env(tmp)
         for k, v in (env or {}).items():
             parts = [_translate(p, mapping) for p in str(v).split(":")] if k == "PYTHONPATH" else [_translate(v, mapping)]

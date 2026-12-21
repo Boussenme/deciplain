@@ -136,10 +136,23 @@ def main():
     check("desktop_tools_present", desk)
 
     def sandbox():
+        # Model-written code runs only in the Seatbelt sandbox, and only after its own probe finds nothing it can
+        # reach; coding agents stay refused on macOS.
+        from backend import platform_support as ps
+        from backend.platform_support import sandbox as sb, sandbox_macos
+
         caps = {c["feature"]: c for c in capabilities.capabilities()}
-        unavailable = [f for f, c in caps.items() if "sandbox" in f and not c["implemented"]]
-        return ("PASS" if unavailable and all(not caps[f]["implemented"] for f in caps if "sandbox" in f) else "FAIL", unavailable)
-    check("sandboxed_execution_stays_unavailable", sandbox)
+        probe = Path(tempfile.mkdtemp(prefix="dcp_probe_", dir=str(work)))
+        problems = sandbox_macos.isolation_problems(probe)
+        try:
+            sb.isolation_backend(sb.EXTERNAL_AGENTS)
+            agents_refused = False
+        except ps.PlatformFeatureUnavailable:
+            agents_refused = True
+        ok = (caps["sandbox_candidate_code"]["implemented"] and not caps["sandbox_external_agents"]["implemented"]
+              and sb.isolation_backend(sb.CANDIDATE_CODE) == sandbox_macos.NAME and not problems and agents_refused)
+        return ("PASS" if ok else "FAIL", {"isolation_problems": problems, "coding_agents_refused": agents_refused})
+    check("model_code_sandboxed_and_agents_refused", sandbox)
 
     report = {"tool": "deciplain-macos-smoke", "version": 1, "evidence": args.evidence,
               "macos": platform.mac_ver()[0], "machine": platform.machine(), "python": platform.python_version(),
