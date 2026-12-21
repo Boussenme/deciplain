@@ -220,6 +220,20 @@ def main(argv=None) -> int:
     modules = a.modules or sorted(f"tests.{p.stem}" for p in (ROOT / "tests").glob("test_*.py"))
     t0 = time.monotonic()
     per_module: dict = {}
+    results_file = out / "results.jsonl"
+    results_file.write_text("", encoding="utf-8")
+
+    def summarize() -> dict:
+        allr = [r for m in per_module.values() for r in m]
+        counts = {s: sum(r["status"] == s for r in allr) for s in STATUSES}
+        summary = {"platform": sys.platform, "python": sys.version.split()[0],
+                   "seconds": round(time.monotonic() - t0, 1), "total": len(allr), "counts": counts,
+                   "modules_done": len(per_module), "modules_total": len(modules),
+                   "by_module": {m: {s: sum(r["status"] == s for r in rs) for s in STATUSES
+                                     if any(r["status"] == s for r in rs)} for m, rs in sorted(per_module.items())}}
+        (out / "summary.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
+        return summary
+
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, a.jobs)) as pool:
         futs = {pool.submit(run_module, m, Path(tempfile.mkdtemp(prefix="sr_")), a.test_timeout, a.module_timeout): m
                 for m in modules}
@@ -229,19 +243,14 @@ def main(argv=None) -> int:
                 per_module[m] = fut.result()
             except Exception as exc:  # the reporter itself failed for this module
                 per_module[m] = [{"id": m, "status": "error", "message": f"reporter: {exc!r}"}]
+            with open(results_file, "a", encoding="utf-8") as fh:  # kept even if the job is stopped later
+                for r in sorted(per_module[m], key=lambda r: r["id"]):
+                    fh.write(json.dumps(dict(r, module=m)) + "\n")
+            summarize()
             print(f"{m}: " + ", ".join(f"{s}={sum(r['status'] == s for r in per_module[m])}" for s in STATUSES
                                       if any(r['status'] == s for r in per_module[m])), flush=True)
-    with open(out / "results.jsonl", "w", encoding="utf-8") as fh:
-        for m in sorted(per_module):
-            for r in sorted(per_module[m], key=lambda r: r["id"]):
-                fh.write(json.dumps(dict(r, module=m)) + "\n")
-    allr = [r for m in per_module.values() for r in m]
-    counts = {s: sum(r["status"] == s for r in allr) for s in STATUSES}
-    summary = {"platform": sys.platform, "python": sys.version.split()[0], "seconds": round(time.monotonic() - t0, 1),
-               "total": len(allr), "counts": counts,
-               "by_module": {m: {s: sum(r["status"] == s for r in rs) for s in STATUSES if any(r["status"] == s for r in rs)}
-                             for m, rs in sorted(per_module.items())}}
-    (out / "summary.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
+    summary = summarize()
+    counts = summary["counts"]
     md = [f"### Full suite on {sys.platform} (Python {summary['python']}, {summary['seconds']}s)", "",
           "| " + " | ".join(STATUSES) + " |", "|" + "---|" * len(STATUSES), "| " + " | ".join(str(counts[s]) for s in STATUSES) + " |"]
     (out / "summary.md").write_text("\n".join(md) + "\n", encoding="utf-8")
