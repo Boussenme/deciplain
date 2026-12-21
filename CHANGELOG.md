@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (development branch, not in a release)
+## Unreleased (on `main`, not in a release yet)
 
 - **Sandbox for model-written code on Windows and macOS.** Code a model wrote now runs on Windows in a new
   AppContainer inside a Job Object for every run, and on macOS in a deny-by-default Seatbelt profile. Before each

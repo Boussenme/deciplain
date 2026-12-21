@@ -61,7 +61,7 @@ The project's tests run in a second sandbox with no network. A change is applied
 **Where no sandbox has been verified, these features do not run.** In the published release (0.1.0-rc.2), Deciplain
 refuses on Windows and macOS to run coding agents or generated code, rather than running them with weaker isolation.
 
-The development branch adds a sandbox for model-written code on both systems: a new AppContainer inside a Job Object
+The `main` branch, not released yet, adds a sandbox for model-written code on both systems: a new AppContainer inside a Job Object
 for every run on Windows, and a deny-by-default Seatbelt profile on macOS. Each verification is preceded by a probe
 in that exact sandbox; if the probe can reach anything, nothing runs. This has passed on GitHub's hosted machines
 only, and is not in a release yet. Coding agents stay refused on Windows and macOS. See

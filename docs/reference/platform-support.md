@@ -21,6 +21,23 @@ kept in four separate kinds, and **only the last one counts as verification**:
 An *experimental* build has passed the automated CI checks but has not been verified on real desktops. Release notes
 say which checks each build passed.
 
+## Published release and main
+
+The installers you can download are **0.1.0-rc.2**. The `main` branch of the source code already has more, which
+will only reach you in a later release. Nothing in the right-hand column is in an installer yet.
+
+| | In the published release (0.1.0-rc.2) | Only on `main` (not released yet) |
+|---|---|---|
+| AI-written code changes on Windows | Refused | Runs in an AppContainer inside a Job Object, after an isolation probe (CI evidence only) |
+| AI-written code changes on macOS | Refused | Runs in a Seatbelt sandbox, after an isolation probe (CI evidence only) |
+| Coding agents on Windows and macOS | Refused | Refused |
+| System folders as projects (Windows, macOS) | Accepted by the folder dialog | Refused, as on Linux |
+| Files written to your project | Windows could change their line endings | Byte for byte what was verified, on every system |
+| Updating over a running copy | Restarted only for some changes | Restarts for any code change |
+| Windows uninstall | Could leave sandbox profiles | Removes them |
+
+The full list is in the [changelog](https://github.com/Boussenme/deciplain/blob/main/CHANGELOG.md).
+
 ## Features by platform
 
 | Feature | Linux | Windows | macOS |
@@ -31,7 +48,7 @@ say which checks each build passed.
 | Launcher pairing with peer check | Unix socket | Named pipe | Unix socket |
 | Background project workers | Yes | Experimental | Experimental |
 | Folder dialog, notifications | Yes | Experimental | Experimental |
-| AI-written code changes | bubblewrap sandbox | **Not available** in 0.1.0-rc.2; on the development branch: AppContainer and Job Object (CI) | **Not available** in 0.1.0-rc.2; on the development branch: Seatbelt (CI) |
+| AI-written code changes | bubblewrap sandbox | **Not available** in 0.1.0-rc.2; on `main` (not released): AppContainer and Job Object (CI) | **Not available** in 0.1.0-rc.2; on `main` (not released): Seatbelt (CI) |
 | Coding agents | bubblewrap sandbox | **Not available** (designed, not enabled) | **Not available** (designed, not enabled) |
 | Coding-agent sign-in from Deciplain | Yes | Not available | Not available |
 
@@ -46,7 +63,7 @@ On every change, GitHub's free hosted Windows and macOS machines run:
 - on macOS (Apple Silicon and Intel), a build of the app and disk image, then the app from the disk image is started,
   checked and stopped.
 
-On the development branch, these checks also run:
+Since 0.1.0-rc.2, these checks also run on `main`:
 
 - the sandbox for model-written code, with its isolation probe and the same attack cases as on Linux;
 - on Windows, an update installed over a running copy and an uninstall while it runs, checking that no process or
@@ -56,7 +73,7 @@ On the development branch, these checks also run:
 
 ### Measured on GitHub's hosted machines
 
-One run of the development branch (21 December 2026). Hosted machines are shared and vary between runs, so these
+One run of `main` before a release (21 December 2026). Hosted machines are shared and vary between runs, so these
 numbers show the order of magnitude, not a guarantee for your computer.
 
 | | Linux (Ubuntu 24.04, x86-64) | Windows (Server 2025, x86-64) | macOS 15 (Apple Silicon) |

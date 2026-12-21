@@ -13,9 +13,9 @@ weaker fallback and no "run anyway" switch.
 | Coding agents | bubblewrap | Designed, **not enabled** | Designed, **not enabled** |
 | Checked before every run | Yes | Yes | Yes |
 
-The Windows and macOS sandboxes for model-written code are new in this development version and have passed only on
-GitHub's hosted machines so far (*CI* evidence, see [Platform support](platform-support.md)). They are not in a
-published release yet.
+The Windows and macOS sandboxes for model-written code are on `main` only and **not in a published release yet**: the
+0.1.0-rc.2 installers refuse model-written code on Windows and macOS. So far they have passed only on GitHub's hosted
+machines (*CI* evidence, see [Platform support](platform-support.md)).
 
 ## Model-written code
 
