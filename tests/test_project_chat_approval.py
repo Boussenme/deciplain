@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 import unittest
+from tests._coding_agents import runs_coding_agents
 from tests._private_files import assert_private
 import uuid
 from typing import Any, Dict, List, Optional
@@ -709,6 +710,7 @@ class ChatApprovalTests(unittest.TestCase):
                 # Fresh project for the next moment.
                 self.tearDown(); self.doCleanups(); self.setUp()
 
+    @runs_coding_agents
     def test_d07_withdrawing_kills_a_running_coding_agent(self) -> None:
         """A real agent process in the real bubblewrap sandbox (a local script, no model) is terminated, not just ignored."""
         from integration.codex_adapter import CodexAgentAdapter

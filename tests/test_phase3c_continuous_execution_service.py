@@ -41,6 +41,7 @@ import tempfile
 import threading
 import time
 import unittest
+from tests._coding_agents import runs_coding_agents
 from tests._private_files import assert_private
 from typing import Any, Dict, List, Optional
 
@@ -518,6 +519,7 @@ class _ThreeModuleMockTransport:
         )
 
 
+@runs_coding_agents
 class Phase3CContinuousExecutionServiceTests(unittest.TestCase):
     """Comprehensive offline verification for Phase 3C fixes and continuous local execution service."""
 

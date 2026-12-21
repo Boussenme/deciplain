@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 import tempfile
 import unittest
+from tests._coding_agents import runs_coding_agents
 
 from integration.role_names import ARCHITECT
 from typing import Any, Dict, List, Optional
@@ -261,6 +262,7 @@ class _ScriptedSol:
                                          response_text=text, response_origin="SIMULATED_OFFLINE_FIXTURE")
 
 
+@runs_coding_agents
 class RoutedExecutionTests(unittest.TestCase):
     """Real engine + controller + bubblewrap + verifier; executors are the offline doubles."""
 
@@ -661,6 +663,7 @@ class ModelRoutingTests(unittest.TestCase):
         self.assertEqual(ev[0].duration_s, 120.0)
 
 
+@runs_coding_agents
 class AntigravitySandboxKeyringTests(unittest.TestCase):
     def test_sandbox_names_a_missing_bus_and_mounts_no_bus_or_runtime_dir(self) -> None:
         from integration.external_agent_controller import build_bwrap_isolated_argv

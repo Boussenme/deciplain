@@ -15,6 +15,7 @@ import threading
 import time
 import types
 import unittest
+from tests._coding_agents import runs_coding_agents
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from unittest import mock
@@ -113,6 +114,7 @@ for _n in [n for n in dir(routed.RoutedExecutionTests) if n.startswith("test_")]
     setattr(_Accounts, _n, None)
 
 
+@runs_coding_agents
 class SessionAfterAccountChangeTests(_Accounts):
     def _assert_fresh_handoff(self, kind: str, *, reason: str, files: Optional[List[str]] = None) -> Dict[str, Any]:
         runs = self.runs("T1")
@@ -395,6 +397,7 @@ class SwitchRaceTests(_Accounts):
         svc.store.legacy_antigravity_home = self.root / "profiles" / "antigravity"
         return svc
 
+    @runs_coding_agents
     def test_no_switch_while_a_dispatched_run_is_working(self) -> None:
         self.plan(codex={A: ["hang"]})
         eng = self.engine({"T1": "codex"})
@@ -413,6 +416,7 @@ class SwitchRaceTests(_Accounts):
         self.assertFalse(th.is_alive())
         self.switch("codex", "b")  # free again
 
+    @runs_coding_agents
     def test_no_switch_between_choosing_the_account_and_launching(self) -> None:
         self.plan(claude_code={A: ["write:a"]})
         eng = self.engine({"T1": "claude_code"})
@@ -436,6 +440,7 @@ class SwitchRaceTests(_Accounts):
         self.assertEqual([s["account"] for s in self.sessions("claude_code", "a")], ["a@example.com"])
         self.assertEqual(self.sessions("claude_code", "b"), [])
 
+    @runs_coding_agents
     def test_no_dispatch_while_an_account_is_changing(self) -> None:
         self.plan(codex={A: ["write:a"]})
         eng = self.engine({"T1": "codex"})
@@ -546,6 +551,7 @@ class SwitchRaceTests(_Accounts):
         with self.accounts.execution_lease(wait_seconds=0):
             self.assertFalse(svc.disconnect(self.acct["claude_code"]["b"])["removed"]["was_active"])
 
+    @runs_coding_agents
     def test_an_open_sign_in_window_keeps_work_and_switches_out(self) -> None:
         svc = self._account_service()
         windows: List[subprocess.Popen] = []

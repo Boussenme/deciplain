@@ -14,6 +14,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
+from tests._coding_agents import runs_coding_agents
 from typing import Any, Dict, List, Optional
 
 from integration.codex_adapter import CodexAgentAdapter
@@ -556,6 +557,7 @@ class Gap1ARealRepoScopingTests(unittest.TestCase):
                 human_decision=None,
             )
 
+    @runs_coding_agents
     def test_03_sol_review_identity_privilege_flags_and_artifact_binding(self) -> None:
         """Verifies reviewed_agent_kind matching, privilege-flag rejection, journal persistence, and anti-reuse binding."""
         ws = self.root / "ws_rev"

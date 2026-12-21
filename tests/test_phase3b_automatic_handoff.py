@@ -34,6 +34,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from tests._coding_agents import runs_coding_agents
 from typing import Any, Dict, List, Optional
 
 from integration.claude_code_adapter import ClaudeCodeAgentAdapter
@@ -512,6 +513,7 @@ class _OfflineMockLunaSolP3BTransport:
         )
 
 
+@runs_coding_agents
 class Phase3BAutomaticHandoffTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()

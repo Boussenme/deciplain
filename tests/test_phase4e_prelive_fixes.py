@@ -22,6 +22,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from tests._coding_agents import runs_coding_agents
 from typing import Any, Dict, List, Optional
 
 from integration.external_agent_controller import (
@@ -332,6 +333,7 @@ class TestPhase4EPreLiveFixes(unittest.TestCase):
             self.assertFalse(valid4)
             self.assertTrue(any("LUNA_CANNOT_DIRECT_EXECUTION_AGENT" in e for e in errs4))
 
+    @runs_coding_agents
     def test_02_pre_plan_policy_unblocks_service_and_sol_directs_codex_and_claude(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

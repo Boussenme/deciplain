@@ -23,6 +23,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from tests._coding_agents import runs_coding_agents
 from pathlib import Path
 
 import tests.test_phase2c_live_local_readiness as p2c
@@ -317,6 +318,7 @@ class FocusedGrantLimitAndRevocationHardeningTests(unittest.TestCase):
             self._grant(store, "lim_explicit", ws, max_runs=1)  # project already used 1 run, cumulative = 1
         self.assertIn("EXTERNAL_AGENT_CUMULATIVE_RUN_LIMIT_REACHED", str(ctx4.exception))
 
+    @runs_coding_agents
     def test_06_engine_does_not_dispatch_handoff_or_correction_beyond_explicit_limit(self) -> None:
         """Initial run allowed, then the handoff/correction path pauses with 0 extra runs (was: unlimited)."""
         os.environ["MOCK_CODEX_MODE"] = "usage_limit_partial_mod_a"
