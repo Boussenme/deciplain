@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import sys
 import tempfile
@@ -301,7 +302,12 @@ class StopEndsBlockedReadsTests(unittest.TestCase):
         t.join(3.0)
         self.assertFalse(t.is_alive(), "the blocked read was not woken")
         self.assertLess(box["t"] - t0, 1.0)
-        self.assertEqual(sock.fileno(), -1)  # nothing can reach a handle the system has reused
+        if os.name == "nt":
+            self.assertEqual(sock.fileno(), -1)  # nothing can reach a handle the system has reused
+        else:  # still open, so a reader that waits again sees the end at once instead of waiting on -1
+            self.assertNotEqual(sock.fileno(), -1)
+            self.assertIn(box.get("data", b""), (b"",))
+            sock.close()
 
     def _client(self, url: str):
         from tests.test_chat_first_cancellation_and_ux import _sample_candidate, _sample_scenario

@@ -17,6 +17,7 @@ from decimal import Decimal, InvalidOperation
 import hashlib
 import json
 import math
+import os
 import re
 import socket
 import threading
@@ -1515,9 +1516,12 @@ class _SseWireEvidenceRecorder:
 def _close_socket_now(sock: Any) -> bool:
     """Ends a socket at once, also while another thread is blocked reading from it.
 
-    shutdown() wakes a blocked read on Linux, but not on Windows, and socket.close() does nothing while a response
-    file still holds the socket. So the handle itself is detached from the socket object (later calls on it fail
-    instead of reaching a reused handle) and closed, which cancels the pending read on every platform.
+    Linux and macOS: shutdown() wakes the blocked read, which then sees the end of the connection; the socket itself is
+    closed afterwards by whoever holds it. It must stay open until then: a reader that waits again would wait on a
+    detached socket's -1, which poll() ignores, until its read timeout (seen on macOS).
+    Windows: shutdown() does not wake a blocked read there, and socket.close() does nothing while a response file still
+    holds the socket. So the handle is detached from the socket object (later calls on it fail instead of reaching a
+    reused handle) and closed, which cancels the pending read; select() on the closed handle fails at once.
     """
     if sock is None:
         return False
@@ -1527,6 +1531,8 @@ def _close_socket_now(sock: Any) -> bool:
         done = True
     except (OSError, AttributeError, ValueError):
         pass
+    if os.name != "nt":
+        return done
     try:
         fd = sock.detach()
     except (OSError, AttributeError, ValueError):
@@ -1538,7 +1544,6 @@ def _close_socket_now(sock: Any) -> bool:
         except OSError:
             pass
     return done
-
 
 class _InFlightSockets:
     """The sockets one request has sent on, so Stop can end it even before the response headers arrive."""

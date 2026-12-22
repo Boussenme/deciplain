@@ -80,6 +80,9 @@ _AGENT = textwrap.dedent(r'''
         kw = ({"creationflags": 0x00000008 | 0x00000200} if os.name == "nt" else {"start_new_session": True})
         subprocess.Popen(hb, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          close_fds=True, **kw)
+        end = time.time() + 60  # the leftover process must be running before the agent ends
+        while not os.path.exists(a["heartbeat"]) and time.time() < end:
+            time.sleep(0.05)
         print(json.dumps({"type": "child.started"}), flush=True)
         if a["mode"] == "hang":
             time.sleep(120)
