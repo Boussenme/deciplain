@@ -35,6 +35,8 @@ say which checks each build passed.
 - Coding agents are off, and so is signing in to them. Codex and Claude Code cannot work inside Deciplain's Windows
   sandbox, and Deciplain does not weaken the computer's security settings to allow it
   ([details](sandboxes.md#why-windows-refuses-coding-agents)).
+- **Speed:** when the full test suite was repeated on the same code, one response-time test missed its limit: ending a
+  finished reply took 710 ms (limit 250 ms). The reply itself was complete and correct. The run before had no failures.
 
 **macOS**
 
@@ -48,10 +50,10 @@ say which checks each build passed.
 - **Network:** a coding agent cannot reach services on your own Mac, but it can reach other devices on your local
   network. AI-written code has no network at all, so a project whose tests start a local server fails verification on
   macOS ([details](sandboxes.md#coding-agents)).
-- **Speed on Apple Silicon:** two response-time tests missed their limits in the last full test run. Accepting a
+- **Speed on Apple Silicon:** two response-time tests missed their limits in the final full test run. Accepting a
   message took 535 ms (limit 500 ms), and reading the state of a reply took 73 ms (limit 25 ms). Only the time limits
-  failed; no wrong result was seen. Four tests were running at once on three processors; in an earlier run with only their group of tests, both
-  passed. The limits were not loosened.
+  failed; no wrong result was seen. Four tests were running at once on three processors; in an earlier run with only
+  their group of tests, both passed. The limits were not loosened.
 
 ## Changed since 0.1.0-rc.2
 
@@ -125,7 +127,8 @@ The full test suite on the same code:
 | Passed | 772 | 634 | 652 | 650 |
 | Failed | 0 | 0 | 0 | 2 (response-time limits, see [below](#known-limitations-in-010-rc3)) |
 
-Tests that need something a system does not have are skipped there, so the totals differ.
+Tests that need something a system does not have are skipped there, so the totals differ. A repeat on the
+same code gave the same result on Linux and one response-time failure on Windows (633 passed, 1 failed).
 
 Checking AI-written code costs more on Windows: each check starts a new AppContainer twice (once for the isolation
 probe, once for the project's tests), a few seconds more than on Linux.

@@ -67,11 +67,12 @@ automated checks on GitHub's hosted machines, not on real desktops. Linux remain
 - **Clearer refusals.** A local connection the launcher refuses now gets the reason instead of a broken-pipe error.
 - **Measurements.** Each change is now measured on Linux, Windows and macOS for start-up time, memory and response
   times, and the full test suite reports every test on all three systems.
-- **Known: two timing tests fail on Apple Silicon.** In the last full test run on GitHub's Apple Silicon machine, 650
-  tests passed and 2 missed a response-time limit: accepting a message took 535 ms (limit 500 ms) and reading the state
-  of a reply took 73 ms (limit 25 ms). Only the time limits failed; no wrong result was seen. That run has four tests going at once on three
-  processors; in an earlier run with only their group of tests, both passed. The limits were not loosened. Linux,
-  Windows and Intel Macs had no failures.
+- **Known: some response-time tests miss their limits on busy test machines.** In the final full test run on GitHub's
+  Apple Silicon machine, 650 tests passed and 2 failed: accepting a message took 535 ms (limit 500 ms) and reading the
+  state of a reply took 73 ms (limit 25 ms). Linux, Windows and Intel Macs had no failures in that run. When the same
+  code was tested again, one Windows test failed: ending a finished reply took 710 ms (limit 250 ms). Only time limits
+  failed; no wrong result was seen. These runs have four tests going at once on three or four processors. The limits
+  were not loosened.
 
 ## 0.1.0-rc.2 (release candidate)
 
