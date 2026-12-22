@@ -253,4 +253,7 @@ jobs:
 
   full-suite-report:
     name: Full suite (report only)
+    # About an hour on Windows: on main, tags and manual runs only. Development branches run targeted modules through
+    # suite-report.yml's own manual trigger instead.
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/suite-report.yml

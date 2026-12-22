@@ -3654,12 +3654,16 @@ class FloodgateClient(BaseLLMClient):
                     break
                 attempts_made += 1
                 attempt_start_time = time.monotonic()
-                overall_deadline_mono = attempt_start_time + timeout_seconds
+                overall_deadline_mono = attempt_start_time + timeout_seconds  # the deadline includes the bookkeeping
+                request_start_time = attempt_start_time
                 resp = None
                 try:
                     # Transactionally mark reservation dispatched immediately before socket write
                     if db and reservation_id:
                         db.mark_reservation_dispatched(reservation_id)
+                    # The reported latency is the provider's: it starts after that durable write, which on some disks
+                    # (e.g. Windows) takes tens of milliseconds and is not part of the request.
+                    request_start_time = time.monotonic()
 
                     post_kwargs: Dict[str, Any] = {
                         "headers": headers,
@@ -3795,7 +3799,7 @@ class FloodgateClient(BaseLLMClient):
                                     self.last_http_diagnostics["cancelled_by_owner"] = True
                                     self.last_http_diagnostics["upstream_close_attempted"] = True
                                     self.last_http_diagnostics["upstream_confirmed_terminated"] = False
-                            latency_ms = (time.monotonic() - attempt_start_time) * 1000.0
+                            latency_ms = (time.monotonic() - request_start_time) * 1000.0
                             if not stream_res["ok"]:
                                 last_error = stream_res["error_message"] or "HTTP 200 SSE (Incomplete or invalid stream)"
                                 failure_classification = stream_res["failure_classification"]
@@ -3908,7 +3912,7 @@ class FloodgateClient(BaseLLMClient):
                                 completed_at=datetime.utcnow().isoformat()
                             )
 
-                        latency_ms = (time.monotonic() - attempt_start_time) * 1000.0
+                        latency_ms = (time.monotonic() - request_start_time) * 1000.0
                         try:
                             resp_data = resp.json()
                         except Exception as e:
@@ -4104,7 +4108,7 @@ class FloodgateClient(BaseLLMClient):
                         )
 
                     elif resp.status_code == 429:
-                        latency_ms = (time.monotonic() - attempt_start_time) * 1000.0
+                        latency_ms = (time.monotonic() - request_start_time) * 1000.0
                         parsed_429, has_429_json = _safe_json_dict(resp)
                         q_429 = _extract_quota_and_cost_evidence(
                             resp, parsed_429 if has_429_json else None, self.config.quota_units_per_usd
@@ -4143,7 +4147,7 @@ class FloodgateClient(BaseLLMClient):
                         time.sleep(backoff ** retries)
 
                     elif resp.status_code in (400, 401, 403, 404):
-                        latency_ms = (time.monotonic() - attempt_start_time) * 1000.0
+                        latency_ms = (time.monotonic() - request_start_time) * 1000.0
                         failure_classification = _classify_failed_response_billing(
                             resp, model, self.config.quota_units_per_usd, status_override=resp.status_code, api_protocol=wire_protocol
                         )
@@ -4158,7 +4162,7 @@ class FloodgateClient(BaseLLMClient):
                         break
 
                     else:
-                        latency_ms = (time.monotonic() - attempt_start_time) * 1000.0
+                        latency_ms = (time.monotonic() - request_start_time) * 1000.0
                         # HTTP 422, 500, 502, 503, 504, 524, 3xx: NEVER retry automatically; classify A / B / C accurately
                         failure_classification = _classify_failed_response_billing(
                             resp, model, self.config.quota_units_per_usd, status_override=resp.status_code, api_protocol=wire_protocol
@@ -4180,7 +4184,7 @@ class FloodgateClient(BaseLLMClient):
                         break
 
                 except requests.exceptions.Timeout as e:
-                    latency_ms = (time.monotonic() - attempt_start_time) * 1000.0
+                    latency_ms = (time.monotonic() - request_start_time) * 1000.0
                     if cancel_event is not None and cancel_event.is_set():
                         last_error = "Cancelled by owner during request"
                         if isinstance(self.last_http_diagnostics, dict):
@@ -4193,7 +4197,7 @@ class FloodgateClient(BaseLLMClient):
                         self.last_http_diagnostics["timeout_error"] = last_error
                     break
                 except requests.exceptions.RequestException as e:
-                    latency_ms = (time.monotonic() - attempt_start_time) * 1000.0
+                    latency_ms = (time.monotonic() - request_start_time) * 1000.0
                     if cancel_event is not None and cancel_event.is_set():
                         last_error = "Cancelled by owner (upstream HTTP connection closed locally)"
                         if isinstance(self.last_http_diagnostics, dict):
@@ -4202,7 +4206,12 @@ class FloodgateClient(BaseLLMClient):
                             self.last_http_diagnostics["upstream_confirmed_terminated"] = False
                         break
                     clean_exc = redact_sensitive_text(e, api_key=self.config.floodgate_api_key)
-                    if use_streaming and _is_wrapped_read_timeout(e):
+                    if use_streaming and _is_wrapped_read_timeout(e) and time.monotonic() >= overall_deadline_mono:
+                        # The read timeout is clamped to the overall deadline, so when the deadline has passed it is
+                        # the limit that ended the attempt, whichever timer fired first (outcome unchanged).
+                        last_error = (f"Streaming monotonic overall deadline exceeded ({timeout_seconds:.1f}s; "
+                                      f"read timeout at the deadline) (Ambiguous outcome): {clean_exc}")
+                    elif use_streaming and _is_wrapped_read_timeout(e):
                         last_error = f"Streaming read timeout error (Ambiguous outcome): {clean_exc}"
                     else:
                         last_error = f"Network request error (Ambiguous outcome): {clean_exc}"
@@ -4210,7 +4219,7 @@ class FloodgateClient(BaseLLMClient):
                         self.last_http_diagnostics["network_error"] = last_error
                     break
                 except Exception as e:
-                    latency_ms = (time.monotonic() - attempt_start_time) * 1000.0
+                    latency_ms = (time.monotonic() - request_start_time) * 1000.0
                     if cancel_event is not None and cancel_event.is_set():
                         last_error = "Cancelled by owner (stream aborted locally)"
                         if isinstance(self.last_http_diagnostics, dict):

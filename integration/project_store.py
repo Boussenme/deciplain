@@ -31,6 +31,7 @@ import uuid
 from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
 from integration.role_names import ARCHITECT
 from backend.platform_support.file_security import open_nofollow
+from backend.platform_support.local_db import keep_log_between_connections
 from backend.platform_support.locks import lock_fd, unlock_fd
 
 
@@ -669,6 +670,7 @@ class ProjectStateStore:
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.db_path), timeout=30.0, isolation_level=None)
+        keep_log_between_connections(conn)  # durability unchanged: WAL + synchronous=FULL below
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA journal_mode=WAL;")
         conn.execute("PRAGMA synchronous=FULL;")

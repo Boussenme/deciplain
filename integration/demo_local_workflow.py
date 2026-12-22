@@ -36,6 +36,7 @@ import tempfile
 from typing import Any, Dict, List, Optional, Tuple
 
 from integration.frozen_config import FrozenSystemConfig, RoleModelConfig, load_frozen_system_config
+from backend.platform_support.local_db import remove_database
 from integration.project_store import ProjectStateStore
 from integration.project_verifier import (
     IsolatedProjectVerifier,
@@ -593,8 +594,7 @@ def run_complete_offline_demonstration(
     # =========================================================================
     ws1 = root / "ledgerlite_main"
     db1 = root / "ledgerlite_main_state.db"
-    if db1.exists():
-        db1.unlink()
+    remove_database(db1)  # with its log files, which can outlive the connections
     contract1 = seed_disposable_ledgerlite_project(ws1)
     clock = VirtualClock()
     store1 = ProjectStateStore(db1)
@@ -693,8 +693,7 @@ def run_complete_offline_demonstration(
     # =========================================================================
     ws2 = root / "ledgerlite_safestop"
     db2 = root / "ledgerlite_safestop_state.db"
-    if db2.exists():
-        db2.unlink()
+    remove_database(db2)  # with its log files, which can outlive the connections
     contract2 = seed_disposable_ledgerlite_project(ws2)
     store2 = ProjectStateStore(db2)
     transport2 = SimulatedLedgerLiteTransport(inject_sol_outage=True)
@@ -772,8 +771,7 @@ def run_phase2b_offline_demonstration(
     # =========================================================================
     ws_a = root / "phase2b_global_rejection"
     db_a = root / "phase2b_global_rejection.db"
-    if db_a.exists():
-        db_a.unlink()
+    remove_database(db_a)  # with its log files, which can outlive the connections
     contract_a = seed_disposable_ledgerlite_project(ws_a)
     store_a = ProjectStateStore(db_a)
 
@@ -991,8 +989,7 @@ def run_phase2b_offline_demonstration(
     # =========================================================================
     ws_b = root / "phase2b_incident_recovery"
     db_b = root / "phase2b_incident_recovery.db"
-    if db_b.exists():
-        db_b.unlink()
+    remove_database(db_b)  # with its log files, which can outlive the connections
     contract_b = seed_disposable_ledgerlite_project(ws_b)
     store_b = ProjectStateStore(db_b)
     transport_b = Phase2BDemoTransport()

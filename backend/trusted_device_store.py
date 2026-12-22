@@ -27,6 +27,7 @@ import sqlite3
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from backend.platform_support.local_db import keep_log_between_connections
 from integration.project_store import PROTECTED_HISTORICAL_DB_NAMES, assert_human_actor
 from backend.platform_support.file_security import ensure_private_dir
 
@@ -164,6 +165,7 @@ class TrustedDeviceStore:
             timeout=10.0,
             isolation_level=None,  # explicit BEGIN IMMEDIATE transactions
         )
+        keep_log_between_connections(conn)  # durability unchanged: WAL + synchronous=FULL below
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA journal_mode=WAL;")
         conn.execute("PRAGMA synchronous=FULL;")
