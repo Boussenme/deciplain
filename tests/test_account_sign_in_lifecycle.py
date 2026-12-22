@@ -333,7 +333,9 @@ class SignInLifecycleTests(_SignInBase):
         for how in ("bad_code", "unknown"):
             p = self._ended(self._connect("antigravity", how))
             self.assertNotIn(b"again", self.windows[-1].text.split(b"Error:")[-1].split(b"\r\n")[1])
-            self.assertEqual(self.store.recent_events(1)[0]["tries"], 1, p)
+            # The result is noted just after the attempt shows as ended.
+            ev = wait_for(lambda: (lambda e: e if e.get("action") == "sign_in" else None)(self.store.recent_events(1)[0]), 10)
+            self.assertEqual(ev["tries"], 1, p)
 
     def test_waiting_for_the_provider_before_another_try_is_bounded_and_can_be_cancelled(self) -> None:
         real = executor_accounts.sign_in_runner_argv
