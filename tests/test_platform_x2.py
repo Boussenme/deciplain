@@ -568,11 +568,13 @@ class SandboxStillRefusedTests(unittest.TestCase):
                         with self.assertRaises(ps.PlatformFeatureUnavailable):
                             sandbox.isolation_backend(purpose)
                 # Coding agents stay refused where a native sandbox exists but the agent sandbox's own isolation check
-                # does not pass (here: the system is only simulated, so the launcher refuses and the check fails).
+                # does not pass. (On a real Mac or Windows machine the real check would pass, so it is made to fail.)
                 from backend.platform_support import agent_sandbox
 
                 with mock.patch.object(sandbox, "_native_module", return_value=object()), \
-                        mock.patch.dict(agent_sandbox._checked, {"ok": False}):
+                        mock.patch.dict(agent_sandbox._checked, {"ok": False}), \
+                        mock.patch.object(agent_sandbox, "agent_isolation_problems",
+                                          return_value=["it can read the user's files"]):
                     with self.assertRaises(ps.PlatformFeatureUnavailable):
                         sandbox.isolation_backend(sandbox.EXTERNAL_AGENTS)
                 feats = {f["feature"]: f for f in capabilities.capabilities()}

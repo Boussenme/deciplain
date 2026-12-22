@@ -70,7 +70,7 @@ from integration.project_verifier import (
 )
 from integration.workflow_engine import redact_incident_text
 from backend.platform_support.processes import detached_popen_kwargs, kill_signal, signal_process_group
-from backend.platform_support import LINUX, host_platform
+from backend.platform_support import LINUX, PlatformFeatureUnavailable, host_platform
 from backend.platform_support.sandbox import EXTERNAL_AGENTS, isolation_backend, unisolated_test_runs_allowed
 
 # Executors in the order they were added; also the conservative default preference order.
@@ -1162,8 +1162,9 @@ def build_bwrap_isolated_argv(
       - Host `/tmp` is masked with a fresh `--tmpfs /tmp`.
       - Environment is wiped with `--clearenv` and reconstructed from an explicit minimal allowlist.
     """
-    if isolation_backend(EXTERNAL_AGENTS) != "bubblewrap":  # refused where agents may not run; elsewhere not bubblewrap
-        raise RuntimeError("BWRAP_UNAVAILABLE: bubblewrap exists on Linux only; use build_isolated_agent_argv.")
+    if host_platform() != LINUX:  # refused before looking for any tool; other systems: build_isolated_agent_argv
+        raise PlatformFeatureUnavailable(EXTERNAL_AGENTS, "bubblewrap exists on Linux only.")
+    isolation_backend(EXTERNAL_AGENTS)
     bwrap_bin = shutil.which("bwrap")
     if not bwrap_bin:
         raise RuntimeError(

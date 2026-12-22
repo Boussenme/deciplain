@@ -337,6 +337,12 @@ def _well_known_sids(texts: Sequence[str]) -> List[Any]:
     return out
 
 
+def _handle_value(h) -> int:
+    """A handle as a number, whether ctypes gave a plain int (a function's result) or a HANDLE object."""
+    v = getattr(h, "value", h)
+    return int(v or 0)
+
+
 def _create_suspended(container: _AppContainer, cap_sid, extra_capabilities: Sequence[str], argv: Sequence[str],
                       cwd: str, env: Dict[str, str], job, std: Sequence[Any]):
     """Creates `argv`'s process, suspended, in `container` and `job`, with `std` (input, output, error handles, made
@@ -348,7 +354,7 @@ def _create_suspended(container: _AppContainer, cap_sid, extra_capabilities: Seq
     unique: List[Any] = []
     for h in std:
         _set_handle_info(h, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT)
-        if not any(int(h or 0) == int(u or 0) for u in unique):  # the list must not name a handle twice
+        if not any(_handle_value(h) == _handle_value(u) for u in unique):  # the list must not name a handle twice
             unique.append(h)
     size = SIZE_T()
     _init_attrs(None, 3, 0, ctypes.byref(size))
@@ -384,7 +390,7 @@ def _create_suspended(container: _AppContainer, cap_sid, extra_capabilities: Seq
 
 def _open_nul():
     nul = _create_file("NUL", 0x80000000, 3, None, 3, 0, None)  # GENERIC_READ, share read|write, OPEN_EXISTING
-    if not nul or int(nul) == -1:
+    if _handle_value(nul) in (0, -1, 0xFFFFFFFFFFFFFFFF):
         raise SandboxError(f"could not open NUL ({ctypes.get_last_error()})")
     return nul
 
@@ -558,7 +564,8 @@ def _std_handles() -> List[Any]:
     out = []
     for n in (-10, -11, -12):  # STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE
         h = get(n & 0xFFFFFFFF)
-        out.append(h if h and int(h) != -1 else None)
+        v = _handle_value(h)
+        out.append(h if v and v != 0xFFFFFFFFFFFFFFFF and v != -1 else None)
     return out
 
 
