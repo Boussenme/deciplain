@@ -30,7 +30,9 @@ will only reach you in a later release. Nothing in the right-hand column is in a
 |---|---|---|
 | AI-written code changes on Windows | Refused | Runs in an AppContainer inside a Job Object, after an isolation probe (CI evidence only) |
 | AI-written code changes on macOS | Refused | Runs in a Seatbelt sandbox, after an isolation probe (CI evidence only) |
-| Coding agents on Windows and macOS | Refused | Refused |
+| Coding agents on Windows and macOS | Refused | **Experimental**: run in an AppContainer or Seatbelt sandbox with internet only, after an isolation probe (CI evidence with a stand-in agent; no real agent tested yet) |
+| Connected-account sign-in on Windows and macOS | Not available | **Experimental**: the link-and-code sign-in in a console window (Windows) or Terminal (macOS); no real account tested yet |
+| macOS limits for model-written code | CPU time, file size, open files | Also processes, memory (measured by Deciplain) and processes that leave the run |
 | System folders as projects (Windows, macOS) | Accepted by the folder dialog | Refused, as on Linux |
 | Files written to your project | Windows could change their line endings | Byte for byte what was verified, on every system |
 | Updating over a running copy | Restarted only for some changes | Restarts for any code change |
@@ -49,8 +51,8 @@ The full list is in the [changelog](https://github.com/Boussenme/deciplain/blob/
 | Background project workers | Yes | Experimental | Experimental |
 | Folder dialog, notifications | Yes | Experimental | Experimental |
 | AI-written code changes | bubblewrap sandbox | **Not available** in 0.1.0-rc.2; on `main` (not released): AppContainer and Job Object (CI) | **Not available** in 0.1.0-rc.2; on `main` (not released): Seatbelt (CI) |
-| Coding agents | bubblewrap sandbox | **Not available** (designed, not enabled) | **Not available** (designed, not enabled) |
-| Coding-agent sign-in from Deciplain | Yes | Not available | Not available |
+| Coding agents | bubblewrap sandbox | **Not available** in 0.1.0-rc.2; on `main` (not released): AppContainer with internet only, experimental (CI, stand-in agent) | **Not available** in 0.1.0-rc.2; on `main` (not released): Seatbelt with internet only, experimental (CI, stand-in agent) |
+| Coding-agent sign-in from Deciplain | Yes (browser or link and code) | **Not available** in 0.1.0-rc.2; on `main` (not released): link and code in a console window, experimental | **Not available** in 0.1.0-rc.2; on `main` (not released): link and code in Terminal, experimental |
 
 ## How Windows and macOS are checked
 
@@ -66,6 +68,10 @@ On every change, GitHub's free hosted Windows and macOS machines run:
 Since 0.1.0-rc.2, these checks also run on `main`:
 
 - the sandbox for model-written code, with its isolation probe and the same attack cases as on Linux;
+- the coding-agent sandbox with a stand-in agent: its isolation probe, what the agent may and may not reach, its exit
+  code, and that every process of a run ends on cancel, when the agent leaves one behind, and when Deciplain stops;
+- the sign-in window: a real console window (Windows) or Terminal window (macOS) running the command, and the sign-in
+  runner's result, lock and cancel handling with a stand-in for the provider's command;
 - on Windows, an update installed over a running copy and an uninstall while it runs, checking that no process or
   sandbox profile is left and that your data is kept; on macOS, a newer copy that replaces a running one;
 - the full test suite, reported test by test, and a measurement of start-up time, memory and response times on all

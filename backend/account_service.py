@@ -25,7 +25,7 @@ import subprocess
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from integration.executor_accounts import (
     ACCOUNT_KINDS,
@@ -46,6 +46,8 @@ from integration.executor_accounts import (
     try_flock,
     utc_now_iso,
 )
+from backend.platform_support import LINUX, host_platform
+from backend.platform_support.desktop import terminal_popen_kwargs, terminal_returns_at_once
 from backend.platform_support.processes import detached_popen_kwargs
 
 LOG = logging.getLogger(__name__)
@@ -173,14 +175,24 @@ class _ProbeOnlyStore:
 
 def _default_terminal_launcher(argv: List[str]) -> int:
     """Opens the terminal on the owner's desktop. A window that closes at once (no display, no terminal) is an error,
-    so the screen never claims a sign-in window opened when it did not."""
+    so the screen never claims a sign-in window opened when it did not. On macOS the command that opens Terminal ends
+    at once by design; there only a failure to open it is an error."""
     proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                            **detached_popen_kwargs(), close_fds=True)
+                            **terminal_popen_kwargs(), close_fds=True)
     try:
         rc = proc.wait(timeout=1.5)
     except subprocess.TimeoutExpired:
         return int(proc.pid)  # still open: the owner is signing in
+    if rc == 0 and terminal_returns_at_once():
+        return int(proc.pid)
     raise RuntimeError(f"terminal exited at once (code {rc})")
+
+
+def sign_in_methods(kind: str) -> Tuple[str, ...]:
+    """The sign-ins Deciplain offers for `kind` here. The browser sign-in (no window; the page opens in the owner's own
+    browser through stand-ins for the desktop's openers) exists on Linux only; elsewhere the link-and-code sign-in runs
+    in a terminal window."""
+    return tuple(SIGN_IN_METHODS[kind]) if host_platform() == LINUX else ("code",)
 
 
 def _default_process_launcher(argv: List[str]) -> int:
@@ -329,7 +341,7 @@ class AccountService:
             ] or None,
         }
         attempt = rec.get("sign_in_attempt")
-        out["sign_in_methods"] = list(SIGN_IN_METHODS[kind])
+        out["sign_in_methods"] = list(sign_in_methods(kind))
         if attempt:
             is_open = attempt.get("phase") in SIGN_IN_PHASES_OPEN
             method = str(attempt.get("method") or "code")
@@ -458,8 +470,8 @@ class AccountService:
         account in use is being signed in to, no work can start; another account cannot be switched to or removed until its
         sign-in is done. `method`: see SIGN_IN_METHODS; by default the CLI's usual one (Antigravity: browser)."""
         kind, profile_id = rec["kind"], rec["profile_id"]
-        method = method or SIGN_IN_METHODS[kind][0]
-        if method not in SIGN_IN_METHODS[kind]:
+        method = method or sign_in_methods(kind)[0]
+        if method not in sign_in_methods(kind):
             raise AccountChangeRefused(f"{DISPLAY_NAMES[kind]} cannot be signed in to that way from Deciplain.")
         binary = self._binary(kind)
         home = Path(rec["home"])
@@ -497,7 +509,7 @@ class AccountService:
     def connect(self, kind: str, label: str, method: Optional[str] = None) -> Dict[str, Any]:
         if kind not in ACCOUNT_KINDS:
             raise KeyError(kind)
-        if method is not None and method not in SIGN_IN_METHODS[kind]:
+        if method is not None and method not in sign_in_methods(kind):
             raise AccountChangeRefused(f"{DISPLAY_NAMES[kind]} cannot be signed in to that way from Deciplain.")
         rec = self.store.create_profile(kind, label)
         launch = self._launch_sign_in(rec, method=method)
@@ -508,7 +520,7 @@ class AccountService:
         if rec.get("use_host_copy"):
             raise AccountChangeRefused(f"This uses your computer's own {DISPLAY_NAMES[rec['kind']]} sign-in. Sign in or out with "
                                        f"{DISPLAY_NAMES[rec['kind']]} itself, or connect a separate account here.")
-        if method is not None and method not in SIGN_IN_METHODS[rec["kind"]]:
+        if method is not None and method not in sign_in_methods(rec["kind"]):
             raise AccountChangeRefused(f"{DISPLAY_NAMES[rec['kind']]} cannot be signed in to that way from Deciplain.")
         attempt = rec.get("sign_in_attempt") or {}
         if self._attempt_open(rec) and method == "code" and attempt.get("method") == "browser" and attempt.get("phase") == "SIGNING_IN":

@@ -334,6 +334,21 @@ class AgentSandboxPartsTests(unittest.TestCase):
             with self.assertRaises(agent_sandbox.AgentSandboxError):
                 agent_sandbox.program_folders(npm / "script.ps1", "windows")
 
+    def test_the_unsandboxed_test_mode_stays_refused_where_the_agent_sandbox_passes(self) -> None:
+        """Regression: off Linux, the controller's unsandboxed mode was once refused only because no agent sandbox
+        existed. It must stay refused where one exists and passes its check, since that mode would not use it."""
+        from backend.platform_support import PlatformFeatureUnavailable, sandbox
+        from integration.external_agent_controller import ExternalAgentController
+
+        fake = mock.Mock(NAME="seatbelt")
+        for value in ("darwin", "win32"):
+            with mock.patch.object(sys, "platform", value), \
+                    mock.patch.object(sandbox, "_native_module", return_value=fake), \
+                    mock.patch.dict(agent_sandbox._checked, {"ok": True}):
+                self.assertEqual(sandbox.isolation_backend(sandbox.EXTERNAL_AGENTS), "seatbelt")
+                with self.assertRaises(PlatformFeatureUnavailable):
+                    ExternalAgentController(store=mock.Mock(), adapters={}, require_bwrap_isolation=False)
+
     def test_linux_keeps_bubblewrap_and_its_fixed_paths(self) -> None:
         from backend.platform_support import LINUX, host_platform
         from integration.external_agent_controller import agent_paths_are_virtual, build_isolated_agent_argv

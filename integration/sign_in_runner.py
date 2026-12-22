@@ -13,6 +13,10 @@ What it does:
   * asks the system's resolver to try harder for this command only (RES_OPTIONS); no system setting is changed;
   * writes a small result file: how it ended, as one word from REASONS, the exit code, and whether a sign-in was saved.
 
+On Windows there is no pseudo-terminal: the CLI runs in this console window itself (run_console), the `env` prefix of
+the command is applied here, and how it ended is told from its exit code and the sign-in file only. The browser sign-in
+is Linux-only.
+
 What it never does: write, log or send anything the CLI printed or the owner typed (links, codes, account names). The last
 few lines are kept in memory only, to tell a network problem from a rejected code, and are gone when the window closes.
 It opens no sign-in file either: it only looks at whether the file's size and time changed. Its result is never proof of a
@@ -51,7 +55,7 @@ import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
-try:  # terminals exist on Linux and macOS only; sign-in from Deciplain runs on Linux, but constants here are shared
+try:  # pseudo-terminals exist on Linux and macOS only; Windows uses run_console
     import fcntl
     import pty
     import termios
@@ -471,6 +475,94 @@ def run(cmd: List[str], *, cancel_file: str, timeout: float, saved_patterns: Lis
             "saved": bool(now_saved) and now_saved != first}
 
 
+_O_PRIVATE = getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOINHERIT", 0)
+
+
+def _lock(fd: int, *, blocking: bool) -> None:
+    """An exclusive lock on `fd`, as Deciplain checks it: flock on Linux and macOS; on Windows the platform layer's
+    LockFileEx lock (the same byte Deciplain's own check uses). Raises BlockingIOError when held and not blocking."""
+    if fcntl is not None:
+        fcntl.flock(fd, fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
+        return
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if root not in sys.path:
+        sys.path.insert(0, root)  # started with -I by path: Deciplain's folder is not on the path by itself
+    from backend.platform_support.locks import lock_fd
+
+    lock_fd(fd, exclusive=True, blocking=blocking)
+
+
+def split_env_prefix(cmd: List[str]) -> Tuple[Dict[str, str], List[str]]:
+    """Windows has no `env` program: applies a leading `env [-u NAME]... [NAME=VALUE]...` to a copy of this process's
+    environment instead, and returns (environment, command)."""
+    env = dict(os.environ)
+    if not cmd or cmd[0] != "env":
+        return env, list(cmd)
+    i = 1
+    while i < len(cmd):
+        a = cmd[i]
+        if a == "-u" and i + 1 < len(cmd):
+            env.pop(cmd[i + 1], None)
+            for k in [k for k in env if k.upper() == cmd[i + 1].upper()]:
+                env.pop(k, None)
+            i += 2
+        elif "=" in a and not a.startswith("="):
+            k, v = a.split("=", 1)
+            env[k] = v
+            i += 1
+        else:
+            break
+    return env, cmd[i:]
+
+
+def run_console(cmd: List[str], *, cancel_file: str, timeout: float, saved_patterns: List[str], linger: float) -> Dict[str, Any]:
+    """One try on Windows, where there is no pseudo-terminal: the CLI shares this console window and talks to the owner
+    directly. Nothing it prints passes through here, so the ending is told from its exit code and the sign-in file only."""
+    env, cmd = split_env_prefix(cmd)
+    first = before = file_marks(saved_patterns)
+    try:
+        child = subprocess.Popen(cmd, env=env)
+    except OSError:
+        return {"reason": "NOT_STARTED", "exit_code": None, "keyring_notice": False, "saved": False}
+    exit_code: Optional[int] = None
+    reason: Optional[str] = None
+    started = time.monotonic()
+    saved_at: Optional[float] = None
+    try:
+        while exit_code is None and reason is None:
+            try:
+                exit_code = child.wait(timeout=0.2)
+                break
+            except subprocess.TimeoutExpired:
+                pass
+            now = time.monotonic()
+            if os.path.exists(cancel_file):
+                reason = "CANCELLED_IN_APP"
+            elif now - started > timeout:
+                reason = "TIMED_OUT"
+            else:
+                marks = file_marks(saved_patterns)
+                if marks and marks != before:
+                    before, saved_at = marks, now
+                elif saved_at is not None and now - saved_at > linger:
+                    reason = "SAVED_STILL_OPEN"
+    finally:
+        if child.poll() is None:
+            if os.name == "nt":  # the CLI and anything it started
+                subprocess.run(["taskkill", "/PID", str(child.pid), "/T", "/F"], stdin=subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+            else:
+                child.kill()
+            try:
+                child.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+    told = "FINISHED" if exit_code == 0 else ("NOT_STARTED" if exit_code in (9009, 127) else "FAILED")
+    now_saved = file_marks(saved_patterns)
+    return {"reason": reason or told, "exit_code": exit_code, "keyring_notice": False,
+            "saved": bool(now_saved) and now_saved != first}
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["--open-request"] and len(argv) >= 2:
@@ -497,16 +589,21 @@ def main(argv: Optional[List[str]] = None) -> int:
     os.environ.setdefault("RES_OPTIONS", RESOLVER_OPTIONS)
 
     # Held until this process is gone, however it ends: lets Deciplain tell "still signing in" from "window gone".
-    alive = os.open(a.run + ".alive", os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
-    fcntl.flock(alive, fcntl.LOCK_EX)
+    alive = os.open(a.run + ".alive", os.O_RDWR | os.O_CREAT | _O_PRIVATE, 0o600)
+    _lock(alive, blocking=True)
     write_state(a.run, {"state": "RUNNING"})
-    lock = os.open(a.lock, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+    lock = os.open(a.lock, os.O_RDWR | os.O_CREAT | _O_PRIVATE, 0o600)
     try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        _lock(lock, blocking=False)
     except BlockingIOError:
         result: Dict[str, Any] = {"reason": "BUSY", "exit_code": None, "keyring_notice": False}
     else:
         hung_up = [False]
+        if pty is None and a.browser_host:  # the browser sign-in's stand-ins need Unix sockets: Linux only
+            os.close(lock)
+            write_state(a.run, {"state": "ENDED", "reason": "BROWSER_UNAVAILABLE", "exit_code": None,
+                                "keyring_notice": False, "saved": False})
+            return 0
         bridge = (BrowserBridge(a.browser_host, shlex.split(a.opener), browser_var=a.browser_var, paste_prompt_ok=a.paste_prompt_ok)
                   if a.browser_host else None)
         for number in range(1, MAX_TRIES + 1):
@@ -516,8 +613,12 @@ def main(argv: Optional[List[str]] = None) -> int:
                 result = {"reason": "PORT_BUSY", "exit_code": None, "keyring_notice": False, "saved": False, "tries": number}
                 break
             try:
-                result = run(cmd, cancel_file=a.run + ".cancel", timeout=a.timeout, saved_patterns=a.saved, linger=a.linger,
-                             hung_up=hung_up, bridge=bridge)
+                if pty is None:  # Windows: no browser sign-in there (account_service offers the code sign-in only)
+                    result = run_console(cmd, cancel_file=a.run + ".cancel", timeout=a.timeout, saved_patterns=a.saved,
+                                         linger=a.linger)
+                else:
+                    result = run(cmd, cancel_file=a.run + ".cancel", timeout=a.timeout, saved_patterns=a.saved,
+                                 linger=a.linger, hung_up=hung_up, bridge=bridge)
             except BaseException:
                 if bridge is not None:
                     bridge.close()
@@ -534,7 +635,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             if ended:
                 result["reason"] = ended
                 break
-            if os.isatty(0):
+            if termios is not None and os.isatty(0):
                 termios.tcflush(0, termios.TCIFLUSH)  # nothing typed for the earlier try may answer the new one
             _say("Please use the new link or code below; the earlier one no longer works.")
         if bridge is not None:

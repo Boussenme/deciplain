@@ -54,7 +54,7 @@ SECURITY_GATES = (
     "credential_round_trip", "credential_size_limit",
     "pipe_request_and_peer", "pipe_other_process", "pipe_name_protected", "pipe_owner_only", "pipe_closed",
     "udp_wakeup_token",
-    "sandbox_isolates", "coding_agents_refused",
+    "sandbox_isolates", "coding_agents_isolated",
 )
 WORK: Optional[Path] = None
 _MASKS: List[tuple] = []
@@ -594,15 +594,27 @@ def check_sandbox_and_capabilities() -> None:
         assert not problems, f"the sandbox could reach: {problems}"
         return f"model-written code runs in {name}; the isolation probe found nothing reachable"
 
-    def agents_refused():
+    def agents_isolated():
+        # Step X6 (experimental): coding agents run only in their own AppContainer (internet only), and only after a
+        # probe through the same launcher finds nothing else reachable: not loopback, the local network, your files,
+        # Deciplain's process or your environment. The unsandboxed test mode stays refused.
+        from backend.platform_support import agent_sandbox
+        from integration.external_agent_controller import ExternalAgentController
+
+        problems = agent_sandbox.agent_isolation_problems()
+        assert not problems, f"the coding-agent sandbox could reach: {problems}"
+        name = sandbox.isolation_backend(sandbox.EXTERNAL_AGENTS)
+        assert name == "appcontainer", f"coding agents would use {name!r}"
         try:
-            sandbox.isolation_backend(sandbox.EXTERNAL_AGENTS)
+            ExternalAgentController(store=None, adapters={}, require_bwrap_isolation=False)  # type: ignore[arg-type]
         except PlatformFeatureUnavailable:
-            return "coding agents are refused on Windows (not enabled until tested with real agents)"
-        raise AssertionError("coding agents were allowed on Windows")
+            pass
+        else:
+            raise AssertionError("coding agents could be started without a sandbox")
+        return "coding agents run in an AppContainer with internet only; the probe found nothing else reachable"
 
     run_check("sandbox_isolates", "sandbox", isolates)
-    run_check("coding_agents_refused", "sandbox", agents_refused)
+    run_check("coding_agents_isolated", "sandbox", agents_isolated)
     RESULTS.append({"id": "capabilities", "area": "summary", "status": "INFO", "detail": capabilities.summary()})
 
 

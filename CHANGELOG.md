@@ -6,8 +6,25 @@
   AppContainer inside a Job Object for every run, and on macOS in a deny-by-default Seatbelt profile. Before each
   verification, a probe runs in exactly that sandbox and must show that it has no network, cannot read or write your
   files and cannot reach Deciplain's process. If the probe finds anything, nothing runs. Checked so far only on
-  GitHub's hosted Windows Server 2025 and macOS 15 machines (*CI* evidence), not yet on a real desktop. Coding
-  agents stay unavailable on Windows and macOS. See *Sandboxes* in the reference documentation.
+  GitHub's hosted Windows Server 2025 and macOS 15 machines (*CI* evidence), not yet on a real desktop. See
+  *Sandboxes* in the reference documentation.
+- **Coding agents on Windows and macOS (experimental).** A trusted launcher runs the agent in a new AppContainer
+  with internet access only, inside a Job Object (Windows), or in a Seatbelt profile with internet access only
+  (macOS). Your computer's own services, its network address, your files, your keychain or Credential Manager and
+  your environment stay out of reach; on Windows also the local network. Every process of a run ends when the agent
+  ends, when you cancel, or when Deciplain stops. Agents run only after a probe through the same launcher finds
+  nothing else reachable, and never without a sandbox. Checked on GitHub's hosted machines with a stand-in agent; no
+  real Codex or Claude Code run has been tested on a real Windows or macOS computer yet.
+- **Connected-account sign-in on Windows and macOS (experimental).** The link-and-code sign-in opens in a console
+  window (Windows) or in Terminal (macOS); the browser sign-in stays Linux-only. Not yet tested with a real account.
+- **macOS sandbox limits.** Model-written code on macOS now has a process limit and a memory limit (2 GiB per process,
+  measured by Deciplain four times a second, since macOS refuses kernel memory limits), and a process that leaves
+  the run's session still ends with the run.
+- **Response times on Windows.** Project data is kept in a write-ahead log that stays between connections instead of
+  being folded back and deleted every time one closes. Every write is still saved to disk before it counts. On
+  GitHub's Windows machines a recorded step became about twice as fast.
+- **Provider timing.** The time a provider took no longer includes Deciplain's own record of sending the request. A
+  stream that stops answering at the overall deadline is reported as the deadline, not as a read timeout.
 - **Security: system folders are never projects.** On macOS and Windows the folder picker accepted system folders
   such as `/etc` (macOS) or `C:\Windows`; they are now refused, as on Linux.
 - **Security: the wake-up socket** of the background service no longer uses a shared `/tmp` path. Like every other

@@ -188,6 +188,57 @@ class MacSandboxLimitTests(unittest.TestCase):
         self.assertIsNotNone(out["refused"], out)
         self.assertLessEqual(out["started"], sm.ACTIVE_PROCESSES)
 
+    def test_a_run_that_uses_too_much_memory_is_ended(self) -> None:
+        from unittest import mock
+        from backend.platform_support import sandbox_macos as sm
+        if not sm.available():
+            self.skipTest("sandbox-exec is not available")
+        code = "import time\nblock = b'x' * (600 * 1024 * 1024)\nprint('allocated', flush=True)\ntime.sleep(20)\n"
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(sm, "MEMORY_LIMIT", 200 * 1024 * 1024):
+            (Path(td) / "big.py").write_text(code, encoding="utf-8")
+            t0 = time.monotonic()
+            res = sm.run([(td, "/work", False)], ["python3", "/work/big.py"], timeout=60)
+        self.assertTrue(res["memory_exceeded"], res)
+        self.assertNotEqual(res["returncode"], 0)
+        self.assertIn("more than the limit of 200 MiB", res["stderr"])
+        self.assertLess(time.monotonic() - t0, 15, "the run was not ended when it went over")
+
+    def test_a_normal_run_is_not_ended_for_memory(self) -> None:
+        from backend.platform_support import sandbox_macos as sm
+        if not sm.available():
+            self.skipTest("sandbox-exec is not available")
+        with tempfile.TemporaryDirectory() as td:
+            (Path(td) / "small.py").write_text("import time\nb = b'x' * (50 * 1024 * 1024)\ntime.sleep(1)\nprint('ok')\n",
+                                               encoding="utf-8")
+            res = sm.run([(td, "/work", False)], ["python3", "/work/small.py"], timeout=60)
+        self.assertEqual(res["returncode"], 0, res["stderr"])
+        self.assertFalse(res["memory_exceeded"])
+
+    def test_a_process_that_leaves_the_session_ends_with_the_run(self) -> None:
+        from backend.platform_support import sandbox_macos as sm
+        if not sm.available():
+            self.skipTest("sandbox-exec is not available")
+        with tempfile.TemporaryDirectory() as td, tempfile.TemporaryDirectory() as out_dir:
+            out_dir = str(Path(out_dir).resolve())
+            heartbeat = Path(out_dir) / "hb.txt"
+            code = ("import os, sys, time\n"
+                    "if os.fork() == 0:\n"
+                    "    os.setsid()\n"
+                    "    if os.fork() == 0:\n"
+                    "        end = time.time() + 60\n"
+                    "        while time.time() < end:\n"
+                    "            open(sys.argv[1], 'w').write(str(time.time())); time.sleep(0.1)\n"
+                    "    os._exit(0)\n"
+                    "time.sleep(1)\n")
+            (Path(td) / "escape.py").write_text(code, encoding="utf-8")
+            res = sm.run([(td, "/work", False), (out_dir, "/out", True)],
+                         ["python3", "/work/escape.py", "/out/hb.txt"], timeout=60)
+            self.assertEqual(res["returncode"], 0, res["stderr"])
+            self.assertTrue(heartbeat.exists(), "the escaping process never started")
+            first = heartbeat.read_text()
+            time.sleep(1.5)
+            self.assertEqual(heartbeat.read_text(), first, "a process of the run outlived it")
+
 
 if __name__ == "__main__":
     unittest.main()

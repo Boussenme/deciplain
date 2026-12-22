@@ -21,14 +21,55 @@ from backend.platform_support import LINUX, MACOS, WINDOWS, PlatformFeatureUnava
 
 def terminal_argv(inner: List[str], title: str) -> Optional[List[str]]:
     """The command that runs `inner` in a new terminal window, or None when no supported terminal is available.
-    Windows and macOS sign-in windows come with Step X6 (connected accounts)."""
-    if host_platform() != LINUX:
+    - Linux: Konsole, else `x-terminal-emulator`.
+    - macOS: Terminal opens a private, one-time `.command` file that runs `inner` and deletes itself. `open` needs no
+      permission to control other apps (AppleScript would) and ends at once (terminal_returns_at_once).
+    - Windows: `inner` itself, started in a new console window (terminal_popen_kwargs)."""
+    plat = host_platform()
+    if plat == MACOS:
+        return _mac_terminal_argv(inner, title)
+    if plat == WINDOWS:
+        return list(inner)
+    if plat != LINUX:
         return None
     if shutil.which("konsole"):
         return ["konsole", "--separate", "-p", f"tabtitle={title}", "-e", *inner]
     if shutil.which("x-terminal-emulator"):
         return ["x-terminal-emulator", "-e", *inner]
     return None
+
+
+def _mac_terminal_argv(inner: List[str], title: str) -> Optional[List[str]]:
+    import shlex
+    import tempfile
+
+    opener = "/usr/bin/open"
+    if not os.path.exists(opener) or not os.path.isdir("/System/Applications/Utilities/Terminal.app"):
+        return None
+    folder = tempfile.mkdtemp(prefix="deciplain-signin-")  # mode 0700: only the owner can read or change it
+    script = os.path.join(folder, "sign-in.command")
+    text = ("#!/bin/sh\n"
+            f"printf '\\033]0;%s\\007' {shlex.quote(title)}\n"
+            'rm -rf -- "$(dirname -- "$0")"\n'  # one use only
+            f"exec {shlex.join(inner)}\n")
+    fd = os.open(script, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o700)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    return [opener, "-a", "Terminal", script]
+
+
+def terminal_returns_at_once() -> bool:
+    """True where the command from terminal_argv ends as soon as the window is open (macOS `open`)."""
+    return host_platform() == MACOS
+
+
+def terminal_popen_kwargs() -> Dict[str, object]:
+    """How to start terminal_argv's command: on Windows in a new console window of its own, elsewhere detached."""
+    if host_platform() == WINDOWS:
+        return {"creationflags": 0x00000010 | 0x00000200}  # CREATE_NEW_CONSOLE | CREATE_NEW_PROCESS_GROUP
+    from backend.platform_support.processes import detached_popen_kwargs
+
+    return detached_popen_kwargs()
 
 
 # ------------------------------------------------------------------------------------------------ browsers

@@ -7,11 +7,15 @@ The profile allows only what Python needs to run the project's tests:
   - run programs: the Python runtime and /usr/bin, /bin only;
   - no network at all (local or internet, IP or Unix sockets), no access to other processes (signals and process
     inspection only within the same sandbox), no services (mach-lookup) and no user files.
-Children inherit the sandbox. Each run gets a new session; on time-out or exit its whole process group is ended.
+Children inherit the sandbox. Each run gets a new session; on time-out or exit its whole process group is ended, and
+then every other process of the run: one that started a new session is still found, because its sandbox profile is
+the only one that may read the run's private folder (run_processes).
 Resource limits, enforced by the kernel: CPU time, file size, open files, no core dumps, and processes: macOS counts
 processes per user, so a run may start at most ACTIVE_PROCESSES more than the user had when it began (fork then fails
 with EAGAIN; the user's other programs are not limited). macOS refuses address-space and data limits for ordinary
-processes, so memory is not limited by the kernel here; that is a documented difference, not hidden.
+processes, so memory is limited by Deciplain instead: every MEMORY_CHECK_SECONDS it reads each run process's memory
+footprint (what Activity Monitor shows as Memory) and ends the whole run when one goes over MEMORY_LIMIT. Between two
+checks a process can briefly use more; a run that goes over is never allowed to continue.
 
 `sandbox-exec` is marked deprecated by Apple but is present and enforced on current macOS (the kernel's Sandbox
 policy, which Apple's own apps and browsers use). `isolation_problems` starts a probe in exactly this sandbox before
@@ -28,12 +32,14 @@ import socket
 import subprocess
 import sys
 import tempfile
-from typing import Dict, List, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 NAME = "seatbelt"
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 LIMITS = {"RLIMIT_CPU": 900, "RLIMIT_FSIZE": 268435456, "RLIMIT_NOFILE": 1024, "RLIMIT_CORE": 0}
 ACTIVE_PROCESSES = 64  # as the Windows Job Object
+MEMORY_LIMIT = 2 * 1024 ** 3  # per process, as the Windows Job Object; measured, see the module's description
+MEMORY_CHECK_SECONDS = 0.25
 _SYSTEM_READ = ("/System", "/usr/lib", "/usr/share", "/private/var/db/timezone", "/private/var/db/dyld",
                 "/Library/Apple/System/Library", "/Library/Preferences/Logging")
 _SYSTEM_LITERALS = ("/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/private/etc/localtime",
@@ -168,6 +174,30 @@ def _end_group(pgid: int) -> None:
         pass
 
 
+def footprint(pid: int) -> Optional[int]:
+    """A process's physical memory footprint in bytes (proc_pid_rusage, RUSAGE_INFO_V2: ri_phys_footprint), or None."""
+    import ctypes
+
+    libproc = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+    buf = (ctypes.c_uint64 * 64)()  # rusage_info_v2 is 304 bytes
+    if libproc.proc_pid_rusage(ctypes.c_int(pid), ctypes.c_int(2), ctypes.byref(buf)) != 0:
+        return None
+    return int(buf[9])  # a 16-byte uuid, then u64 fields; the footprint is the 8th
+
+
+def _watch_memory(marker: str, pgid: int, stop, over: List[int]) -> None:
+    while not stop.wait(MEMORY_CHECK_SECONDS):
+        try:
+            sizes = [footprint(pid) or 0 for pid in run_processes(marker)]
+        except Exception:  # the run ends anyway; a failed measurement must not hide that
+            continue
+        if sizes and max(sizes) > MEMORY_LIMIT:
+            over.append(max(sizes))
+            _end_group(pgid)
+            end_run_processes(marker)
+            return
+
+
 def run(binds, argv, timeout, chdir="/work", env=None):
     """Runs `argv` under Seatbelt. `binds` are (host folder, virtual path, writable) as for bubblewrap; virtual paths
     in argv, chdir and env are translated to the host folders."""
@@ -193,20 +223,32 @@ def run(binds, argv, timeout, chdir="/work", env=None):
         out_chunks: List[bytes] = []
         err_chunks: List[bytes] = []
         readers = [_drain(p.stdout, out_chunks), _drain(p.stderr, err_chunks)]
+        import threading
+
+        stop, over = threading.Event(), []  # type: ignore[var-annotated]
+        watch = threading.Thread(target=_watch_memory, args=(str(tmp), p.pid, stop, over), daemon=True)
+        watch.start()
         try:
             p.wait(timeout=timeout)
             timed_out = False
         except subprocess.TimeoutExpired:
             timed_out = True
         finally:
+            stop.set()
             _end_group(p.pid)  # the run and anything it started and left behind
+            end_run_processes(str(tmp))  # and any process of it that left the process group
         if timed_out:
             p.wait()
+        watch.join(timeout=10)
         for t in readers:
             t.join(timeout=10)
         out, err = b"".join(out_chunks), b"".join(err_chunks)
+        err_text = err.decode("utf-8", "replace")
+        if over:
+            err_text += (f"\nDeciplain ended this run: one of its processes used {over[0] // 2 ** 20} MiB of memory, "
+                         f"more than the limit of {MEMORY_LIMIT // 2 ** 20} MiB.\n")
         return {"returncode": None if timed_out else p.returncode, "stdout": out.decode("utf-8", "replace"),
-                "stderr": err.decode("utf-8", "replace"), "timed_out": timed_out, "pid": p.pid}
+                "stderr": err_text, "timed_out": timed_out, "pid": p.pid, "memory_exceeded": bool(over)}
     finally:
         shutil.rmtree(work, ignore_errors=True)
 

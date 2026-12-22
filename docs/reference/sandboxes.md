@@ -10,12 +10,13 @@ weaker fallback and no "run anyway" switch.
 | | Linux | Windows | macOS |
 |---|---|---|---|
 | Model-written code | bubblewrap | AppContainer inside a Job Object | Seatbelt (`sandbox-exec`) |
-| Coding agents | bubblewrap | Designed, **not enabled** | Designed, **not enabled** |
+| Coding agents | bubblewrap | AppContainer with internet only, in a Job Object (**experimental**) | Seatbelt with internet only (**experimental**) |
 | Checked before every run | Yes | Yes | Yes |
 
-The Windows and macOS sandboxes for model-written code are on `main` only and **not in a published release yet**: the
-0.1.0-rc.2 installers refuse model-written code on Windows and macOS. So far they have passed only on GitHub's hosted
-machines (*CI* evidence, see [Platform support](platform-support.md)).
+The Windows and macOS sandboxes are on `main` only and **not in a published release yet**: the 0.1.0-rc.2 installers
+refuse model-written code and coding agents on Windows and macOS. So far they have passed only on GitHub's hosted
+machines (*CI* evidence, see [Platform support](platform-support.md)). The coding-agent sandbox has passed there only
+with a stand-in agent. No real Codex or Claude Code run has been tested on a real Windows or macOS computer yet.
 
 ## Model-written code
 
@@ -63,15 +64,20 @@ sees only the environment variables Deciplain set.
 `sandbox-exec` with a deny-by-default profile that allows reading the system's libraries, the Python runtime, the
 project copy and the guard; writing only the run's temporary folder; starting only the runtime and the programs in
 `/usr/bin` and `/bin`; no network of any kind; signals and process information only inside the same sandbox. Each
-run gets its own process group, which is ended on time-out and after the run. Limits: CPU time, file size, open
-files, no core dumps.
+run gets its own process group, which is ended on time-out and after the run. Limits enforced by the kernel: CPU
+time, file size, open files, no core dumps, and the number of processes.
 
 The same kind of probe runs before every verification.
 
 **Differences from Linux, stated plainly:**
 
-- macOS does not enforce a memory limit or a per-run process limit the way Linux does, and a process that starts a
-  new session could outlive the run (it still has no network and no files).
+- **Memory is limited by Deciplain, not by the kernel.** macOS refuses memory limits for ordinary programs. Deciplain
+  reads the memory of every process of the run four times a second and ends the whole run when one uses more than
+  2 GiB (the limit Windows uses). Between two readings a process can briefly use more.
+- **The process limit counts all your processes.** macOS limits processes per user, not per run, so a run may start
+  at most 64 more processes than you had when it began.
+- **Every process of a run ends with it**, also one that started a new session to leave the run's process group:
+  Deciplain finds it by its sandbox, whose rules are the only ones that name the run's private folder.
 - There is no private loopback network. On Linux the sandbox has its own, and on Windows an AppContainer may talk to
   itself; on macOS, allowing `localhost` would also reach the services running on your computer. So a project whose
   own tests start a local server (for example an HTTP server on `127.0.0.1`) fails verification on macOS, with the
@@ -86,14 +92,45 @@ their own sign-in files. On Linux, bubblewrap gives an agent the network, its pr
 copy of the project, an output folder and an isolated home that contains only its sign-in files; your home folder,
 keys and other projects are hidden.
 
-On Windows and macOS the design is the same, built on the sandboxes above:
+On Windows and macOS the agent is started by a small trusted launcher that is part of Deciplain. The launcher builds
+the sandbox, runs the agent in it, and passes the agent's output back unchanged. When the agent ends, when you cancel
+it, or when Deciplain itself stops, every process of the run ends.
 
-- Windows: an AppContainer with only the `internetClient` capability (internet, but no local services), the agent's
-  program folder through a read-only capability, and access entries for the project copy, the output folder and an
-  isolated sign-in folder; the same Job Object.
-- macOS: a Seatbelt profile that adds outgoing network connections, the agent's program folder (read-only) and the
-  same three folders.
+- **Windows:** a new AppContainer with the `internetClient` capability. It allows the internet; Windows refuses
+  connections to services on your computer and on your local network. The agent's program folder is opened through a
+  read-only capability that only Deciplain's agent sandboxes hold. The project copy, the output folder and the
+  agent's sign-in folder are opened to that run alone and closed again afterwards. A Job Object with limits suited to
+  a long run (more processes and memory than for model-written code, no per-process CPU limit) ends everything when
+  the run ends.
+- **macOS:** the Seatbelt profile for model-written code, plus outgoing connections, name lookups and certificate
+  checks. Connections to your own computer stay refused, including through its network address. Seatbelt cannot tell
+  other machines on your local network from the internet, so unlike Windows it does not refuse those. The agent's
+  program folder is readable but not writable.
 
-They stay **disabled** until they have been tested with the real agents on real computers. That test signs in to an
-agent account, which Deciplain's automated checks never do. Until then, Deciplain refuses to start coding agents on
-Windows and macOS, as before.
+In both, the agent cannot read your files, your keychain or Credential Manager, or Deciplain's own processes and
+settings. It gets no environment variables of yours, and its home is a private folder of the run.
+
+Before the first agent run, a probe goes through the same launcher. It must show that the probe cannot connect to
+your computer or local network, cannot read or list your files, cannot change the agent's program folder, cannot stop
+Deciplain, and inherits nothing from your environment. Otherwise no agent runs. Deciplain never runs an agent outside
+a sandbox: the unsandboxed mode used by Linux test harnesses is refused on every other system.
+
+What was checked, on GitHub's hosted Windows and macOS machines:
+
+| | Windows (AppContainer, internetClient) | macOS (Seatbelt, agent profile) |
+|---|---|---|
+| Internet: name lookup, connection, TLS | Works | Works |
+| Your computer (loopback, IPv4 and IPv6) | Refused | Refused |
+| Your computer's own network address | Refused | Refused |
+| Your user folder | Refused | Refused |
+| A test password stored in Credential Manager or the login Keychain | Refused | Refused |
+
+This is **experimental**. A stand-in agent passed these checks, but signing in to a real agent account is something
+Deciplain's automated checks never do. So no real Codex or Claude Code run has been tested on a real Windows or macOS
+computer yet. Known open questions for that test:
+
+- Claude Code on macOS keeps its sign-in in the login Keychain, which the sandbox cannot reach. Until it can use a
+  sign-in file there, expect it to report that it is not signed in. Deciplain then refuses to start it rather than
+  open the keychain to it.
+- On Windows, an agent installed with npm (`codex.cmd`) is started through the Node.js command that its shim names.
+  Other command scripts are refused.

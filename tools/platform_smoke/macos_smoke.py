@@ -137,22 +137,31 @@ def main():
 
     def sandbox():
         # Model-written code runs only in the Seatbelt sandbox, and only after its own probe finds nothing it can
-        # reach; coding agents stay refused on macOS.
+        # reach. Coding agents (X6, experimental) run only in their Seatbelt profile with internet, after a probe
+        # through the same launcher finds nothing else reachable; the unsandboxed test mode stays refused.
         from backend import platform_support as ps
-        from backend.platform_support import sandbox as sb, sandbox_macos
+        from backend.platform_support import agent_sandbox, sandbox as sb, sandbox_macos
+        from integration.external_agent_controller import ExternalAgentController
 
         caps = {c["feature"]: c for c in capabilities.capabilities()}
         probe = Path(tempfile.mkdtemp(prefix="dcp_probe_", dir=str(work)))
         problems = sandbox_macos.isolation_problems(probe)
+        agent_problems = agent_sandbox.agent_isolation_problems()
         try:
-            sb.isolation_backend(sb.EXTERNAL_AGENTS)
-            agents_refused = False
+            agents_backend = sb.isolation_backend(sb.EXTERNAL_AGENTS)
         except ps.PlatformFeatureUnavailable:
-            agents_refused = True
-        ok = (caps["sandbox_candidate_code"]["implemented"] and not caps["sandbox_external_agents"]["implemented"]
-              and sb.isolation_backend(sb.CANDIDATE_CODE) == sandbox_macos.NAME and not problems and agents_refused)
-        return ("PASS" if ok else "FAIL", {"isolation_problems": problems, "coding_agents_refused": agents_refused})
-    check("model_code_sandboxed_and_agents_refused", sandbox)
+            agents_backend = None
+        try:
+            ExternalAgentController(store=None, adapters={}, require_bwrap_isolation=False)  # type: ignore[arg-type]
+            unsandboxed_refused = False
+        except ps.PlatformFeatureUnavailable:
+            unsandboxed_refused = True
+        ok = (caps["sandbox_candidate_code"]["implemented"] and caps["sandbox_external_agents"]["implemented"]
+              and sb.isolation_backend(sb.CANDIDATE_CODE) == sandbox_macos.NAME and not problems
+              and not agent_problems and agents_backend == sandbox_macos.NAME and unsandboxed_refused)
+        return ("PASS" if ok else "FAIL", {"isolation_problems": problems, "agent_isolation_problems": agent_problems,
+                                           "agents_backend": agents_backend, "unsandboxed_refused": unsandboxed_refused})
+    check("model_code_and_agents_sandboxed", sandbox)
 
     report = {"tool": "deciplain-macos-smoke", "version": 1, "evidence": args.evidence,
               "macos": platform.mac_ver()[0], "machine": platform.machine(), "python": platform.python_version(),

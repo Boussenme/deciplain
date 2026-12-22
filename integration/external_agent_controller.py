@@ -1404,8 +1404,10 @@ class ExternalAgentController:
         self.require_owner_authorization = bool(require_owner_authorization)
         self.require_bwrap_isolation = bool(require_bwrap_isolation)
         if not self.require_bwrap_isolation and not unisolated_test_runs_allowed():
-            # Test harnesses run stand-in agents without bubblewrap on Linux only. Elsewhere nothing runs unisolated.
-            isolation_backend(EXTERNAL_AGENTS)
+            # Test harnesses run stand-in agents without bubblewrap on Linux only. Elsewhere nothing runs unisolated,
+            # even where a sandbox for coding agents exists and passes its check: this mode would not use it.
+            raise PlatformFeatureUnavailable(EXTERNAL_AGENTS, "Coding agents never run without a sandbox here; the "
+                                             "unsandboxed mode exists for Linux test harnesses only.")
         self.require_subscription_auth = bool(require_subscription_auth)
         self.copy_host_auth = bool(copy_host_auth)
         self.staging_root = (
