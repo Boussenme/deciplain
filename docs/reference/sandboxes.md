@@ -76,7 +76,8 @@ The same kind of probe runs before every verification.
   reads the memory of every process of the run four times a second and ends the whole run when one uses more than
   2 GiB (the limit Windows uses). Between two readings a process can briefly use more.
 - **The process limit counts all your processes.** macOS limits processes per user, not per run, so a run may start
-  at most 64 more processes than you had when it began.
+  64 more processes than you had when it began. If other programs of yours end while it runs, it may start that many
+  more (68 were seen once on GitHub's Intel Macs).
 - **Every process of a run ends with it**, also one that started a new session to leave the run's process group:
   Deciplain finds it by its sandbox, whose rules are the only ones that name the run's private folder.
 - There is no private loopback network. On Linux the sandbox has its own, and on Windows an AppContainer may talk to
