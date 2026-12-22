@@ -5,7 +5,8 @@
     verified on real Windows desktops. Conversation, planning, projects and AI providers work. In the published
     release (0.1.0-rc.2), coding agents and AI-written code changes are **not available on Windows**, because
     Deciplain never runs them without a verified sandbox. The source code on `main` already adds a sandbox for
-    AI-written code; it is not in an installer yet. See [Platform support](../reference/platform-support.md).
+    AI-written code, not in an installer yet. Coding agents stay off on Windows, also on `main`: Codex and Claude
+    Code cannot run inside Deciplain's Windows sandbox. See [Platform support](../reference/platform-support.md).
 
 ## What you need
 

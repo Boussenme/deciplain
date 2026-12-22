@@ -4,10 +4,21 @@ Deciplain can hand bounded coding tasks to coding agents you already use: **Code
 **Antigravity**. They run with your own accounts. **Connected accounts** (in the sidebar) shows which accounts
 Deciplain uses for them.
 
-!!! info "Linux only for now"
-    Coding agents run only inside a verified sandbox. On Linux that sandbox is bubblewrap. Windows and macOS do not
-    have a verified sandbox yet, so coding agents, AI-written code changes and account sign-in from Deciplain are
-    **not available there yet**. See [Platform support](../reference/platform-support.md).
+!!! info "Linux in the published release"
+    Coding agents run only inside a verified sandbox. On Linux that sandbox is bubblewrap. In the published release
+    (0.1.0-rc.2), coding agents, AI-written code changes and account sign-in from Deciplain are **not available on
+    Windows and macOS**. On `main`, not released yet:
+
+    - **macOS** runs coding agents in a Seatbelt sandbox with internet access only (experimental). Sign-in uses the
+      link-and-code sign-in in Terminal; the browser sign-in stays Linux-only. Claude Code's sign-in runs inside the
+      same sandbox, so it is kept in the account's private folder instead of your Keychain (see
+      [Sandboxes](../reference/sandboxes.md#signing-in-to-claude-code-on-macos)). For Claude Code, connect a
+      separate account: "this computer's sign-in" is in your Keychain, which Deciplain does not read.
+    - **Windows** still refuses coding agents: Codex and Claude Code cannot run in its AppContainer sandbox (see
+      [Sandboxes](../reference/sandboxes.md#why-windows-refuses-coding-agents)). Accounts can be signed in to, but no
+      agent runs.
+
+    See [Platform support](../reference/platform-support.md).
 
 ## Accounts belong to you, not to a project
 

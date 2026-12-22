@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import shutil
 import sqlite3
 import subprocess
 import threading
@@ -46,7 +47,7 @@ from integration.executor_accounts import (
     try_flock,
     utc_now_iso,
 )
-from backend.platform_support import LINUX, host_platform
+from backend.platform_support import LINUX, MACOS, PlatformFeatureUnavailable, host_platform
 from backend.platform_support.desktop import terminal_popen_kwargs, terminal_returns_at_once
 from backend.platform_support.processes import detached_popen_kwargs
 
@@ -186,6 +187,23 @@ def _default_terminal_launcher(argv: List[str]) -> int:
     if rc == 0 and terminal_returns_at_once():
         return int(proc.pid)
     raise RuntimeError(f"terminal exited at once (code {rc})")
+
+
+def sign_in_sandboxed(kind: str) -> bool:
+    """True where `kind`'s own sign-in runs in the coding-agent sandbox (macOS, Claude Code): see
+    integration/external_agent_controller.py, SANDBOXED_SIGN_IN_KINDS. Typed in Terminal instead, that sign-in would go
+    to the login Keychain, which Deciplain's checks and runs never reach."""
+    from integration.external_agent_controller import SANDBOXED_SIGN_IN_KINDS
+
+    return host_platform() == MACOS and kind in SANDBOXED_SIGN_IN_KINDS["macos"]
+
+
+def agents_refused_here() -> Optional[str]:
+    """Why no coding agent can run on this system at all (Windows: backend.platform_support.sandbox.AGENTS_UNSUPPORTED),
+    else None. A sign-in there could never be checked, because the check runs in the agent sandbox too."""
+    from backend.platform_support.sandbox import AGENTS_UNSUPPORTED
+
+    return AGENTS_UNSUPPORTED.get(host_platform())
 
 
 def sign_in_methods(kind: str) -> Tuple[str, ...]:
@@ -351,7 +369,7 @@ class AccountService:
                 "message": self._open_message(kind, attempt) if is_open
                 else sign_in_outcome_message(kind, attempt.get("outcome"), signed_in=status.get("sign_in") == "SIGNED_IN", method=method),
             }
-        if rec.get("home") and not rec.get("use_host_copy"):
+        if rec.get("home") and not rec.get("use_host_copy") and not sign_in_sandboxed(kind):  # typed by hand, it would not be in the sandbox
             out["sign_in_command"] = display_command(official_sign_in_argv(kind, Path(rec["home"]), self._cli_name(kind)))
         return out
 
@@ -429,11 +447,19 @@ class AccountService:
                 status.update({"sign_in": "SIGNED_IN", "identity_masked": info.get("identity_masked"),
                                "auth_method": info.get("auth_mode"),
                                "plan": info.get("subscriptionType") or info.get("planTier")})
+            except PlatformFeatureUnavailable as exc:  # no sandbox to check in: nothing is known about the account
+                status.update({"sign_in": "UNVERIFIABLE", "detail": f"Deciplain cannot check this sign-in here, because "
+                               f"{DISPLAY_NAMES[kind]} cannot run on this computer. {exc.reason}"[:400]})
             except Exception as exc:  # noqa: BLE001
                 msg = scrub_emails(str(exc))
                 status["sign_in"] = ("UNVERIFIABLE" if "UNVERIFIABLE" in msg
                                      else "NOT_SIGNED_IN" if "SUBSCRIPTION_AUTH_REQUIRED" in msg else "CHECK_FAILED")
                 status["detail"] = msg[:300]
+                if status["sign_in"] == "NOT_SIGNED_IN" and rec.get("use_host_copy") and sign_in_sandboxed(kind):
+                    status["sign_in"] = "UNVERIFIABLE"  # its sign-in may well exist, where Deciplain does not look
+                    status["detail"] = (f"On a Mac, {DISPLAY_NAMES[kind]} keeps this computer's own sign-in in the login Keychain, "
+                                        "which Deciplain does not read and its sandbox cannot reach. Connect a separate "
+                                        f"{DISPLAY_NAMES[kind]} account here instead.")
                 if getattr(exc, "could_not_check", False) or isinstance(exc, subprocess.TimeoutExpired):
                     status.update({"sign_in": "CHECK_FAILED", "detail": f"{PROVIDER[kind]} could not be reached to confirm this sign-in, so "
                                    "nothing is known about it yet. When your internet connection is steady, choose Check sign-in."})
@@ -481,7 +507,20 @@ class AccountService:
         attempt = self.store.begin_sign_in_attempt(profile_id, method=method)
         attempt_id = attempt["attempt_id"]
         run_path = self.store.sign_in_run_path(attempt_id)
-        inner = sign_in_runner_argv(official_sign_in_argv(kind, home, binary, method=method), kind=kind, home=home, run_path=run_path,
+        cli = official_sign_in_argv(kind, home, binary, method=method)
+        if sign_in_sandboxed(kind):
+            from integration.external_agent_controller import build_isolated_sign_in_argv
+
+            try:
+                cli = build_isolated_sign_in_argv(inner_argv=cli[cli.index(binary):], agent_kind=kind, home=home,
+                                                  binary_path=Path(binary), work_dir=self._sandbox_dir(run_path))
+            except Exception as exc:  # noqa: BLE001 - never signed in to another way
+                self.store.clear_sign_in_attempt(profile_id, attempt_id)
+                why = exc.reason if isinstance(exc, PlatformFeatureUnavailable) else f"({type(exc).__name__})"
+                return {"launched": False, "command": shown, "reason": f"On this Mac, {DISPLAY_NAMES[kind]} signs in inside the "
+                        f"same sandbox its work runs in, and that sandbox is not available here, so the sign-in was not "
+                        f"started. {why}"}
+        inner = sign_in_runner_argv(cli, kind=kind, home=home, run_path=run_path,
                                     lock_path=self.store.sign_in_lock_path(profile_id, active=active), timeout=self.sign_in_timeout,
                                     method=method, opener=self.browser_opener)
         if method == "browser":
@@ -506,9 +545,16 @@ class AccountService:
         self._watch(profile_id, attempt_id)
         return {"launched": True, "command": shown, "reason": None, "method": method}
 
+    def _refuse_where_agents_cannot_run(self, kind: str) -> None:
+        refused = agents_refused_here()
+        if refused:
+            raise AccountChangeRefused(f"{DISPLAY_NAMES[kind]} cannot run on this computer, so Deciplain does not sign in to it "
+                                       f"here. {refused}")
+
     def connect(self, kind: str, label: str, method: Optional[str] = None) -> Dict[str, Any]:
         if kind not in ACCOUNT_KINDS:
             raise KeyError(kind)
+        self._refuse_where_agents_cannot_run(kind)
         if method is not None and method not in sign_in_methods(kind):
             raise AccountChangeRefused(f"{DISPLAY_NAMES[kind]} cannot be signed in to that way from Deciplain.")
         rec = self.store.create_profile(kind, label)
@@ -517,6 +563,7 @@ class AccountService:
 
     def sign_in(self, profile_id: str, method: Optional[str] = None) -> Dict[str, Any]:
         rec = self._profile(profile_id)
+        self._refuse_where_agents_cannot_run(rec["kind"])
         if rec.get("use_host_copy"):
             raise AccountChangeRefused(f"This uses your computer's own {DISPLAY_NAMES[rec['kind']]} sign-in. Sign in or out with "
                                        f"{DISPLAY_NAMES[rec['kind']]} itself, or connect a separate account here.")
@@ -696,7 +743,13 @@ class AccountService:
                 pass
 
     @staticmethod
+    def _sandbox_dir(run_path: Path) -> Path:
+        """The sandboxed sign-in's own folders (an empty working folder, its home and temporary files)."""
+        return run_path.with_suffix(".sandbox")
+
+    @staticmethod
     def _remove_run_files(run_path: Path) -> None:
+        shutil.rmtree(AccountService._sandbox_dir(run_path), ignore_errors=True)
         if not run_path.exists():  # its command never started: should the window still appear, it must stop at once
             try:
                 Path(f"{run_path}.cancel").touch(mode=0o600)

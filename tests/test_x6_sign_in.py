@@ -139,7 +139,7 @@ class WindowsRunnerTests(unittest.TestCase):
                 str(self.base)]
 
     def test_a_sign_in_ends_with_its_result_and_releases_the_lock(self) -> None:
-        from backend.platform_support.locks import try_flock
+        from integration.executor_accounts import try_flock
 
         res = subprocess.run(self._runner("sign-in"), capture_output=True, text=True, timeout=120)
         self.assertEqual(res.returncode, 0, res.stderr[-800:])
@@ -150,7 +150,7 @@ class WindowsRunnerTests(unittest.TestCase):
         held.release()
 
     def test_a_held_account_lock_means_busy(self) -> None:
-        from backend.platform_support.locks import try_flock
+        from integration.executor_accounts import try_flock
 
         held = try_flock(self.lock, exclusive=True)
         try:
@@ -162,7 +162,7 @@ class WindowsRunnerTests(unittest.TestCase):
         self.assertFalse((self.home / "auth.json").exists(), "the CLI ran although the account was busy")
 
     def test_while_it_runs_deciplain_sees_it_alive(self) -> None:
-        from backend.platform_support.locks import try_flock
+        from integration.executor_accounts import try_flock
 
         p = subprocess.Popen(self._runner("wait"), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL)
@@ -261,6 +261,281 @@ class SignInWindowTests(unittest.TestCase):
                     break
                 time.sleep(0.1)
             self.assertFalse(Path(argv[3]).exists())
+
+
+_SANDBOXED_CLI = textwrap.dedent(r"""
+    import json, os, sys, termios, tty
+    home = os.environ["CLAUDE_CONFIG_DIR"]
+    checks = {"tty": all(os.isatty(fd) for fd in (0, 1, 2))}
+    try:
+        attrs = termios.tcgetattr(0)
+        tty.setraw(0)  # as an interactive CLI does: an ioctl on its terminal
+        termios.tcsetattr(0, termios.TCSADRAIN, attrs)
+        checks["raw_mode"] = True
+    except Exception as e:
+        checks["raw_mode"] = "refused:" + type(e).__name__
+    def read(p):
+        try:
+            open(p, "rb").read(1); return "read"
+        except OSError as e:
+            return "refused:" + type(e).__name__
+    checks["canary"] = read(sys.argv[1])
+    checks["owner_terminal"] = read(sys.argv[2]) if sys.argv[2] else "none"
+    sys.stdout.write("Paste code here > "); sys.stdout.flush()
+    code = sys.stdin.readline().strip()
+    checks["code"] = code
+    with open(os.path.join(home, "checks.json"), "w") as fh:
+        json.dump(checks, fh)
+    with open(os.path.join(home, ".credentials.json"), "w") as fh:
+        fh.write("{}")
+""")
+
+
+class MacSandboxedSignInTests(unittest.TestCase):
+    """macOS: Claude Code's own sign-in runs in the coding-agent sandbox, so it is kept in the profile folder (the
+    sandbox has no Keychain) where its checks and runs find it. Everywhere: how the command is put together and that the
+    sign-in is refused, never run another way, when that sandbox is not available."""
+
+    def test_the_sign_in_terminal_is_one_named_pseudo_terminal_and_only_for_a_sign_in(self) -> None:
+        from backend.platform_support import sandbox_macos as sm
+
+        plain = sm.agent_profile(["/opt/claude"], ["/h"])
+        self.assertNotIn("/dev/tty", plain)
+        signing = sm.agent_profile(["/opt/claude"], ["/h"], terminal="/dev/ttys004")
+        self.assertIn('(allow file-read* file-write* file-ioctl (literal "/dev/ttys004") (literal "/dev/tty"))', signing)
+        self.assertTrue(signing.startswith(plain))  # everything else is the agent run's profile, unchanged
+        for bad in ("/dev/disk0", "/dev/ttys004/../disk0", "/dev/console", "/dev/ttys"):
+            with self.assertRaises(sm.SandboxError):
+                sm.agent_profile([], [], terminal=bad)
+
+    @unittest.skipIf(os.name == "nt", "pseudo-terminals")
+    def test_the_launcher_names_its_own_pseudo_terminal_or_refuses(self) -> None:
+        import pty
+
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); from backend.platform_support import agent_sandbox as a\n"
+                "try:\n    print('OK', a.own_terminal())\nexcept a.AgentSandboxError as e:\n    print('REFUSED', e)\n")
+        root = str(Path(__file__).resolve().parents[1])
+        piped = subprocess.run([sys.executable, "-I", "-c", code, root], capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                               timeout=60)
+        self.assertTrue(piped.stdout.startswith("REFUSED"), piped.stdout + piped.stderr)
+        master, slave = pty.openpty()
+        try:
+            p = subprocess.Popen([sys.executable, "-I", "-c", code, root], stdin=slave, stdout=slave, stderr=slave, close_fds=True)
+            os.close(slave)
+            out = b""
+            while True:
+                try:
+                    chunk = os.read(master, 4096)
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                out += chunk
+            p.wait(60)
+        finally:
+            os.close(master)
+        text = out.decode("utf-8", "replace")
+        if sys.platform == "darwin":
+            self.assertRegex(text, r"OK /dev/ttys[0-9]{3,4}")
+        else:  # /dev/pts/N: not a macOS pseudo-terminal name, so never put in a profile
+            self.assertIn("REFUSED", text)
+
+    BINARY = str(Path("/opt/claude/bin/claude"))
+    HOME = str(Path("/profiles/claude/p1"))
+
+    def _sign_in_argv(self, backend: str, kind: str = "claude_code", binary: str = BINARY) -> list:
+        from backend.platform_support import sandbox
+        from integration.external_agent_controller import build_isolated_sign_in_argv
+
+        with mock.patch.object(sandbox, "isolation_backend", return_value=backend), \
+                mock.patch("integration.external_agent_controller.isolation_backend", return_value=backend), \
+                tempfile.TemporaryDirectory() as td:
+            self.work = Path(td) / "a1b2.sandbox"
+            return build_isolated_sign_in_argv(inner_argv=[binary, "auth", "login", "--claudeai"], agent_kind=kind,
+                                               home=Path(self.HOME), binary_path=Path(binary), work_dir=self.work)
+
+    def test_the_sandboxed_sign_in_is_the_agent_launcher_with_the_profile_folder_and_a_terminal(self) -> None:
+        with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "sk-not-real", "TERM": "xterm-256color"}):
+            argv = self._sign_in_argv("seatbelt")
+        from backend.platform_support import agent_sandbox
+
+        self.assertEqual(argv[:4], [sys.executable, "-I", "-B", str(agent_sandbox.LAUNCHER)])
+        spec = json.loads(argv[4])
+        self.assertIs(spec["terminal"], True)
+        self.assertEqual(spec["argv"], [self.BINARY, "auth", "login", "--claudeai"])
+        self.assertEqual(spec["env"]["CLAUDE_CONFIG_DIR"], self.HOME)
+        self.assertEqual(spec["env"]["TERM"], "xterm-256color")
+        self.assertNotIn("ANTHROPIC_API_KEY", spec["env"])  # nothing is inherited
+        self.assertEqual(spec["writable"], [str(self.work / "ws"), self.HOME, str(self.work / "agent_private")])
+        self.assertEqual(spec["cwd"], str(self.work / "ws"))
+
+    def test_there_is_no_sandboxed_sign_in_elsewhere_or_for_other_tools(self) -> None:
+        with self.assertRaises(ValueError):
+            self._sign_in_argv("bubblewrap")
+        with self.assertRaises(ValueError):
+            self._sign_in_argv("seatbelt", kind="codex")
+        with self.assertRaises(ValueError):  # only the CLI's own command
+            from integration.external_agent_controller import build_isolated_sign_in_argv
+
+            with mock.patch("integration.external_agent_controller.isolation_backend", return_value="seatbelt"):
+                build_isolated_sign_in_argv(inner_argv=["/bin/sh", "-c", "x"], agent_kind="claude_code", home=Path("/h"),
+                                            binary_path=Path(self.BINARY), work_dir=Path("/w"))
+
+    def _service(self, root: Path, launched: list):
+        import types
+        from backend.account_service import AccountService
+
+        binary = str(Path(sys.executable).resolve())
+        adapter = mock.Mock()
+        adapter.binary_path.return_value = binary
+        ctl = mock.Mock()
+        ctl.get_adapter.return_value = adapter
+        svc = AccountService(actor="local_owner", state_root=root / "state", registry=types.SimpleNamespace(list_projects=lambda: []),
+                             operator_boundary=None, profiles_root=root / "profiles", terminal_launcher=lambda a: launched.append(a) or 1,
+                             controller_factory=lambda store: ctl, return_to_app=lambda: None)
+        svc._watch = lambda *a: None  # type: ignore[method-assign]
+        return svc, binary
+
+    def test_on_a_mac_claude_code_signs_in_through_the_sandbox_and_never_without_it(self) -> None:
+        from backend import account_service
+        from backend.platform_support import PlatformFeatureUnavailable
+
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.object(account_service, "host_platform", return_value="macos"), \
+                mock.patch.object(account_service, "terminal_argv", side_effect=lambda inner, title: ["TERMINAL", *inner]):
+            launched: list = []
+            svc, binary = self._service(Path(td), launched)
+            with mock.patch("integration.external_agent_controller.build_isolated_sign_in_argv",
+                            side_effect=PlatformFeatureUnavailable("external_agents", "The agent sandbox check has not passed.")):
+                out = svc.connect("claude_code", "Mine")
+            self.assertFalse(out["sign_in"]["launched"])
+            self.assertIn("not started", out["sign_in"]["reason"])
+            self.assertIn("check has not passed", out["sign_in"]["reason"])
+            self.assertEqual(launched, [])  # no window, and no sign-in outside the sandbox
+            self.assertNotIn("sign_in_attempt", out["profile"])
+            self.assertNotIn("sign_in_command", out["profile"])  # typed by hand it would go to the Keychain
+
+            seen = {}
+
+            def fake(**kw):
+                seen.update(kw)
+                return ["SANDBOXED", *kw["inner_argv"]]
+            with mock.patch("integration.external_agent_controller.build_isolated_sign_in_argv", side_effect=fake):
+                out = svc.sign_in(out["profile"]["profile_id"])
+            self.assertTrue(out["sign_in"]["launched"], out)
+            term = launched[-1]
+            cli = term[term.index("--") + 1:]
+            self.assertEqual(cli, ["SANDBOXED", binary, "auth", "login", "--claudeai"])
+            self.assertEqual(seen["agent_kind"], "claude_code")
+            self.assertEqual(seen["work_dir"].suffix, ".sandbox")
+            self.assertEqual(seen["work_dir"].parent, svc.store.sign_in_runs_dir)
+
+            other = svc.connect("codex", "Mine")  # Codex keeps its sign-in in its file by itself
+            self.assertTrue(other["sign_in"]["launched"])
+            self.assertNotIn("SANDBOXED", launched[-1])
+            self.assertIn("sign_in_command", other["profile"])
+
+    def test_where_agents_cannot_run_no_sign_in_starts_and_a_check_says_why(self) -> None:
+        from backend import account_service
+        from backend.platform_support import PlatformFeatureUnavailable, sandbox
+        from integration.executor_accounts import AccountChangeRefused
+
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.object(account_service, "host_platform", return_value="windows"), \
+                mock.patch("backend.platform_support.sandbox.host_platform", return_value="windows"):
+            launched: list = []
+            svc, _binary = self._service(Path(td), launched)
+            for kind in ("codex", "claude_code", "antigravity"):
+                with self.assertRaises(AccountChangeRefused) as caught:
+                    svc.connect(kind, "Mine")
+                self.assertIn("NUL", str(caught.exception))
+            self.assertEqual(launched, [])
+            self.assertEqual(svc.store.list_profiles() and [p for p in svc.store.list_profiles() if not p.get("builtin")], [])
+            # An account made earlier (or this computer's own sign-in) is shown as not confirmable, with the reason.
+            rec = svc.store.create_profile("codex", "Earlier")
+            svc._controller().verify_subscription_auth_in_sandbox.side_effect = PlatformFeatureUnavailable(
+                sandbox.EXTERNAL_AGENTS, sandbox.AGENTS_UNSUPPORTED["windows"])
+            out = svc.check(rec["profile_id"])
+            self.assertEqual(out["status"]["sign_in"], "UNVERIFIABLE")
+            self.assertIn("cannot run on this computer", out["status"]["detail"])
+            with self.assertRaises(AccountChangeRefused):
+                svc.sign_in(rec["profile_id"])
+
+    def test_on_a_mac_this_computers_claude_code_sign_in_is_said_to_be_out_of_reach(self) -> None:
+        from backend import account_service
+
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(account_service, "host_platform", return_value="macos"):
+            svc, _binary = self._service(Path(td), [])
+            host = next(p for p in svc.store.list_profiles() if p["kind"] == "claude_code" and p.get("use_host_copy"))
+            svc._controller().verify_subscription_auth_in_sandbox.side_effect = RuntimeError(
+                "SUBSCRIPTION_AUTH_REQUIRED: not logged in")
+            out = svc.check(host["profile_id"])
+            self.assertEqual(out["status"]["sign_in"], "UNVERIFIABLE")  # shown with its reason, not "sign in with Claude Code"
+            self.assertIn("Keychain", out["status"]["detail"])
+
+    @unittest.skipUnless(sys.platform == "darwin", "the macOS coding-agent sandbox")
+    def test_a_sandboxed_sign_in_takes_a_pasted_code_and_saves_to_the_profile_only(self) -> None:
+        """The real sign-in window code, launcher and Seatbelt profile, in a private terminal, with a stand-in CLI."""
+        import pty
+
+        from backend.platform_support import agent_sandbox
+        from integration.executor_accounts import sign_in_runner_argv
+        from integration.external_agent_controller import build_isolated_sign_in_argv
+
+        agent_sandbox.require_agent_isolation()
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td).resolve()
+            home = base / "profiles" / "claude" / "p1"
+            home.mkdir(parents=True, mode=0o700)
+            (home / "cli.py").write_text(_SANDBOXED_CLI, encoding="utf-8")
+            canary = base / "owner" / "canary.txt"
+            canary.parent.mkdir()
+            canary.write_text("secret", encoding="utf-8")
+            runs = base / "runs"
+            runs.mkdir(mode=0o700)
+            run_path = runs / "0123456789abcdef.json"
+            owner_tty = os.ttyname(0) if os.isatty(0) else ""
+            py = str(Path(sys.executable).resolve())
+            cli = build_isolated_sign_in_argv(inner_argv=[py, "-I", str(home / "cli.py"), str(canary), owner_tty],
+                                              agent_kind="claude_code", home=home, binary_path=Path(py),
+                                              work_dir=run_path.with_suffix(".sandbox"))
+            argv = sign_in_runner_argv(cli, kind="claude_code", home=home, run_path=run_path, lock_path=runs / "p1.lock",
+                                       timeout=120)
+            master, slave = pty.openpty()
+            p = subprocess.Popen(argv, stdin=slave, stdout=slave, stderr=slave, close_fds=True, start_new_session=True)
+            os.close(slave)
+            seen, sent = b"", False
+            end = time.monotonic() + 120
+            try:
+                import select
+
+                while time.monotonic() < end and p.poll() is None:
+                    ready, _, _ = select.select([master], [], [], 0.2)
+                    if ready:
+                        try:
+                            seen += os.read(master, 4096)
+                        except OSError:
+                            break
+                    if not sent and b"Paste code here" in seen:
+                        os.write(master, b"CODE-123\r")
+                        sent = True
+                p.wait(30)
+            finally:
+                if p.poll() is None:
+                    p.kill()
+                os.close(master)
+            self.assertTrue(sent, seen.decode("utf-8", "replace")[-1500:])
+            result = json.loads(run_path.read_text(encoding="utf-8"))
+            self.assertEqual(result["state"], "ENDED")
+            self.assertIs(result["saved"], True, result)
+            checks = json.loads((home / "checks.json").read_text(encoding="utf-8"))
+            self.assertIs(checks["tty"], True)
+            self.assertIs(checks["raw_mode"], True, checks)
+            self.assertEqual(checks["code"], "CODE-123")
+            self.assertTrue(checks["canary"].startswith("refused:"), checks)
+            if owner_tty:
+                self.assertTrue(checks["owner_terminal"].startswith("refused:"), checks)
+            self.assertTrue((home / ".credentials.json").exists())
 
 
 if __name__ == "__main__":

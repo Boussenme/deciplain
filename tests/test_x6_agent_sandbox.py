@@ -37,6 +37,9 @@ def _native_available() -> bool:
 
 
 NATIVE = _native_available()
+# Where Deciplain runs coding agents in its own sandbox: macOS. Windows refuses them (sandbox.AGENTS_UNSUPPORTED), so
+# there only the launcher's isolation check is exercised.
+AGENTS_RUN = NATIVE and sys.platform == "darwin"
 
 _AGENT = textwrap.dedent(r'''
     import json, os, socket, subprocess, sys, time
@@ -110,7 +113,7 @@ def _wait_for(path: Path, within: float = 60.0) -> bool:
     return False
 
 
-@unittest.skipUnless(NATIVE, "needs Windows or macOS with its native sandbox")
+@unittest.skipUnless(AGENTS_RUN, "needs macOS with its native sandbox (Windows refuses coding agents)")
 class NativeAgentSandboxTests(unittest.TestCase):
     """A stand-in agent through the controller's own argv builder (build_isolated_agent_argv) and launcher."""
 
@@ -251,9 +254,20 @@ class NativeAgentIsolationCheckTests(unittest.TestCase):
                 mock.patch.object(agent_sandbox, "agent_isolation_problems", return_value=["it can read the user's files"]):
             with self.assertRaises(PlatformFeatureUnavailable) as cm:
                 sandbox.isolation_backend(sandbox.EXTERNAL_AGENTS)
-            self.assertIn("it can read the user's files", str(cm.exception))
-        with mock.patch.dict(agent_sandbox._checked, {"ok": False}):
-            self.assertIn(sandbox.isolation_backend(sandbox.EXTERNAL_AGENTS), ("appcontainer", "seatbelt"))
+            # Windows refuses agents before asking the check (see the next test); macOS names what the check found.
+            self.assertIn("NUL" if sys.platform == "win32" else "it can read the user's files", str(cm.exception))
+        if sys.platform == "darwin":
+            with mock.patch.dict(agent_sandbox._checked, {"ok": False}):
+                self.assertEqual(sandbox.isolation_backend(sandbox.EXTERNAL_AGENTS), "seatbelt")
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows")
+    def test_windows_refuses_coding_agents_even_though_the_check_passes(self) -> None:
+        from backend.platform_support import PlatformFeatureUnavailable, sandbox
+
+        self.assertEqual(agent_sandbox.agent_isolation_problems(), [])  # the AppContainer does isolate them
+        with self.assertRaises(PlatformFeatureUnavailable) as cm:
+            sandbox.isolation_backend(sandbox.EXTERNAL_AGENTS)
+        self.assertIn("NUL", str(cm.exception))
 
 
 class AgentSandboxPartsTests(unittest.TestCase):
@@ -345,7 +359,11 @@ class AgentSandboxPartsTests(unittest.TestCase):
             with mock.patch.object(sys, "platform", value), \
                     mock.patch.object(sandbox, "_native_module", return_value=fake), \
                     mock.patch.dict(agent_sandbox._checked, {"ok": True}):
-                self.assertEqual(sandbox.isolation_backend(sandbox.EXTERNAL_AGENTS), "seatbelt")
+                if value == "darwin":
+                    self.assertEqual(sandbox.isolation_backend(sandbox.EXTERNAL_AGENTS), "seatbelt")
+                else:  # refused there whatever the check says (sandbox.AGENTS_UNSUPPORTED)
+                    with self.assertRaises(PlatformFeatureUnavailable):
+                        sandbox.isolation_backend(sandbox.EXTERNAL_AGENTS)
                 with self.assertRaises(PlatformFeatureUnavailable):
                     ExternalAgentController(store=mock.Mock(), adapters={}, require_bwrap_isolation=False)
 

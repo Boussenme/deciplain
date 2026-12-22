@@ -49,15 +49,32 @@ class AgentSandboxError(RuntimeError):
 # ------------------------------------------------------------------------------------------------- the controller side
 
 def launcher_argv(*, argv: Sequence[str], cwd: str, env: Dict[str, str], readable: Sequence[str],
-                  writable: Sequence[str], private: str) -> List[str]:
+                  writable: Sequence[str], private: str, terminal: bool = False) -> List[str]:
     """The command the controller starts instead of the agent. `readable`: the agent's program folders; `writable`: the
     run's workspace, output and sign-in folders; `private`: the run's own folder (home and temporary files), created
-    here, which also marks the run's processes on macOS. Paths are host paths: there is no separate file-system view."""
+    here, which also marks the run's processes on macOS. Paths are host paths: there is no separate file-system view.
+    `terminal` (macOS, for a CLI's own sign-in only): the launcher's input is the private terminal the sign-in window
+    made for it (integration/sign_in_runner.py), and the CLI may use that one terminal device and nothing else."""
     Path(private).mkdir(parents=True, exist_ok=True, mode=0o700)
     spec = {"argv": [str(a) for a in argv], "cwd": str(cwd), "env": {str(k): str(v) for k, v in env.items()},
             "readable": [str(p) for p in readable], "writable": [str(p) for p in (*writable, private)],
-            "private": str(private), "parent": os.getpid()}
+            "private": str(private), "parent": os.getpid(), "terminal": bool(terminal)}
     return [sys.executable, "-I", "-B", str(LAUNCHER), json.dumps(spec)]
+
+
+def own_terminal() -> str:
+    """The pseudo-terminal this process's input, output and error all use (macOS: /dev/ttysNNN), for a sign-in that
+    must take a pasted code. Anything else (a pipe, a mix of devices, another kind of device) is refused."""
+    import re
+
+    names = set()
+    for fd in (0, 1, 2):
+        if not os.isatty(fd):
+            raise AgentSandboxError("the sign-in has no terminal of its own")
+        names.add(os.path.realpath(os.ttyname(fd)))
+    if len(names) != 1 or not re.fullmatch(r"/dev/ttys[0-9]{3,4}", next(iter(names))):
+        raise AgentSandboxError("the sign-in's input and output are not one pseudo-terminal")
+    return next(iter(names))
 
 
 def agent_env(*, platform: str, private: str, path_dirs: Sequence[str], extra: Dict[str, str]) -> Dict[str, str]:
@@ -344,6 +361,9 @@ def main(args: Sequence[str]) -> int:
         if sys.platform == "win32":
             from backend.platform_support import sandbox_windows as sw
 
+            if spec.get("terminal"):
+                raise AgentSandboxError("a sign-in terminal is given to the macOS sandbox only")
+
             # Ending this process closes the job's last handle: Windows then ends every process of the run.
             _watch_parent(int(spec["parent"]), lambda: os._exit(EXIT_SANDBOX_FAILED))
             return sw.run_agent_attached(spec["argv"], spec["cwd"], spec["env"], spec["readable"], spec["writable"])
@@ -357,7 +377,7 @@ def main(args: Sequence[str]) -> int:
                 os._exit(EXIT_SANDBOX_FAILED)
             _watch_parent(int(spec["parent"]), gone)
             return sm.run_agent_attached(spec["argv"], spec["cwd"], spec["env"], spec["readable"], spec["writable"],
-                                         marker)
+                                         marker, terminal=own_terminal() if spec.get("terminal") else None)
         print("Deciplain: there is no coding-agent sandbox for this system here; nothing ran.", file=sys.stderr)
         return EXIT_SANDBOX_FAILED
     except Exception as exc:  # the agent did not start: say why, never run it another way

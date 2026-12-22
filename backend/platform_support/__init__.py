@@ -43,6 +43,7 @@ class PlatformFeatureUnavailable(RuntimeError):
 
     def __init__(self, feature: str, reason: str) -> None:
         self.feature = feature
+        self.reason = reason
         self.platform = host_platform()
         self.code = "PLATFORM_FEATURE_UNAVAILABLE"
         super().__init__(f"{self.code}: {feature} is not available on {PLATFORM_NAMES[self.platform]} yet. {reason}")

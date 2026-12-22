@@ -54,7 +54,7 @@ SECURITY_GATES = (
     "credential_round_trip", "credential_size_limit",
     "pipe_request_and_peer", "pipe_other_process", "pipe_name_protected", "pipe_owner_only", "pipe_closed",
     "udp_wakeup_token",
-    "sandbox_isolates", "coding_agents_isolated",
+    "sandbox_isolates", "coding_agents_refused",
 )
 WORK: Optional[Path] = None
 _MASKS: List[tuple] = []
@@ -594,27 +594,32 @@ def check_sandbox_and_capabilities() -> None:
         assert not problems, f"the sandbox could reach: {problems}"
         return f"model-written code runs in {name}; the isolation probe found nothing reachable"
 
-    def agents_isolated():
-        # Step X6 (experimental): coding agents run only in their own AppContainer (internet only), and only after a
-        # probe through the same launcher finds nothing else reachable: not loopback, the local network, your files,
-        # Deciplain's process or your environment. The unsandboxed test mode stays refused.
+    def agents_refused():
+        # Step X6: coding agents are refused on Windows. The AppContainer does isolate them (the probe below still finds
+        # nothing reachable), but Codex and Claude Code cannot run in one (NUL, named pipes, the drive root), so
+        # Deciplain refuses them instead of starting runs that would fail. The unsandboxed test mode stays refused.
         from backend.platform_support import agent_sandbox
         from integration.external_agent_controller import ExternalAgentController
 
         problems = agent_sandbox.agent_isolation_problems()
         assert not problems, f"the coding-agent sandbox could reach: {problems}"
-        name = sandbox.isolation_backend(sandbox.EXTERNAL_AGENTS)
-        assert name == "appcontainer", f"coding agents would use {name!r}"
+        try:
+            name = sandbox.isolation_backend(sandbox.EXTERNAL_AGENTS)
+        except PlatformFeatureUnavailable as exc:
+            assert "NUL" in str(exc), f"refused for another reason: {exc}"
+        else:
+            raise AssertionError(f"coding agents would run in {name!r}, where they cannot work")
         try:
             ExternalAgentController(store=None, adapters={}, require_bwrap_isolation=False)  # type: ignore[arg-type]
         except PlatformFeatureUnavailable:
             pass
         else:
             raise AssertionError("coding agents could be started without a sandbox")
-        return "coding agents run in an AppContainer with internet only; the probe found nothing else reachable"
+        return ("coding agents are refused (they cannot run in an AppContainer); the AppContainer probe still finds "
+                "nothing reachable")
 
     run_check("sandbox_isolates", "sandbox", isolates)
-    run_check("coding_agents_isolated", "sandbox", agents_isolated)
+    run_check("coding_agents_refused", "sandbox", agents_refused)
     RESULTS.append({"id": "capabilities", "area": "summary", "status": "INFO", "detail": capabilities.summary()})
 
 

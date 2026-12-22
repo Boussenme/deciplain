@@ -10,13 +10,14 @@ weaker fallback and no "run anyway" switch.
 | | Linux | Windows | macOS |
 |---|---|---|---|
 | Model-written code | bubblewrap | AppContainer inside a Job Object | Seatbelt (`sandbox-exec`) |
-| Coding agents | bubblewrap | AppContainer with internet only, in a Job Object (**experimental**) | Seatbelt with internet only (**experimental**) |
+| Coding agents | bubblewrap | **Refused**: Codex and Claude Code cannot run in an AppContainer | Seatbelt with internet only (**experimental**) |
 | Checked before every run | Yes | Yes | Yes |
 
 The Windows and macOS sandboxes are on `main` only and **not in a published release yet**: the 0.1.0-rc.2 installers
 refuse model-written code and coding agents on Windows and macOS. So far they have passed only on GitHub's hosted
-machines (*CI* evidence, see [Platform support](platform-support.md)). The coding-agent sandbox has passed there only
-with a stand-in agent. No real Codex or Claude Code run has been tested on a real Windows or macOS computer yet.
+machines (*CI* evidence, see [Platform support](platform-support.md)). On macOS the real Codex and Claude Code
+commands start in the coding-agent sandbox there; no signed-in agent run has been tested on a real Mac yet. On
+Windows coding agents stay refused (see [below](#why-windows-refuses-coding-agents)).
 
 ## Model-written code
 
@@ -92,28 +93,23 @@ their own sign-in files. On Linux, bubblewrap gives an agent the network, its pr
 copy of the project, an output folder and an isolated home that contains only its sign-in files; your home folder,
 keys and other projects are hidden.
 
-On Windows and macOS the agent is started by a small trusted launcher that is part of Deciplain. The launcher builds
-the sandbox, runs the agent in it, and passes the agent's output back unchanged. When the agent ends, when you cancel
-it, or when Deciplain itself stops, every process of the run ends.
+On macOS the agent is started by a small trusted launcher that is part of Deciplain. The launcher builds the
+sandbox, runs the agent in it, and passes the agent's output back unchanged. When the agent ends, when you cancel it,
+or when Deciplain itself stops, every process of the run ends.
 
-- **Windows:** a new AppContainer with the `internetClient` capability. It allows the internet; Windows refuses
-  connections to services on your computer and on your local network. The agent's program folder is opened through a
-  read-only capability that only Deciplain's agent sandboxes hold. The project copy, the output folder and the
-  agent's sign-in folder are opened to that run alone and closed again afterwards. A Job Object with limits suited to
-  a long run (more processes and memory than for model-written code, no per-process CPU limit) ends everything when
-  the run ends.
+- **Windows:** coding agents are refused; see [below](#why-windows-refuses-coding-agents).
 - **macOS:** the Seatbelt profile for model-written code, plus outgoing connections, name lookups and certificate
   checks. Connections to your own computer stay refused, including through its network address. Seatbelt cannot tell
-  other machines on your local network from the internet, so unlike Windows it does not refuse those. The agent's
-  program folder is readable but not writable.
+  other machines on your local network from the internet, so it does not refuse those. The agent's program folder is
+  readable but not writable.
 
-In both, the agent cannot read your files, your keychain or Credential Manager, or Deciplain's own processes and
-settings. It gets no environment variables of yours, and its home is a private folder of the run.
+On macOS the agent cannot read your files, your login Keychain, or Deciplain's own processes and settings. It gets
+no environment variables of yours, and its home is a private folder of the run.
 
 Before the first agent run, a probe goes through the same launcher. It must show that the probe cannot connect to
-your computer or local network, cannot read or list your files, cannot change the agent's program folder, cannot stop
-Deciplain, and inherits nothing from your environment. Otherwise no agent runs. Deciplain never runs an agent outside
-a sandbox: the unsandboxed mode used by Linux test harnesses is refused on every other system.
+your computer, cannot read or list your files, cannot change the agent's program folder, cannot stop Deciplain, and
+inherits nothing from your environment. Otherwise no agent runs. Deciplain never runs an agent outside a sandbox: the
+unsandboxed mode used by Linux test harnesses is refused on every other system.
 
 What was checked, on GitHub's hosted Windows and macOS machines:
 
@@ -124,13 +120,62 @@ What was checked, on GitHub's hosted Windows and macOS machines:
 | Your computer's own network address | Refused | Refused |
 | Your user folder | Refused | Refused |
 | A test password stored in Credential Manager or the login Keychain | Refused | Refused |
+| The real `codex` and `claude` commands start | **No** (see below) | Yes |
 
-This is **experimental**. A stand-in agent passed these checks, but signing in to a real agent account is something
-Deciplain's automated checks never do. So no real Codex or Claude Code run has been tested on a real Windows or macOS
-computer yet. Known open questions for that test:
+### Signing in to Claude Code on macOS
 
-- Claude Code on macOS keeps its sign-in in the login Keychain, which the sandbox cannot reach. Until it can use a
-  sign-in file there, expect it to report that it is not signed in. Deciplain then refuses to start it rather than
-  open the keychain to it.
-- On Windows, an agent installed with npm (`codex.cmd`) is started through the Node.js command that its shim names.
-  Other command scripts are refused.
+Claude Code normally keeps its sign-in in the login Keychain. The agent sandbox cannot reach the Keychain, so a
+sign-in kept there would never be seen by Claude Code's runs. On macOS, Deciplain therefore runs Claude Code's own
+sign-in command (`claude auth login`) inside the same sandbox, in a Terminal window. With no Keychain in reach,
+Claude Code keeps the sign-in in the account's private profile folder, which only that account's runs can read. That
+is also where it keeps it on Linux, and where Codex keeps its own on every system. The sandbox also refuses
+connections to your own computer, so Claude Code cannot hear back from the browser by itself. Open the link shown in
+the window, sign in, and paste the code you get back into the window.
+
+The sandbox gives this sign-in one thing an agent run never gets: the private terminal that the sign-in window
+created for it, so you can paste the code. Your other terminal windows stay out of reach.
+
+Two consequences:
+
+- **"This computer's sign-in" does not work for Claude Code on a Mac.** The sign-in you made in Claude Code itself
+  is in your Keychain. Deciplain does not read your Keychain, so connect a separate Claude Code account in Deciplain.
+- **Typing the sign-in command yourself does not help on a Mac**, because outside the sandbox it would save to the
+  Keychain again. Deciplain does not show that command there.
+
+On GitHub's hosted macOS machines, a stand-in command signed in this way: it took a pasted code in its private
+terminal and saved to the profile folder only. The real `claude auth login` was also started this way and showed
+its sign-in link, but nothing was signed in to. The step where Claude Code saves a real sign-in to the profile file
+has not been tested yet: it needs a real account, on a real Mac.
+
+### Why Windows refuses coding agents
+
+The Windows sandbox for coding agents (a new AppContainer with outgoing internet only, inside a Job Object) passes
+every isolation check. The agents still cannot work in it. Measured on GitHub's Windows Server 2025 machines, each
+inside that sandbox:
+
+| In an AppContainer | Result |
+|---|---|
+| Open `NUL`, the empty device that programs send unwanted output to | Refused (access denied): Windows' own access list for `NUL` has no entry for app containers |
+| Create the named pipes Node.js uses to talk to the programs it starts | Refused, except for names under `\\.\pipe\LOCAL\`, which Node.js does not use |
+| Read the root of the system drive (`C:\`) | Refused |
+| Codex (a Node.js program) | Stops at start-up: `EPERM: operation not permitted, lstat 'C:\'` |
+| Claude Code's own program (`claude.exe`) | Starts, and reads its sign-in from its profile folder |
+| Git (`git.exe`) | Stops at once: `could not open '/dev/null' for reading and writing` (that is `NUL`) |
+| Git Bash, which Claude Code uses to run commands on Windows | Cannot start: Windows denies its runtime the shared objects it creates |
+| Windows PowerShell 5.1 | Starts but loads none of its commands |
+
+So Codex cannot start, and Claude Code could neither use Git nor run commands the usual way. Each of the refusals
+above could only be lifted by loosening security settings for the whole computer (the access list of `NUL`, or
+reading rights on the system drive for every app container). Deciplain does not do that, and it never runs agents
+outside a sandbox instead. Antigravity was not measured on Windows; it is refused with the others. On Windows the
+three agents are shown as unavailable, with this reason, and Deciplain does not open a sign-in for them, since no
+check or run could use it.
+
+What would change this: the agents and the tools they use supporting a run inside an AppContainer, or a Windows
+sandbox design that gives them these things without loosening them for the whole computer. Model-written code is not
+affected: it needs none of these, and it runs in its own AppContainer on Windows.
+
+### Still open
+
+This is **experimental**. Signing in to a real agent account is something Deciplain's automated checks never do. So
+no signed-in Codex or Claude Code run has been tested on a real Mac yet.

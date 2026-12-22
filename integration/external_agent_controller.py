@@ -1295,6 +1295,41 @@ def build_isolated_agent_argv(
                                        private=str(private))
 
 
+# Coding agents whose own sign-in runs in the agent sandbox (macOS): Claude Code keeps a sign-in in the login Keychain when
+# it can reach one, and the sandbox it runs in cannot (by design), so a sign-in made outside would never be seen by its
+# runs. In the sandbox the Keychain is out of reach and Claude Code keeps the sign-in in its profile folder instead, the
+# file its checks and runs read (`.credentials.json`; measured on macOS 15 with Claude Code 2.1.355: a file there is read
+# as signed in). Codex is told to use its file (cli_auth_credentials_store) and needs no sandbox for that.
+SANDBOXED_SIGN_IN_KINDS = {"macos": ("claude_code",)}
+
+
+def build_isolated_sign_in_argv(*, inner_argv: Sequence[str], agent_kind: str, home: Path, binary_path: Path,
+                                work_dir: Path) -> List[str]:
+    """The CLI's own sign-in command in the coding-agent sandbox, for a terminal window: the same profile as an agent run
+    (outbound internet; no loopback, so the CLI takes a pasted code; no keychain; no user folder but the profile folder
+    `home`), plus the one pseudo-terminal the sign-in window made for it. Raises PlatformFeatureUnavailable where agents
+    may not run or the sandbox's isolation check has not passed: the sign-in is then not started at all."""
+    backend = isolation_backend(EXTERNAL_AGENTS)
+    if backend != "seatbelt" or agent_kind not in SANDBOXED_SIGN_IN_KINDS["macos"]:
+        raise ValueError(f"no sandboxed sign-in for {agent_kind} with {backend}")
+    from backend.platform_support import agent_sandbox
+
+    inner = [str(a) for a in inner_argv]
+    if not inner or inner[0] != str(binary_path):
+        raise ValueError("the sign-in must start the CLI itself")
+    prefix, readable = agent_sandbox.program_folders(Path(binary_path), "macos")
+    work = Path(work_dir)
+    staging = work / "ws"
+    staging.mkdir(parents=True, exist_ok=True, mode=0o700)
+    private = work / "agent_private"
+    term = os.environ.get("TERM", "")
+    extra = {"CLAUDE_CONFIG_DIR": str(home), "TERM": term if re.fullmatch(r"[A-Za-z0-9._-]{1,64}", term) else "xterm-256color"}
+    path_dirs = [str(Path(prefix[0]).parent)] if Path(prefix[0]).is_absolute() else []
+    env = agent_sandbox.agent_env(platform="macos", private=str(private), path_dirs=path_dirs, extra=extra)
+    return agent_sandbox.launcher_argv(argv=prefix + inner[1:], cwd=str(staging), env=env, readable=readable,
+                                       writable=[str(staging), str(home)], private=str(private), terminal=True)
+
+
 def _hash_workspace_tree(
     root: Path,
     *,

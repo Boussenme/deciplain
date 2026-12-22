@@ -30,8 +30,10 @@ will only reach you in a later release. Nothing in the right-hand column is in a
 |---|---|---|
 | AI-written code changes on Windows | Refused | Runs in an AppContainer inside a Job Object, after an isolation probe (CI evidence only) |
 | AI-written code changes on macOS | Refused | Runs in a Seatbelt sandbox, after an isolation probe (CI evidence only) |
-| Coding agents on Windows and macOS | Refused | **Experimental**: run in an AppContainer or Seatbelt sandbox with internet only, after an isolation probe (CI evidence with a stand-in agent; no real agent tested yet) |
-| Connected-account sign-in on Windows and macOS | Not available | **Experimental**: the link-and-code sign-in in a console window (Windows) or Terminal (macOS); no real account tested yet |
+| Coding agents on macOS | Refused | **Experimental**: run in a Seatbelt sandbox with internet only, after an isolation probe (CI: the real Codex and Claude Code commands start in it; no signed-in run tested yet) |
+| Coding agents on Windows | Refused | Still refused: Codex and Claude Code cannot run inside an AppContainer (measured on CI) |
+| Connected-account sign-in on macOS | Not available | **Experimental**: the link-and-code sign-in in Terminal. Claude Code signs in inside its sandbox, so the sign-in is kept in its profile folder, not the Keychain (CI: a stand-in signed in this way, and the real `claude auth login` showed its link; no real account tested yet) |
+| Stop during a reply | Windows waited for the provider or a timeout; every system waited before the first reply | Ends the request at once on every system (CI) |
 | macOS limits for model-written code | CPU time, file size, open files | Also processes, memory (measured by Deciplain) and processes that leave the run |
 | System folders as projects (Windows, macOS) | Accepted by the folder dialog | Refused, as on Linux |
 | Files written to your project | Windows could change their line endings | Byte for byte what was verified, on every system |
@@ -51,8 +53,8 @@ The full list is in the [changelog](https://github.com/Boussenme/deciplain/blob/
 | Background project workers | Yes | Experimental | Experimental |
 | Folder dialog, notifications | Yes | Experimental | Experimental |
 | AI-written code changes | bubblewrap sandbox | **Not available** in 0.1.0-rc.2; on `main` (not released): AppContainer and Job Object (CI) | **Not available** in 0.1.0-rc.2; on `main` (not released): Seatbelt (CI) |
-| Coding agents | bubblewrap sandbox | **Not available** in 0.1.0-rc.2; on `main` (not released): AppContainer with internet only, experimental (CI, stand-in agent) | **Not available** in 0.1.0-rc.2; on `main` (not released): Seatbelt with internet only, experimental (CI, stand-in agent) |
-| Coding-agent sign-in from Deciplain | Yes (browser or link and code) | **Not available** in 0.1.0-rc.2; on `main` (not released): link and code in a console window, experimental | **Not available** in 0.1.0-rc.2; on `main` (not released): link and code in Terminal, experimental |
+| Coding agents | bubblewrap sandbox | **Not available**: Codex and Claude Code cannot run inside an AppContainer (see [Sandboxes](sandboxes.md#why-windows-refuses-coding-agents)) | **Not available** in 0.1.0-rc.2; on `main` (not released): Seatbelt with internet only, experimental (CI, real commands start; no signed-in run yet) |
+| Coding-agent sign-in from Deciplain | Yes (browser or link and code) | **Not available** (no coding agents) | **Not available** in 0.1.0-rc.2; on `main` (not released): link and code in Terminal, experimental |
 
 ## How Windows and macOS are checked
 

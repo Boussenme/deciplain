@@ -519,7 +519,10 @@ class AccountStore:
         for old in self.sign_in_runs_dir.iterdir():  # left only by a window that never started
             with contextlib.suppress(OSError):
                 if time.time() - old.stat().st_mtime > 86400:
-                    old.unlink()
+                    if old.is_dir() and not old.is_symlink():
+                        shutil.rmtree(old)  # a sandboxed sign-in's own folders
+                    else:
+                        old.unlink()
         attempt = {"attempt_id": secrets.token_hex(8), "phase": "SIGNING_IN", "outcome": None, "started_at": utc_now_iso(),
                    "ended_at": None, "method": method}
         self._save_attempt(profile_id, None, attempt)

@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import socket
@@ -272,10 +273,17 @@ _AGENT_NETWORK = (
 )
 
 
-def agent_profile(readable: Sequence[str], writable: Sequence[str]) -> str:
+def agent_profile(readable: Sequence[str], writable: Sequence[str], terminal: Optional[str] = None) -> str:
     """The Seatbelt profile for one coding-agent run: `readable` folders hold the agent's program (read and run),
-    `writable` its workspace, output, sign-in folder and private home."""
-    return profile(readable, writable, executable=readable) + "\n".join(_AGENT_NETWORK) + "\n"
+    `writable` its workspace, output, sign-in folder and private home. `terminal`: for a CLI's own sign-in only, the one
+    pseudo-terminal the sign-in window made for it (agent_sandbox.own_terminal), so the CLI can take a pasted code; an
+    agent run never has one. The owner's own terminal windows stay out of reach (no other device is named)."""
+    out = profile(readable, writable, executable=readable) + "\n".join(_AGENT_NETWORK) + "\n"
+    if terminal is not None:
+        if not re.fullmatch(r"/dev/ttys[0-9]{3,4}", terminal):
+            raise SandboxError("a sign-in terminal must be a pseudo-terminal")
+        out += f'(allow file-read* file-write* file-ioctl (literal {_q(terminal)}) (literal "/dev/tty"))\n'
+    return out
 
 
 def _libsandbox():
@@ -355,14 +363,15 @@ def end_run_processes(marker: str, rounds: int = 20) -> int:
 
 
 def run_agent_attached(argv: Sequence[str], cwd: str, env: Dict[str, str], readable: Sequence[str],
-                       writable: Sequence[str], marker: str) -> int:
+                       writable: Sequence[str], marker: str, terminal: Optional[str] = None) -> int:
     """Runs a coding agent under agent_profile with this process's own input, output and error, in this process
     group (so stopping the group stops the agent), and returns its exit code. `marker` is the run's private folder (one
     of `writable`): when the agent ends, or this process is asked to stop, every process of the run is ended, including
     any that left the process group."""
     if not available():
         raise SandboxError("sandbox-exec is not available on this Mac")
-    prof = agent_profile([str(Path(p).resolve()) for p in readable], [str(Path(p).resolve()) for p in writable])
+    prof = agent_profile([str(Path(p).resolve()) for p in readable], [str(Path(p).resolve()) for p in writable],
+                         terminal=terminal)
     values = {"RLIMIT_CORE": 0, "RLIMIT_NPROC": user_process_count() + AGENT_PROCESSES}
     resolved_marker = str(Path(marker).resolve())
 

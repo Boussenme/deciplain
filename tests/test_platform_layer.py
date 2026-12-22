@@ -230,10 +230,16 @@ class SimulatedOtherSystemsTests(unittest.TestCase):
                 self.assertFalse(info["supported"])
                 feats = {f["feature"]: f for f in info["features"]}
                 self.assertTrue(feats["sandbox_candidate_code"]["implemented"])  # X5; evidence stays "simulated"
-                # X6: implemented, but experimental and with no evidence beyond simulation in this list
-                self.assertTrue(feats["sandbox_external_agents"]["implemented"])
-                self.assertIn("experimental", feats["sandbox_external_agents"]["mechanism"])
-                self.assertEqual(feats["sandbox_external_agents"]["evidence"], ["simulated"])
+                # X6: macOS implemented but experimental; Windows refused (measured: Codex and Claude Code cannot
+                # run in an AppContainer). No evidence beyond simulation in this list either way.
+                agents = feats["sandbox_external_agents"]
+                if name == ps.MACOS:
+                    self.assertTrue(agents["implemented"])
+                    self.assertIn("experimental", agents["mechanism"])
+                else:
+                    self.assertFalse(agents["implemented"])
+                    self.assertIn("refused", agents["mechanism"])
+                self.assertEqual(agents["evidence"], ["simulated"] if name == ps.MACOS else [])
                 self.assertFalse(feats["sign_in_window"]["implemented"])
                 self.assertTrue(all(f["verified_on"] == "" for f in info["features"]), "nothing is verified there")
                 self.assertTrue(all("real-device" not in f["evidence"] and "ci" not in f["evidence"]

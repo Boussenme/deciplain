@@ -240,5 +240,134 @@ class MacSandboxLimitTests(unittest.TestCase):
             self.assertEqual(heartbeat.read_text(), first, "a process of the run outlived it")
 
 
+class StopEndsBlockedReadsTests(unittest.TestCase):
+    """Stop must end a request at once on every platform: shutdown() alone does not wake a blocked read on Windows."""
+
+    def _listener(self, send_headers: bool):
+        import socket
+        import threading
+
+        srv = socket.socket()
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(4)
+        self.addCleanup(srv.close)
+        state = {"requests": 0, "conns": []}
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def serve():
+            while True:
+                try:
+                    c, _ = srv.accept()
+                except OSError:
+                    return
+                state["conns"].append(c)
+                try:
+                    c.recv(65536)
+                    state["requests"] += 1
+                    if send_headers:
+                        c.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
+                                  b"Transfer-Encoding: chunked\r\n\r\n")
+                    release.wait(8.0)
+                except OSError:
+                    pass
+                finally:
+                    c.close()
+        threading.Thread(target=serve, daemon=True).start()
+        return srv, state
+
+    def test_closing_a_socket_wakes_a_read_blocked_in_another_thread(self) -> None:
+        import socket
+        import threading
+
+        from client.floodgate import _close_socket_now
+
+        srv, _state = self._listener(send_headers=False)
+        sock = socket.create_connection(srv.getsockname(), timeout=8.0)
+        sock.sendall(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n")
+        box = {}
+
+        def read():
+            try:
+                box["data"] = sock.recv(10)
+            except OSError as exc:
+                box["error"] = type(exc).__name__
+            box["t"] = time.monotonic()
+        t = threading.Thread(target=read, daemon=True)
+        t.start()
+        time.sleep(0.4)
+        t0 = time.monotonic()
+        self.assertTrue(_close_socket_now(sock))
+        t.join(3.0)
+        self.assertFalse(t.is_alive(), "the blocked read was not woken")
+        self.assertLess(box["t"] - t0, 1.0)
+        self.assertEqual(sock.fileno(), -1)  # nothing can reach a handle the system has reused
+
+    def _client(self, url: str):
+        from tests.test_chat_first_cancellation_and_ux import _sample_candidate, _sample_scenario
+
+        td = Path(tempfile.mkdtemp(prefix="x6stop_"))
+        db_path = str(td / "stop.db")
+        db = BenchmarkDB(db_path)
+        cfg = BenchmarkConfig(floodgate_api_key="fg-offline-test-key", floodgate_base_url=url, db_path=db_path,
+                              use_streaming=True, default_timeout_seconds=10.0, max_retries=2)
+        fg = FloodgateClient(config=cfg, allow_retries=True)
+        res_id = db.acquire_reservation(ticket_id="tk-stop", session_id="s-stop", model_id="glm-5.4",
+                                        scenario_id="conv-stop-001", repetition_index=1, worst_case_micro_usd=5000,
+                                        budget_ceiling_micro_usd=0, enforce_budget_ceiling=False, single_flight=False)
+        return fg, db, res_id, _sample_candidate("glm-5.4"), _sample_scenario("conv-stop-001")
+
+    def _stop_while_waiting(self, send_headers: bool):
+        import os
+        import threading
+
+        from unittest import mock
+
+        iso = Path(tempfile.mkdtemp(prefix="x6stopenv_"))
+        patcher = mock.patch.dict(os.environ, {"BENCHMARK_ISOLATED_TEST": "1",
+                                               "BENCHMARK_DB_PATH": str(iso / "isolated_bench.db")})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        srv, state = self._listener(send_headers=send_headers)
+        url = "http://127.0.0.1:%d" % srv.getsockname()[1]
+        fg, db, res_id, model, scenario = self._client(url)
+        cancel, hooks, box = threading.Event(), [], {}
+
+        def run():
+            box["rec"] = fg.generate_response(model=model, scenario=scenario, repetition_index=1,
+                                              reservation_id=res_id, db=db, worst_case_micro_usd=5000,
+                                              cancel_event=cancel, register_cancel_hook=hooks.append,
+                                              enforce_single_flight_key_lock=False)
+        t = threading.Thread(target=run, daemon=True)
+        t.start()
+        end = time.monotonic() + 5
+        while (not hooks or state["requests"] < 1) and time.monotonic() < end:
+            time.sleep(0.01)
+        time.sleep(0.3)
+        self.assertTrue(hooks)
+        t0 = time.monotonic()
+        cancel.set()
+        for h in hooks:
+            h()
+        hook_ms = (time.monotonic() - t0) * 1000
+        t.join(3.0)
+        elapsed_ms = (time.monotonic() - t0) * 1000
+        self.assertFalse(t.is_alive(), "Stop did not end the request")
+        self.assertLess(hook_ms, 250.0, "Stop itself waited")
+        self.assertLess(elapsed_ms, 1000.0)
+        self.assertEqual(state["requests"], 1, "a stopped request must never be sent again")
+        rec = box["rec"]
+        self.assertEqual(rec.status, "failed_unresolved")  # sent, so the provider may still charge for it
+        self.assertTrue((fg.last_http_diagnostics or {}).get("cancelled_by_owner"))
+        row = next(r for r in db.get_spending_reservations(reconcile_orphans=False) if r["reservation_id"] == res_id)
+        self.assertEqual(row["status"], "UNRESOLVED_LIABILITY")
+
+    def test_stop_ends_a_request_still_waiting_for_its_response_headers(self) -> None:
+        self._stop_while_waiting(send_headers=False)
+
+    def test_stop_ends_a_stream_waiting_for_its_first_token_without_waiting_itself(self) -> None:
+        self._stop_while_waiting(send_headers=True)
+
+
 if __name__ == "__main__":
     unittest.main()

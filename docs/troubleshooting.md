@@ -32,8 +32,9 @@ Vivaldi or Firefox. Run **Deciplain diagnostics** to see which browser it found.
 **The installer says Deciplain is still running**: let it close Deciplain, or close it yourself first. Background
 project work stops with it, and you can start it again later from **Project Controls**.
 
-**Coding agents are shown as unavailable**: this is expected on Windows for now. See
-[Platform support](reference/platform-support.md).
+**Coding agents are shown as unavailable**: this is expected on Windows, in 0.1.0-rc.2 and on `main`: Codex and
+Claude Code cannot work inside Deciplain's Windows sandbox, and the message says why. For the same reason, **Connect
+and sign in** is refused on Windows. See [Sandboxes](reference/sandboxes.md#why-windows-refuses-coding-agents).
 
 ## macOS
 
@@ -44,8 +45,14 @@ confirm. This is needed only once.
 **The window opens in the wrong browser, or not at all**: Safari cannot be used for the app window. Install Google
 Chrome, Microsoft Edge, Brave, Chromium, Vivaldi or Firefox.
 
-**Coding agents are shown as unavailable**: this is expected on macOS for now. See
-[Platform support](reference/platform-support.md).
+**Coding agents are shown as unavailable**: this is expected on macOS in 0.1.0-rc.2. On `main` they are
+experimental, and they are shown as unavailable when the sandbox's isolation probe fails; the message names what the
+probe could reach. See [Platform support](reference/platform-support.md).
+
+**Claude Code: "This computer's sign-in" shows "Cannot be confirmed"** (on `main`): the sign-in you made in Claude
+Code itself is kept in your Keychain, which Deciplain does not read and its sandbox cannot reach. Choose **Connect
+and sign in** for Claude Code in Deciplain instead: that sign-in runs inside the sandbox and is kept in the account's
+private folder. See [Sandboxes](reference/sandboxes.md#signing-in-to-claude-code-on-macos).
 
 ## Installing on Linux
 

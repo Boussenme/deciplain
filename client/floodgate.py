@@ -28,6 +28,8 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.exceptions import ReadTimeoutError as Urllib3ReadTimeoutError
 from urllib3.util.retry import Retry
+from urllib3.connection import HTTPConnection as _Urllib3HTTPConnection, HTTPSConnection as _Urllib3HTTPSConnection
+from urllib3.connectionpool import HTTPConnectionPool as _Urllib3HTTPPool, HTTPSConnectionPool as _Urllib3HTTPSPool
 
 from client.base import BaseLLMClient
 from models import ModelCandidate, Scenario, RunRecord, UsageMetrics, CostBreakdown
@@ -1510,7 +1512,105 @@ class _SseWireEvidenceRecorder:
         }
 
 
-def _abort_active_http_response(resp: Any, session: Any = None) -> bool:
+def _close_socket_now(sock: Any) -> bool:
+    """Ends a socket at once, also while another thread is blocked reading from it.
+
+    shutdown() wakes a blocked read on Linux, but not on Windows, and socket.close() does nothing while a response
+    file still holds the socket. So the handle itself is detached from the socket object (later calls on it fail
+    instead of reaching a reused handle) and closed, which cancels the pending read on every platform.
+    """
+    if sock is None:
+        return False
+    done = False
+    try:
+        sock.shutdown(socket.SHUT_RDWR)
+        done = True
+    except (OSError, AttributeError, ValueError):
+        pass
+    try:
+        fd = sock.detach()
+    except (OSError, AttributeError, ValueError):
+        fd = -1
+    if isinstance(fd, int) and fd >= 0:
+        try:
+            socket.close(fd)
+            done = True
+        except OSError:
+            pass
+    return done
+
+
+class _InFlightSockets:
+    """The sockets one request has sent on, so Stop can end it even before the response headers arrive."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._socks: List[Any] = []
+        self._aborted = False
+
+    def add(self, sock: Any) -> None:
+        if sock is None:
+            return
+        with self._lock:
+            aborted = self._aborted
+            if not aborted:
+                self._socks.append(sock)
+        if aborted:  # Stop came first: this request must not go on
+            _close_socket_now(sock)
+
+    def abort(self) -> bool:
+        with self._lock:
+            self._aborted = True
+            socks, self._socks = self._socks, []
+        return any([_close_socket_now(s) for s in socks])
+
+    def forget(self) -> None:
+        with self._lock:
+            self._socks = []
+
+
+_in_flight = threading.local()
+
+
+def _note_in_flight_socket(conn: Any) -> None:
+    tracker = getattr(_in_flight, "tracker", None)
+    if tracker is not None:
+        tracker.add(getattr(conn, "sock", None))
+
+
+class _TrackedHTTPConnection(_Urllib3HTTPConnection):
+    def request(self, *args: Any, **kwargs: Any) -> Any:  # also covers a kept-alive connection reused from the pool
+        if getattr(self, "sock", None) is None:
+            self.connect()
+        _note_in_flight_socket(self)
+        return super().request(*args, **kwargs)
+
+
+class _TrackedHTTPSConnection(_Urllib3HTTPSConnection):
+    def request(self, *args: Any, **kwargs: Any) -> Any:
+        if getattr(self, "sock", None) is None:
+            self.connect()
+        _note_in_flight_socket(self)
+        return super().request(*args, **kwargs)
+
+
+class _TrackedHTTPPool(_Urllib3HTTPPool):
+    ConnectionCls = _TrackedHTTPConnection
+
+
+class _TrackedHTTPSPool(_Urllib3HTTPSPool):
+    ConnectionCls = _TrackedHTTPSConnection
+
+
+class _TrackingHTTPAdapter(HTTPAdapter):
+    """An HTTPAdapter whose connections report the socket each request is sent on (see _InFlightSockets)."""
+
+    def init_poolmanager(self, *args: Any, **kwargs: Any) -> None:
+        super().init_poolmanager(*args, **kwargs)
+        self.poolmanager.pool_classes_by_scheme = {"http": _TrackedHTTPPool, "https": _TrackedHTTPSPool}
+
+
+def _abort_active_http_response(resp: Any, session: Any = None, wait: bool = True) -> bool:
     """Best-effort immediate abort of an in-flight streaming HTTP response/socket.
 
     Closing and shutting down the underlying client socket unblocks `iter_content()`
@@ -1528,18 +1628,21 @@ def _abort_active_http_response(resp: Any, session: Any = None) -> bool:
                 conn = getattr(raw, "_connection", None)
                 sock = getattr(conn, "sock", None)
             if sock is not None and hasattr(sock, "shutdown"):
-                try:
-                    sock.shutdown(socket.SHUT_RDWR)
-                    closed_any = True
-                except OSError:
-                    pass
-                try:
-                    sock.close()
-                    closed_any = True
-                except OSError:
-                    pass
+                closed_any = _close_socket_now(sock) or closed_any
         except Exception:
             pass
+    if not wait:
+        # resp.close() waits for a read still running in another thread; the socket is already closed, so finish in
+        # the background and let the caller (the Stop button) return at once.
+        threading.Thread(target=_close_response_and_session, args=(resp, session), daemon=True,
+                         name="floodgate-abort-close").start()
+        return closed_any or resp is not None or session is not None
+    return _close_response_and_session(resp, session) or closed_any
+
+
+def _close_response_and_session(resp: Any, session: Any) -> bool:
+    closed_any = False
+    if resp is not None:
         try:
             resp.close()
             closed_any = True
@@ -3298,7 +3401,7 @@ class FloodgateClient(BaseLLMClient):
         if isinstance(self.session, requests.Session):
             # Explicitly disable urllib3 transport-level retries (connect/read/status/redirect/other)
             # so no hidden transport retry can ever send a second billable POST.
-            no_retry_adapter = HTTPAdapter(
+            no_retry_adapter = _TrackingHTTPAdapter(
                 max_retries=Retry(
                     total=0,
                     connect=0,
@@ -3616,10 +3719,13 @@ class FloodgateClient(BaseLLMClient):
         resp_lock = threading.Lock()
         active_resp_ref: Dict[str, Any] = {"resp": None}
 
+        in_flight = _InFlightSockets()
+
         def _abort_transport_now() -> None:
             with resp_lock:
                 r_obj = active_resp_ref.get("resp")
-            _abort_active_http_response(r_obj, self.session)
+            in_flight.abort()  # also a request still waiting for its response headers
+            _abort_active_http_response(r_obj, self.session, wait=False)
 
         if register_cancel_hook is not None:
             register_cancel_hook(_abort_transport_now)
@@ -3697,7 +3803,12 @@ class FloodgateClient(BaseLLMClient):
                         "upstream_confirmed_terminated": False,
                     }
                     sse_recorder: Optional[_SseWireEvidenceRecorder] = None
-                    resp = self.session.post(endpoint, **post_kwargs)
+                    previous_tracker = getattr(_in_flight, "tracker", None)
+                    _in_flight.tracker = in_flight
+                    try:
+                        resp = self.session.post(endpoint, **post_kwargs)
+                    finally:
+                        _in_flight.tracker = previous_tracker
                     with resp_lock:
                         active_resp_ref["resp"] = resp
                     if cancel_event is not None and cancel_event.is_set():
@@ -4237,6 +4348,7 @@ class FloodgateClient(BaseLLMClient):
                 finally:
                     with resp_lock:
                         active_resp_ref["resp"] = None
+                    in_flight.forget()
                     if sse_recorder is not None and isinstance(self.last_http_diagnostics, dict):
                         if self.last_http_diagnostics.get("sse_evidence") is None:
                             self.last_http_diagnostics["sse_evidence"] = sse_recorder.snapshot()

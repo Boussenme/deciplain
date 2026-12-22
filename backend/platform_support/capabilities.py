@@ -25,8 +25,9 @@ _FEATURES: Dict[str, Dict[str, Tuple[bool, str]]] = {
     "sandbox_external_agents": {LINUX: (True, "bubblewrap"),
                                 MACOS: (True, "Seatbelt with outbound internet, loopback refused, no keychain "
                                               "(experimental: real-agent test pending)"),
-                                WINDOWS: (True, "AppContainer with internetClient and a Job Object "
-                                                "(experimental: real-agent test pending)")},
+                                WINDOWS: (False, "refused: an AppContainer isolates agents, but Codex cannot start "
+                                                 "in one and Claude Code cannot run Git or Git Bash there (NUL, named "
+                                                 "pipes, drive root; measured)")},
     "credential_store": {LINUX: (True, "Secret Service (KDE Wallet, GNOME Keyring)"), MACOS: (True, "login Keychain"),
                          WINDOWS: (True, "Windows Credential Manager")},
     "owner_only_files": {LINUX: (True, "POSIX permissions"), MACOS: (True, "POSIX permissions"),

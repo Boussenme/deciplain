@@ -581,7 +581,14 @@ class SandboxStillRefusedTests(unittest.TestCase):
                 # X5 adds the Windows and macOS sandboxes for model-written code; they still refuse to run where
                 # the system itself is only simulated (here); coding agents (X6) also need their own isolation check to pass.
                 self.assertTrue(feats["sandbox_candidate_code"]["implemented"])
-                self.assertTrue(feats["sandbox_external_agents"]["implemented"])  # X6, behind its isolation check
+                # X6: macOS behind its isolation check; Windows refused (Codex and Claude Code cannot run in an
+                # AppContainer), whatever its check says
+                self.assertEqual(feats["sandbox_external_agents"]["implemented"], ps.host_platform() == ps.MACOS)
+                if ps.host_platform() == ps.WINDOWS:
+                    with mock.patch.object(sandbox, "_native_module", return_value=object()), \
+                            mock.patch.dict(agent_sandbox._checked, {"ok": True}):
+                        with self.assertRaisesRegex(ps.PlatformFeatureUnavailable, "NUL"):
+                            sandbox.isolation_backend(sandbox.EXTERNAL_AGENTS)
                 self.assertEqual(feats["credential_store"]["evidence"], ["simulated"])
 
 

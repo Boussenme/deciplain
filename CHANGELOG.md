@@ -8,15 +8,32 @@
   files and cannot reach Deciplain's process. If the probe finds anything, nothing runs. Checked so far only on
   GitHub's hosted Windows Server 2025 and macOS 15 machines (*CI* evidence), not yet on a real desktop. See
   *Sandboxes* in the reference documentation.
-- **Coding agents on Windows and macOS (experimental).** A trusted launcher runs the agent in a new AppContainer
-  with internet access only, inside a Job Object (Windows), or in a Seatbelt profile with internet access only
-  (macOS). Your computer's own services, its network address, your files, your keychain or Credential Manager and
-  your environment stay out of reach; on Windows also the local network. Every process of a run ends when the agent
-  ends, when you cancel, or when Deciplain stops. Agents run only after a probe through the same launcher finds
-  nothing else reachable, and never without a sandbox. Checked on GitHub's hosted machines with a stand-in agent; no
-  real Codex or Claude Code run has been tested on a real Windows or macOS computer yet.
-- **Connected-account sign-in on Windows and macOS (experimental).** The link-and-code sign-in opens in a console
-  window (Windows) or in Terminal (macOS); the browser sign-in stays Linux-only. Not yet tested with a real account.
+- **Coding agents on macOS (experimental).** A trusted launcher runs the agent in a Seatbelt profile with internet
+  access only. Your computer's own services, its network address, your files, your keychain and your environment
+  stay out of reach. Every process of a run ends when the agent ends, when you cancel, or when Deciplain stops. Agents
+  run only after a probe through the same launcher finds nothing else reachable, and never without a sandbox. On
+  GitHub's macOS machines the real Codex and Claude Code commands start in it, and Codex reads its sign-in from the
+  run's private profile; no signed-in run has been tested yet.
+- **Coding agents stay off on Windows.** Deciplain's AppContainer isolates an agent as intended, but Windows does not
+  let programs in it open `NUL`, create the named pipes Node.js uses, or read the root of the system drive. On
+  GitHub's Windows machines Codex stopped at start-up; Claude Code's own program started, but Git and Git Bash, which
+  it needs for its work, could not. Lifting this would weaken the whole computer's security settings, so Deciplain
+  refuses coding agents on Windows and says why.
+- **Connected-account sign-in on macOS (experimental).** The link-and-code sign-in opens in Terminal; the browser
+  sign-in stays Linux-only. Claude Code's own sign-in runs inside the coding-agent sandbox, with only its private
+  terminal added. With no Keychain in reach, Claude Code keeps the sign-in in the account's private profile folder,
+  where its checks and runs can read it, and never in a Keychain the sandbox cannot reach. On a Mac, "this computer's
+  sign-in" for Claude Code is reported as not confirmable, because it lives in your Keychain, which Deciplain does not
+  read. On GitHub's macOS machines a stand-in command signed in this way and the real `claude auth login` showed its
+  link. Not yet tested with a real account.
+- **No sign-in where agents cannot run.** On Windows, Deciplain no longer opens a sign-in for Codex, Claude Code or
+  Antigravity, since no check or run could use it, and it says why. An account made earlier shows as "Cannot be
+  confirmed", with the reason.
+- **Stop ends a request at once on every system.** On Windows, Stop waited until the provider sent something or the
+  read timed out, because closing the connection did not wake a read that was waiting for data; on every system,
+  Stop before the provider's first reply waited for the read timeout. Stop now closes the request's own connection
+  at the system level and returns at once; the request is never sent again, and since it was sent, any charge for it
+  is still recorded as unresolved.
 - **macOS sandbox limits.** Model-written code on macOS now has a process limit and a memory limit (2 GiB per process,
   measured by Deciplain four times a second, since macOS refuses kernel memory limits), and a process that leaves
   the run's session still ends with the run.

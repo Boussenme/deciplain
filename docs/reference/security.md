@@ -64,8 +64,22 @@ refuses on Windows and macOS to run coding agents or generated code, rather than
 The `main` branch, not released yet, adds a sandbox for model-written code on both systems: a new AppContainer inside a Job Object
 for every run on Windows, and a deny-by-default Seatbelt profile on macOS. Each verification is preceded by a probe
 in that exact sandbox; if the probe can reach anything, nothing runs. This has passed on GitHub's hosted machines
-only, and is not in a release yet. Coding agents stay refused on Windows and macOS. See
-[Sandboxes](sandboxes.md) and [Platform support](platform-support.md).
+only, and is not in a release yet.
+
+`main` also runs coding agents on macOS, as an experiment, in a Seatbelt profile with internet access only. Your
+computer's own services, your files, your keychain and your environment stay out of reach. A probe through the same
+launcher must pass before the first agent runs. Deciplain never runs an agent without a sandbox. No signed-in agent
+run has been tested on a real Mac yet.
+
+On Windows coding agents stay refused. Deciplain's AppContainer isolates them, but they cannot work inside one:
+Windows does not let programs there open `NUL`, create the named pipes Node.js uses, or read the root of the system
+drive, so Codex stops at start-up and Claude Code cannot run Git or Git Bash. Deciplain does not loosen those
+system-wide protections to make room for them. See [Sandboxes](sandboxes.md#why-windows-refuses-coding-agents) and
+[Platform support](platform-support.md).
+
+On macOS, Claude Code's own sign-in runs inside the agent sandbox, so it is kept in the account's private profile
+folder rather than your Keychain, and the sandbox still gets no access to the Keychain. See
+[Sandboxes](sandboxes.md#signing-in-to-claude-code-on-macos).
 
 ## Unsigned installers
 
