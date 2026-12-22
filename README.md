@@ -2,7 +2,7 @@
 
 # Deciplain
 
-> **Release candidate 0.1.0-rc.2.** Linux on x86-64; Windows and macOS builds are **experimental**. Feedback is
+> **Release candidate 0.1.0-rc.3.** Linux on x86-64; Windows and macOS builds are **experimental**. Feedback is
 > welcome; names and interfaces can still change before 0.1.0.
 >
 > **Website and documentation: <https://deciplain.boussen.me>** · **Downloads: [GitHub Releases](https://github.com/Boussenme/deciplain/releases)**
@@ -94,8 +94,8 @@ read from an environment variable you name), and each key is only ever sent to t
 |---|---|
 | Debian 13, Debian 12, Ubuntu 24.04, Fedora 42 (x86-64; Python 3.11 to 3.13) | Release candidate: install, first start, sign-in, update, rollback, uninstall and the full test suite verified on clean systems; used daily on KDE Plasma |
 | GNOME and other Linux desktops | Expected to work; not yet verified on a real desktop |
-| Windows 10/11 (64-bit) | **Experimental**: conversation, planning, projects and providers. In 0.1.0-rc.2, coding agents and AI-written code changes stay off. `main` (not released yet) adds a sandbox for AI-written code; coding agents stay off on Windows, because Codex and Claude Code cannot run inside its sandbox. Checked on GitHub's Windows machines; not yet verified on a real desktop. |
-| macOS 11+ (Apple Silicon and Intel) | **Experimental**: same scope as Windows; `main` also runs coding agents, experimentally, in their own sandbox. Checked on GitHub's macOS machines; not yet verified on a real Mac |
+| Windows 10/11 (64-bit) | **Experimental**: conversation, planning, projects and providers. AI-written code changes are checked in a native sandbox. **Coding agents are off**, because Codex and Claude Code cannot run inside that sandbox. Checked on GitHub's Windows machines; not yet verified on a real desktop. |
+| macOS 11+ (Apple Silicon and Intel) | **Experimental**: same scope as Windows, plus coding agents in their own sandbox as an experiment; no signed-in agent run has been tested yet. Checked on GitHub's macOS machines; not yet verified on a real Mac |
 | Other architectures | Not supported |
 
 What each status means: [Platform support](https://deciplain.boussen.me/reference/platform-support/).

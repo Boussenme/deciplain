@@ -27,8 +27,10 @@ malicious provider response...), and steps to reproduce. Never send real keys or
   invalidates the permission instead of widening it.
 - **Sandbox.** On Linux, coding agents run inside bubblewrap with a private copy of the project as their only
   writable place and their own isolated sign-in profile, without access to the desktop keyring or the session bus.
-  The project's tests run without network before any change is applied. On Windows and macOS, where no sandbox has
-  been verified yet, coding agents and generated code are refused, never run with weaker isolation.
+  The project's tests run without network before any change is applied. On Windows and macOS, generated code
+  runs in a native sandbox (AppContainer and Job Object, Seatbelt) that a probe checks first. Coding agents run on
+  macOS as an experiment and are refused on Windows. These two sandboxes are experimental: checked on GitHub's hosted
+  machines, not on real desktops. Nothing ever runs with weaker isolation instead.
 - **Credentials.** Keys live in the system keyring (Secret Service, Windows Credential Manager or the macOS login
   Keychain) or in an environment variable you name. Each key is bound to the
   address it was saved for and is never sent to another address, followed through a redirect, logged, or included

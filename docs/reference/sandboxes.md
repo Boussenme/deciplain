@@ -13,9 +13,8 @@ weaker fallback and no "run anyway" switch.
 | Coding agents | bubblewrap | **Refused**: Codex and Claude Code cannot run in an AppContainer | Seatbelt with internet only (**experimental**) |
 | Checked before every run | Yes | Yes | Yes |
 
-The Windows and macOS sandboxes are on `main` only and **not in a published release yet**: the 0.1.0-rc.2 installers
-refuse model-written code and coding agents on Windows and macOS. So far they have passed only on GitHub's hosted
-machines (*CI* evidence, see [Platform support](platform-support.md)). On macOS the real Codex and Claude Code
+The Windows and macOS sandboxes are new in 0.1.0-rc.3 and **experimental**; earlier versions refuse model-written code
+and coding agents on both systems. So far they have passed only on GitHub's hosted machines, not on a real desktop (*CI* evidence, see [Platform support](platform-support.md)). On macOS the real Codex and Claude Code
 commands start in the coding-agent sandbox there; no signed-in agent run has been tested on a real Mac yet. On
 Windows coding agents stay refused (see [below](#why-windows-refuses-coding-agents)).
 
@@ -84,6 +83,7 @@ The same kind of probe runs before every verification.
   itself; on macOS, allowing `localhost` would also reach the services running on your computer. So a project whose
   own tests start a local server (for example an HTTP server on `127.0.0.1`) fails verification on macOS, with the
   test named, instead of being given that access.
+
 `sandbox-exec` is marked deprecated by Apple but is enforced by the same kernel sandbox Apple's own apps use; if a
 future macOS removes it, the probe fails and model-written code stops running there.
 

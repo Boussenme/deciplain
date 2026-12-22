@@ -4,19 +4,17 @@ Deciplain can hand bounded coding tasks to coding agents you already use: **Code
 **Antigravity**. They run with your own accounts. **Connected accounts** (in the sidebar) shows which accounts
 Deciplain uses for them.
 
-!!! info "Linux in the published release"
-    Coding agents run only inside a verified sandbox. On Linux that sandbox is bubblewrap. In the published release
-    (0.1.0-rc.2), coding agents, AI-written code changes and account sign-in from Deciplain are **not available on
-    Windows and macOS**. On `main`, not released yet:
+!!! info "Which systems can run coding agents"
+    Coding agents run only inside a verified sandbox.
 
-    - **macOS** runs coding agents in a Seatbelt sandbox with internet access only (experimental). Sign-in uses the
-      link-and-code sign-in in Terminal; the browser sign-in stays Linux-only. Claude Code's sign-in runs inside the
-      same sandbox, so it is kept in the account's private folder instead of your Keychain (see
-      [Sandboxes](../reference/sandboxes.md#signing-in-to-claude-code-on-macos)). For Claude Code, connect a
-      separate account: "this computer's sign-in" is in your Keychain, which Deciplain does not read.
-    - **Windows** still refuses coding agents: Codex and Claude Code cannot run in its AppContainer sandbox (see
-      [Sandboxes](../reference/sandboxes.md#why-windows-refuses-coding-agents)). Accounts can be signed in to, but no
-      agent runs.
+    - **Linux:** available, in a bubblewrap sandbox.
+    - **macOS:** experimental, in a Seatbelt sandbox with internet access only. No signed-in run has been tested on a
+      Mac yet. You sign in with a link and a code in Terminal; the browser sign-in is Linux-only. For Claude Code,
+      connect a separate account: "this computer's sign-in" is in your Keychain, which Deciplain does not read. The
+      new sign-in runs inside the sandbox and is meant to be kept in the account's private folder (see
+      [Sandboxes](../reference/sandboxes.md#signing-in-to-claude-code-on-macos)).
+    - **Windows:** not available, and Deciplain does not open a sign-in there. Codex and Claude Code cannot run in its
+      sandbox (see [Sandboxes](../reference/sandboxes.md#why-windows-refuses-coding-agents)).
 
     See [Platform support](../reference/platform-support.md).
 

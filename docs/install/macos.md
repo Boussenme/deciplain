@@ -2,11 +2,10 @@
 
 !!! warning "Experimental"
     The macOS build passes Deciplain's automated checks on GitHub's macOS machines, but it has not yet been verified
-    on real Macs. Conversation, planning, projects and AI providers work. In the published release (0.1.0-rc.2),
-    coding agents and AI-written code changes are **not available on macOS**, because Deciplain never runs them
-    without a verified sandbox. The source code on `main` already adds a sandbox for AI-written code and,
-    experimentally, for coding agents with their sign-in; neither is in an installer yet. See
-    [Platform support](../reference/platform-support.md).
+    on real Macs. Conversation, planning, projects and AI providers work, and AI-written code changes are checked
+    in a macOS sandbox. **Coding agents and signing in to them are an experiment**: no signed-in run has been tested
+    yet, and there are limits to how macOS isolates their network and resources. See
+    [Platform support](../reference/platform-support.md#known-limitations-in-010-rc3).
 
 ## What you need
 

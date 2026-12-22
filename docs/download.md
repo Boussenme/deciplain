@@ -18,8 +18,9 @@ On a Mac, choose **Apple menu → About This Mac**: "Chip: Apple M…" means App
 
 !!! warning "Experimental builds"
     Files marked *experimental* have passed Deciplain's automated checks on GitHub's Windows and macOS machines but
-    have not yet been verified on real desktops. Coding agents and AI-written code changes are not available on
-    Windows and macOS yet. See [Platform support](reference/platform-support.md).
+    have not yet been verified on real desktops. On Windows, coding agents are not available. On macOS they are an
+    experiment, and no signed-in agent run has been tested yet. See
+    [Platform support](reference/platform-support.md#known-limitations-in-010-rc3).
 
 ## Check the download
 
@@ -43,8 +44,12 @@ Each release includes `SHA256SUMS.txt`. Compare the checksum of the file you dow
     sha256sum -c --ignore-missing SHA256SUMS.txt
     ```
 
-The installers are not code-signed yet: no paid signing certificate or Apple Developer ID is used. Windows and macOS
+**The Windows installer is unsigned**, and the macOS app is not signed with an Apple Developer ID or notarized. Windows and macOS
 therefore warn on first use. The install pages show how to proceed, and why the checksum matters.
+
+You can also check where a file was built: every file has a build provenance attestation, and the release notes give
+the command to verify it with the [GitHub CLI](https://cli.github.com/). It shows that GitHub Actions built the file
+from this repository. It does not replace code signing.
 
 ## Building from source
 

@@ -15,26 +15,54 @@ kept in four separate kinds, and **only the last one counts as verification**:
 | Platform | Status | What you get |
 |---|---|---|
 | Linux x86-64 (Debian 12 and 13, Ubuntu 24.04, Fedora 42) | **Release candidate** | Everything, including coding agents in a bubblewrap sandbox |
-| Windows 10 and 11, 64-bit | **Experimental** | Conversation, planning, projects, permissions and AI providers. No coding agents and no AI-written code changes. |
-| macOS 11 or later, Apple Silicon and Intel | **Experimental** | Same as Windows |
+| Windows 10 and 11, 64-bit | **Experimental** | Conversation, planning, projects, permissions, AI providers, and AI-written code changes in a native sandbox. No coding agents. |
+| macOS 11 or later, Apple Silicon and Intel | **Experimental** | Same as Windows, plus coding agents as an experiment (no signed-in run tested yet) |
 
 An *experimental* build has passed the automated CI checks but has not been verified on real desktops. Release notes
 say which checks each build passed.
 
-## Published release and main
+## Known limitations in 0.1.0-rc.3
 
-The installers you can download are **0.1.0-rc.2**. The `main` branch of the source code already has more, which
-will only reach you in a later release. Nothing in the right-hand column is in an installer yet.
+**Windows and macOS**
 
-| | In the published release (0.1.0-rc.2) | Only on `main` (not released yet) |
+- Checked on GitHub's hosted machines only. No one has verified this build on a real Windows PC or Mac yet, so
+  Deciplain does not claim full support for either system.
+- The Windows installer is **unsigned**. The macOS app is not signed with an Apple Developer ID or notarized. Both
+  systems warn on first use.
+
+**Windows**
+
+- Coding agents are off, and so is signing in to them. Codex and Claude Code cannot work inside Deciplain's Windows
+  sandbox, and Deciplain does not weaken the computer's security settings to allow it
+  ([details](sandboxes.md#why-windows-refuses-coding-agents)).
+
+**macOS**
+
+- **Signing in to agents:** no real account has been tested. The step where Claude Code saves a real sign-in in
+  Deciplain's private folder is untested. The sign-in you made in Claude Code itself is in your Keychain, which
+  Deciplain does not read, so you connect a separate account
+  ([details](sandboxes.md#signing-in-to-claude-code-on-macos)).
+- **Resources:** the memory limit for AI-written code is enforced by Deciplain's own measurement, four times a second,
+  not by macOS. The process limit counts all your processes, not only the run's
+  ([details](sandboxes.md#macos-seatbelt)).
+- **Network:** a coding agent cannot reach services on your own Mac, but it can reach other devices on your local
+  network. AI-written code has no network at all, so a project whose tests start a local server fails verification on
+  macOS ([details](sandboxes.md#coding-agents)).
+- **Speed on Apple Silicon:** two response-time tests missed their limits in the last full test run. Accepting a
+  message took 535 ms (limit 500 ms), and reading the state of a reply took 73 ms (limit 25 ms). Only the time limits
+  failed; no wrong result was seen. Four tests were running at once on three processors; in an earlier run with only their group of tests, both
+  passed. The limits were not loosened.
+
+## Changed since 0.1.0-rc.2
+
+| | 0.1.0-rc.2 | 0.1.0-rc.3 |
 |---|---|---|
 | AI-written code changes on Windows | Refused | Runs in an AppContainer inside a Job Object, after an isolation probe (CI evidence only) |
 | AI-written code changes on macOS | Refused | Runs in a Seatbelt sandbox, after an isolation probe (CI evidence only) |
-| Coding agents on macOS | Refused | **Experimental**: run in a Seatbelt sandbox with internet only, after an isolation probe (CI: the real Codex and Claude Code commands start in it; no signed-in run tested yet) |
 | Coding agents on Windows | Refused | Still refused: Codex and Claude Code cannot run inside an AppContainer (measured on CI) |
-| Connected-account sign-in on macOS | Not available | **Experimental**: the link-and-code sign-in in Terminal. Claude Code signs in inside its sandbox, so the sign-in is kept in its profile folder, not the Keychain (CI: a stand-in signed in this way, and the real `claude auth login` showed its link; no real account tested yet) |
+| Coding agents on macOS | Refused | **Experimental**: Seatbelt sandbox with internet only, after an isolation probe (CI: the real commands start; no signed-in run tested yet) |
+| Signing in to agents on macOS | Not available | **Experimental**: link and code in Terminal (CI: a stand-in signed in, and the real `claude auth login` showed its link; no real account tested yet) |
 | Stop during a reply | Windows waited for the provider or a timeout; every system waited before the first reply | Ends the request at once on every system (CI) |
-| macOS limits for model-written code | CPU time, file size, open files | Also processes, memory (measured by Deciplain) and processes that leave the run |
 | System folders as projects (Windows, macOS) | Accepted by the folder dialog | Refused, as on Linux |
 | Files written to your project | Windows could change their line endings | Byte for byte what was verified, on every system |
 | Updating over a running copy | Restarted only for some changes | Restarts for any code change |
@@ -52,9 +80,9 @@ The full list is in the [changelog](https://github.com/Boussenme/deciplain/blob/
 | Launcher pairing with peer check | Unix socket | Named pipe | Unix socket |
 | Background project workers | Yes | Experimental | Experimental |
 | Folder dialog, notifications | Yes | Experimental | Experimental |
-| AI-written code changes | bubblewrap sandbox | **Not available** in 0.1.0-rc.2; on `main` (not released): AppContainer and Job Object (CI) | **Not available** in 0.1.0-rc.2; on `main` (not released): Seatbelt (CI) |
-| Coding agents | bubblewrap sandbox | **Not available**: Codex and Claude Code cannot run inside an AppContainer (see [Sandboxes](sandboxes.md#why-windows-refuses-coding-agents)) | **Not available** in 0.1.0-rc.2; on `main` (not released): Seatbelt with internet only, experimental (CI, real commands start; no signed-in run yet) |
-| Coding-agent sign-in from Deciplain | Yes (browser or link and code) | **Not available** (no coding agents) | **Not available** in 0.1.0-rc.2; on `main` (not released): link and code in Terminal, experimental |
+| AI-written code changes | bubblewrap sandbox | Experimental: AppContainer and Job Object (CI) | Experimental: Seatbelt (CI) |
+| Coding agents | bubblewrap sandbox | **Not available**: Codex and Claude Code cannot run inside an AppContainer (see [Sandboxes](sandboxes.md#why-windows-refuses-coding-agents)) | Experimental: Seatbelt with internet only (CI: the real commands start; no signed-in run yet) |
+| Coding-agent sign-in from Deciplain | Yes (browser or link and code) | **Not available** (no coding agents) | Experimental: link and code in Terminal (no real account tested yet) |
 
 ## How Windows and macOS are checked
 
@@ -65,10 +93,7 @@ On every change, GitHub's free hosted Windows and macOS machines run:
 - on Windows, a build of the installer, followed by a silent install, start, status, stop and uninstall, checking
   that your data folder is kept;
 - on macOS (Apple Silicon and Intel), a build of the app and disk image, then the app from the disk image is started,
-  checked and stopped.
-
-Since 0.1.0-rc.2, these checks also run on `main`:
-
+  checked and stopped;
 - the sandbox for model-written code, with its isolation probe and the same attack cases as on Linux;
 - the coding-agent sandbox with a stand-in agent: its isolation probe, what the agent may and may not reach, its exit
   code, and that every process of a run ends on cancel, when the agent leaves one behind, and when Deciplain stops;
@@ -81,23 +106,32 @@ Since 0.1.0-rc.2, these checks also run on `main`:
 
 ### Measured on GitHub's hosted machines
 
-One run of `main` before a release (21 December 2026). Hosted machines are shared and vary between runs, so these
+One run of the 0.1.0-rc.3 application code (22 December 2026). Hosted machines are shared and vary between runs, so these
 numbers show the order of magnitude, not a guarantee for your computer.
 
 | | Linux (Ubuntu 24.04, x86-64) | Windows (Server 2025, x86-64) | macOS 15 (Apple Silicon) |
 |---|---|---|---|
-| Start, first time | 2.5 s | 3.6 s | 2.3 s |
-| Start, server already installed | 2.3 s | 3.6 s | 2.0 s |
-| Memory after start / after 900 requests | 80 / 85 MB | 72 / 83 MB | 107 / 109 MB |
-| Page request, median / 95th percentile | 2.1 / 2.3 ms | 3.4 / 25 ms | 2.5 / 3.7 ms |
-| Page request with 8 at once, median / 95th percentile | 20 / 24 ms | 25 / 44 ms | 18 / 28 ms |
+| Start, first time | 1.7 s | 2.5 s | 1.5 s |
+| Start, server already installed | 1.8 s | 2.5 s | 1.4 s |
+| Memory after start / after 900 requests | 85 / 90 MB | 76 / 88 MB | 106 / 107 MB |
+| Page request, median / 95th percentile | 1.1 / 1.2 ms | 1.6 / 13 ms | 1.8 / 2.2 ms |
+| Page request with 8 at once, median / 95th percentile | 12 / 28 ms | 11 / 31 ms | 11 / 20 ms |
 | Failed requests | 0 | 0 | 0 |
+
+The full test suite on the same code:
+
+| | Linux | Windows | macOS, Intel | macOS, Apple Silicon |
+|---|---|---|---|---|
+| Passed | 772 | 634 | 652 | 650 |
+| Failed | 0 | 0 | 0 | 2 (response-time limits, see [below](#known-limitations-in-010-rc3)) |
+
+Tests that need something a system does not have are skipped there, so the totals differ.
 
 Checking AI-written code costs more on Windows: each check starts a new AppContainer twice (once for the isolation
 probe, once for the project's tests), a few seconds more than on Linux.
 
-For 0.1.0-rc.2, all of these passed on GitHub's hosted machines (Windows Server 2025, macOS 15). No real-device
-report exists yet.
+For 0.1.0-rc.3, the platform tests, security checks and package checks passed on GitHub's hosted machines (Windows
+Server 2025, macOS 15). No real-device report exists yet.
 
 On Windows, the security mechanism checks cover:
 

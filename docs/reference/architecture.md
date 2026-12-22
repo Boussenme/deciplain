@@ -63,8 +63,9 @@ provider, the coding-agent tools you sign in to, and, if you choose, Notion.
 - **Keys.** Stored in the system keyring (Secret Service on Linux, Windows Credential Manager, the macOS login
   Keychain) or read from an environment variable you name. Each key is bound to the address it was saved for and is never sent elsewhere, never followed
   through a redirect, never logged and never exported.
-- **Sandboxes.** Coding agents and generated code run in bubblewrap. Where no verified sandbox exists (Windows and
-  macOS today), they do not run at all: Deciplain refuses rather than running them unsandboxed. Agents see a private copy of the project and
+- **Sandboxes.** On Linux, coding agents and generated code run in bubblewrap. On Windows and macOS, generated code runs in
+  a native sandbox (experimental); coding agents run on macOS as an experiment and are refused on Windows. Where a
+  sandbox does not pass its check, they do not run at all: see [Sandboxes](sandboxes.md). Agents see a private copy of the project and
   their own isolated sign-in profile; not your keyring or session bus. Verification runs without network.
 - **Honest reporting.** Listing models is not reported as a working model; a check is not reported as proof of a run;
   costs are shown as reported, as estimated from listed prices, or as unknown.

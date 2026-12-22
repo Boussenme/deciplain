@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased (on `main`, not in a release yet)
+## 0.1.0-rc.3 (release candidate)
+
+Windows and macOS can now check AI-written code changes in a sandbox of their own, and macOS can run coding agents as
+an experiment. Coding agents stay off on Windows. Windows and macOS builds remain **experimental**: they have passed
+automated checks on GitHub's hosted machines, not on real desktops. Linux remains the release-candidate platform.
 
 - **Sandbox for model-written code on Windows and macOS.** Code a model wrote now runs on Windows in a new
   AppContainer inside a Job Object for every run, and on macOS in a deny-by-default Seatbelt profile. Before each
@@ -63,6 +67,11 @@
 - **Clearer refusals.** A local connection the launcher refuses now gets the reason instead of a broken-pipe error.
 - **Measurements.** Each change is now measured on Linux, Windows and macOS for start-up time, memory and response
   times, and the full test suite reports every test on all three systems.
+- **Known: two timing tests fail on Apple Silicon.** In the last full test run on GitHub's Apple Silicon machine, 650
+  tests passed and 2 missed a response-time limit: accepting a message took 535 ms (limit 500 ms) and reading the state
+  of a reply took 73 ms (limit 25 ms). Only the time limits failed; no wrong result was seen. That run has four tests going at once on three
+  processors; in an earlier run with only their group of tests, both passed. The limits were not loosened. Linux,
+  Windows and Intel Macs had no failures.
 
 ## 0.1.0-rc.2 (release candidate)
 

@@ -1,7 +1,7 @@
 ; Deciplain per-user Windows installer (Inno Setup 6). Built by .github/workflows/release.yml:
 ;
-;   iscc /DAppVersion=0.1.0-rc.2 /DBundleDir=C:\build\Deciplain /DOutputDir=C:\out ^
-;        /DOutputName=Deciplain-0.1.0-rc.2-windows-x64-experimental-setup packaging\windows\deciplain.iss
+;   iscc /DAppVersion=0.1.0-rc.3 /DBundleDir=C:\build\Deciplain /DOutputDir=C:\out ^
+;        /DOutputName=Deciplain-0.1.0-rc.3-windows-x64-experimental-setup packaging\windows\deciplain.iss
 ;
 ; BundleDir is the folder made by packaging/windows/build_bundle.py (Deciplain + its own Python). No administrator
 ; rights: everything goes to %LOCALAPPDATA%\Programs\Deciplain. User data lives in %LOCALAPPDATA%\Deciplain and is kept
@@ -14,7 +14,7 @@
   #error Pass /DBundleDir=<folder made by build_bundle.py>
 #endif
 #ifndef AppNumVersion
-  ; Four numbers for Windows file metadata: 0.1.0-rc.2 -> 0.1.0.2, a final 0.1.0 -> 0.1.0.1000 (set by the workflow).
+  ; Four numbers for Windows file metadata: 0.1.0-rc.3 -> 0.1.0.3, a final 0.1.0 -> 0.1.0.1000 (set by the workflow).
   #define AppNumVersion "0.0.0.0"
 #endif
 #ifndef OutputDir

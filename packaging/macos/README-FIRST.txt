@@ -7,8 +7,10 @@ Deciplain for macOS is experimental
 3. Deciplain opens its window in Google Chrome, Microsoft Edge, Brave, Chromium or Firefox. Safari cannot be used
    for the app window.
 
-What is not available on macOS yet: running coding agents and applying AI-written code changes (they need a sandbox,
-and Deciplain never runs them without one), and signing in to coding-agent accounts from Deciplain.
+This build has passed automated checks on GitHub's macOS machines, but it has not been verified on real Macs.
+AI-written code changes are checked in a macOS sandbox before they are applied. Coding agents (Codex, Claude Code,
+Antigravity) and signing in to them are an experiment: no signed-in run has been tested yet. Known limits:
+https://deciplain.boussen.me/reference/platform-support/
 
 Your projects, settings and history are kept in ~/Library/Application Support/Deciplain, and your keys in the
 macOS Keychain. Removing the app keeps them.
