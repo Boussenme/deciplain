@@ -43,6 +43,7 @@ import queue
 import re
 import shutil
 import signal
+import sys
 import subprocess
 import tempfile
 import threading
@@ -69,6 +70,7 @@ from integration.project_verifier import (
 )
 from integration.workflow_engine import redact_incident_text
 from backend.platform_support.processes import detached_popen_kwargs, kill_signal, signal_process_group
+from backend.platform_support import LINUX, host_platform
 from backend.platform_support.sandbox import EXTERNAL_AGENTS, isolation_backend, unisolated_test_runs_allowed
 
 # Executors in the order they were added; also the conservative default preference order.
@@ -1160,7 +1162,8 @@ def build_bwrap_isolated_argv(
       - Host `/tmp` is masked with a fresh `--tmpfs /tmp`.
       - Environment is wiped with `--clearenv` and reconstructed from an explicit minimal allowlist.
     """
-    isolation_backend(EXTERNAL_AGENTS)  # refused where no sandbox exists for coding agents (today: anything but Linux)
+    if isolation_backend(EXTERNAL_AGENTS) != "bubblewrap":  # refused where agents may not run; elsewhere not bubblewrap
+        raise RuntimeError("BWRAP_UNAVAILABLE: bubblewrap exists on Linux only; use build_isolated_agent_argv.")
     bwrap_bin = shutil.which("bwrap")
     if not bwrap_bin:
         raise RuntimeError(
@@ -1235,6 +1238,60 @@ def build_bwrap_isolated_argv(
 
     cmd.extend(str(a) for a in inner_argv)
     return cmd
+
+
+def agent_paths_are_virtual() -> bool:
+    """bubblewrap shows the agent its folders at fixed paths (/workspace, /agent_out, /agent_home); the Windows and
+    macOS sandboxes have no separate file-system view, so the agent there is given the host paths."""
+    return host_platform() == LINUX
+
+
+def build_isolated_agent_argv(
+    *,
+    inner_argv: Sequence[str],
+    agent_kind: str,
+    staging_dir: Path,
+    output_dir: Path,
+    isolated_agent_home: Path,
+    binary_path: Path,
+    extra_passthrough_env: Optional[Dict[str, str]] = None,
+) -> List[str]:
+    """The command that runs `inner_argv` in this system's coding-agent sandbox: bubblewrap on Linux
+    (build_bwrap_isolated_argv), else Deciplain's agent launcher (backend/platform_support/agent_sandbox.py) with the
+    same folders, given as host paths. Raises PlatformFeatureUnavailable where agents may not run, including when the
+    sandbox's isolation check has not passed: nothing ever runs without isolation."""
+    backend = isolation_backend(EXTERNAL_AGENTS)
+    if backend == "bubblewrap":
+        return build_bwrap_isolated_argv(inner_argv=inner_argv, agent_kind=agent_kind, staging_dir=staging_dir,
+                                         output_dir=output_dir, isolated_agent_home=isolated_agent_home,
+                                         binary_path=binary_path, extra_passthrough_env=extra_passthrough_env)
+    from backend.platform_support import agent_sandbox
+
+    platform = "windows" if backend == "appcontainer" else "macos"
+    inner = [str(a) for a in inner_argv]
+    readable: List[str] = []
+    if inner and inner[0] == str(binary_path):
+        prefix, readable = agent_sandbox.program_folders(Path(binary_path), platform)
+        inner = prefix + inner[1:]
+    private = Path(output_dir).parent / "agent_private"  # removed with the run's folder
+    sub = EXTERNAL_AGENT_SANDBOX_HOME_SUBDIRS[agent_kind]
+    extra: Dict[str, str] = {}
+    if agent_kind == "codex":
+        extra["CODEX_HOME"] = str(isolated_agent_home)
+    elif agent_kind == "claude_code":
+        extra["CLAUDE_CONFIG_DIR"] = str(isolated_agent_home)
+    if not sub:  # antigravity: its private profile is the home
+        extra["HOME"] = str(isolated_agent_home)
+        if platform == "windows":
+            extra["USERPROFILE"] = str(isolated_agent_home)
+    for k, v in sorted((extra_passthrough_env or {}).items()):
+        if k.startswith("MOCK_") or k == "RES_OPTIONS":  # as for bubblewrap: test flags and resolver timing only
+            extra[k] = str(v)
+    path_dirs = list(dict.fromkeys(str(Path(f)) for f in [str(Path(inner[0]).parent)] if inner and Path(inner[0]).is_absolute()))
+    env = agent_sandbox.agent_env(platform=platform, private=str(private), path_dirs=path_dirs, extra=extra)
+    return agent_sandbox.launcher_argv(argv=inner, cwd=str(staging_dir), env=env, readable=readable,
+                                       writable=[str(staging_dir), str(output_dir), str(isolated_agent_home)],
+                                       private=str(private))
 
 
 def _hash_workspace_tree(
@@ -1524,7 +1581,7 @@ class ExternalAgentController:
             out_p.mkdir(mode=0o700)
             inner = [bin_str, *[str(a) for a in args]]
             if self.require_bwrap_isolation:
-                argv = build_bwrap_isolated_argv(inner_argv=inner, agent_kind=agent_kind, staging_dir=ws_p, output_dir=out_p,
+                argv = build_isolated_agent_argv(inner_argv=inner, agent_kind=agent_kind, staging_dir=ws_p, output_dir=out_p,
                                                  isolated_agent_home=iso_home, binary_path=Path(bin_str),
                                                  extra_passthrough_env=self._status_check_env())
                 return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
@@ -1609,7 +1666,7 @@ class ExternalAgentController:
             else:
                 inner = [bin_str, "login", "status"] if agent_kind == "codex" else [bin_str, "auth", "status"]
             argv = (
-                build_bwrap_isolated_argv(
+                build_isolated_agent_argv(
                     inner_argv=inner,
                     agent_kind=agent_kind,
                     staging_dir=ws_p,
@@ -1719,6 +1776,9 @@ class ExternalAgentController:
             ws_p.mkdir(mode=0o700)
             out_p.mkdir(mode=0o700)
             (ws_p / "staged_ok.txt").write_text("ok\n", encoding="utf-8")
+            virtual = agent_paths_are_virtual()
+            ws_shown = "/workspace/staged_ok.txt" if virtual else str(ws_p / "staged_ok.txt")
+            python_shown = "python3" if virtual else sys.executable
             script = (
                 "import json, os, pathlib, subprocess; "
                 f"paths = {json.dumps(probe_list)}; "
@@ -1727,10 +1787,10 @@ class ExternalAgentController:
                 "\nfor p in paths:\n"
                 "  try:\n    pathlib.Path(p).read_bytes(); read_ok[p] = True\n"
                 "  except Exception:\n    read_ok[p] = False\n"
-                "print(json.dumps({'exists': vis, 'readable': read_ok, 'workspace_visible': pathlib.Path('/workspace/staged_ok.txt').exists(), 'env_keys': sorted(os.environ.keys())}))"
+                f"print(json.dumps({{'exists': vis, 'readable': read_ok, 'workspace_visible': pathlib.Path({str(ws_shown)!r}).exists(), 'env_keys': sorted(os.environ.keys())}}))"
             )
-            argv = build_bwrap_isolated_argv(
-                inner_argv=["python3", "-c", script],
+            argv = build_isolated_agent_argv(
+                inner_argv=[python_shown, "-c", script],
                 agent_kind=agent_kind,
                 staging_dir=ws_p,
                 output_dir=out_p,
@@ -2130,9 +2190,10 @@ class ExternalAgentController:
                 dest_p.parent.mkdir(parents=True, exist_ok=True)
                 dest_p.write_text(content, encoding="utf-8")
 
-        effective_staging_arg = Path("/workspace") if self.require_bwrap_isolation else staging_dir
+        virtual_paths = self.require_bwrap_isolation and agent_paths_are_virtual()
+        effective_staging_arg = Path("/workspace") if virtual_paths else staging_dir
         effective_last_msg_arg = (
-            Path("/agent_out/last_message.txt") if self.require_bwrap_isolation else host_last_message_file
+            Path("/agent_out/last_message.txt") if virtual_paths else host_last_message_file
         )
 
         # Build strict adapter argv + stdin prompt (ZERO shell=True!)
@@ -2148,7 +2209,7 @@ class ExternalAgentController:
         if self.require_bwrap_isolation:
             iso_home = self._prepare_isolated_agent_home(agent_kind, run_account, refresh_host_copy=not self.require_subscription_auth)
             mock_env_passthrough = {k: v for k, v in os.environ.items() if k.startswith("MOCK_")}
-            argv = build_bwrap_isolated_argv(
+            argv = build_isolated_agent_argv(
                 inner_argv=inner_argv,
                 agent_kind=agent_kind,
                 staging_dir=staging_dir,

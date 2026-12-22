@@ -8,8 +8,10 @@ The profile allows only what Python needs to run the project's tests:
   - no network at all (local or internet, IP or Unix sockets), no access to other processes (signals and process
     inspection only within the same sandbox), no services (mach-lookup) and no user files.
 Children inherit the sandbox. Each run gets a new session; on time-out or exit its whole process group is ended.
-Resource limits: CPU time, file size, open files, no core dumps. macOS does not enforce an address-space limit or a
-per-run process limit the way Linux does; that is a documented difference, not hidden.
+Resource limits, enforced by the kernel: CPU time, file size, open files, no core dumps, and processes: macOS counts
+processes per user, so a run may start at most ACTIVE_PROCESSES more than the user had when it began (fork then fails
+with EAGAIN; the user's other programs are not limited). macOS refuses address-space and data limits for ordinary
+processes, so memory is not limited by the kernel here; that is a documented difference, not hidden.
 
 `sandbox-exec` is marked deprecated by Apple but is present and enforced on current macOS (the kernel's Sandbox
 policy, which Apple's own apps and browsers use). `isolation_problems` starts a probe in exactly this sandbox before
@@ -31,6 +33,7 @@ from typing import Dict, List, Sequence, Tuple
 NAME = "seatbelt"
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 LIMITS = {"RLIMIT_CPU": 900, "RLIMIT_FSIZE": 268435456, "RLIMIT_NOFILE": 1024, "RLIMIT_CORE": 0}
+ACTIVE_PROCESSES = 64  # as the Windows Job Object
 _SYSTEM_READ = ("/System", "/usr/lib", "/usr/share", "/private/var/db/timezone", "/private/var/db/dyld",
                 "/Library/Apple/System/Library", "/Library/Preferences/Logging")
 _SYSTEM_LITERALS = ("/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/private/etc/localtime",
@@ -60,9 +63,10 @@ def runtime_folders() -> List[str]:
     return out
 
 
-def profile(read_only: Sequence[str], writable: Sequence[str]) -> str:
-    """The Seatbelt profile for one run. Paths must already be resolved (Seatbelt matches real paths)."""
-    runtime = runtime_folders()
+def profile(read_only: Sequence[str], writable: Sequence[str], executable: Sequence[str] = ()) -> str:
+    """The Seatbelt profile for one run. Paths must already be resolved (Seatbelt matches real paths). `executable`:
+    more folders whose programs may run (a coding agent's own); model-written code gets none."""
+    runtime = [*runtime_folders(), *executable]
     reads = " ".join(f"(subpath {_q(p)})" for p in (*_SYSTEM_READ, *runtime, *read_only, *writable))
     lits = " ".join(f"(literal {_q(p)})" for p in _SYSTEM_LITERALS)
     execs = " ".join(f"(subpath {_q(p)})" for p in (*_EXEC, *runtime))
@@ -110,14 +114,37 @@ def _program(argv: Sequence[str]) -> List[str]:
     return argv
 
 
-def _limits() -> None:
-    import resource
+def user_process_count() -> int:
+    """How many processes this user (real uid, as RLIMIT_NPROC counts them) has now, from the kernel's own list."""
+    import ctypes
 
-    for name, value in LIMITS.items():
-        lim = getattr(resource, name)
-        soft, hard = resource.getrlimit(lim)
-        new = value if hard == resource.RLIM_INFINITY else min(value, hard)
-        resource.setrlimit(lim, (new, new))
+    libproc = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+    PROC_RUID_ONLY = 5
+    uid = os.getuid()
+    need = libproc.proc_listpids(PROC_RUID_ONLY, uid, None, 0)
+    if need <= 0:
+        raise SandboxError("cannot count this user's processes")
+    buf = (ctypes.c_int * (need // ctypes.sizeof(ctypes.c_int) + 128))()
+    got = libproc.proc_listpids(PROC_RUID_ONLY, uid, buf, ctypes.sizeof(buf))
+    if got <= 0:
+        raise SandboxError("cannot count this user's processes")
+    return sum(1 for i in range(got // ctypes.sizeof(ctypes.c_int)) if buf[i] > 0)
+
+
+def _limit_values(process_count: int) -> Dict[str, int]:
+    return {**LIMITS, "RLIMIT_NPROC": process_count + ACTIVE_PROCESSES}
+
+
+def _limits_for(values: Dict[str, int]):
+    def apply() -> None:  # runs in the child between fork and exec: only setrlimit, nothing that could block
+        import resource
+
+        for name, value in values.items():
+            lim = getattr(resource, name)
+            soft, hard = resource.getrlimit(lim)
+            new = value if hard == resource.RLIM_INFINITY else min(value, hard)
+            resource.setrlimit(lim, (new, new))
+    return apply
 
 
 def _drain(stream, sink: List[bytes]):
@@ -162,7 +189,7 @@ def run(binds, argv, timeout, chdir="/work", env=None):
         cmd = [SANDBOX_EXEC, "-p", profile(ro, rw), *[_translate(a, mapping) for a in _program(argv)]]
         p = subprocess.Popen(cmd, cwd=_translate(chdir, mapping), env=full_env, stdin=subprocess.DEVNULL,
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
-                             preexec_fn=_limits)
+                             preexec_fn=_limits_for(_limit_values(user_process_count())))
         out_chunks: List[bytes] = []
         err_chunks: List[bytes] = []
         readers = [_drain(p.stdout, out_chunks), _drain(p.stderr, err_chunks)]
@@ -182,6 +209,132 @@ def run(binds, argv, timeout, chdir="/work", env=None):
                 "stderr": err.decode("utf-8", "replace"), "timed_out": timed_out, "pid": p.pid}
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+# ---------------------------------------------------------------- coding agents (started by agent_sandbox.py)
+
+AGENT_PROCESSES = 256
+# On top of the model-code profile: outbound connections to the internet, name lookups through the system's resolver and
+# certificate checks; then connections to this computer refused again (Seatbelt applies the last rule that matches, so
+# the refusal must come after the allowance). Still no keychain: the keychain services (securityd, secd) are never
+# looked up, and no user folder is readable.
+_AGENT_NETWORK = (
+    '(allow network-outbound (remote ip "*:*"))',
+    '(deny network-outbound (remote ip "localhost:*"))',
+    '(allow network-outbound (literal "/private/var/run/mDNSResponder"))',
+    '(allow mach-lookup (global-name "com.apple.dnssd.service") (global-name "com.apple.trustd")'
+    ' (global-name "com.apple.trustd.agent") (global-name "com.apple.SystemConfiguration.configd"))',
+    '(allow system-socket)',
+    '(allow file-read* (subpath "/private/etc/ssl") (literal "/private/etc/hosts") (literal "/private/etc/resolv.conf")'
+    ' (literal "/private/var/run/resolv.conf") (literal "/private/etc/services") (literal "/private/etc/protocols"))',
+)
+
+
+def agent_profile(readable: Sequence[str], writable: Sequence[str]) -> str:
+    """The Seatbelt profile for one coding-agent run: `readable` folders hold the agent's program (read and run),
+    `writable` its workspace, output, sign-in folder and private home."""
+    return profile(readable, writable, executable=readable) + "\n".join(_AGENT_NETWORK) + "\n"
+
+
+def _libsandbox():
+    """sandbox_check(pid, operation, filter type, ...) and the flag that keeps a check out of the system log.
+    sandbox_check is variadic: only its three fixed arguments are declared, so ctypes passes the path as a variadic
+    argument (on Apple silicon those go on the stack, not in registers). SANDBOX_CHECK_NO_REPORT is an exported
+    variable of the system's sandbox library, not a constant."""
+    import ctypes
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    fn = libc.sandbox_check
+    fn.restype = ctypes.c_int
+    fn.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int]
+    try:
+        no_report = ctypes.c_int.in_dll(libc, "SANDBOX_CHECK_NO_REPORT").value
+    except ValueError:
+        no_report = 0
+    return fn, no_report
+
+
+_SANDBOX_FILTER_PATH = 1
+
+
+def _user_pids() -> List[int]:
+    import ctypes
+
+    libproc = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+    uid = os.getuid()
+    need = libproc.proc_listpids(5, uid, None, 0)  # PROC_RUID_ONLY
+    if need <= 0:
+        return []
+    buf = (ctypes.c_int * (need // ctypes.sizeof(ctypes.c_int) + 128))()
+    got = libproc.proc_listpids(5, uid, buf, ctypes.sizeof(buf))
+    return [buf[i] for i in range(max(0, got) // ctypes.sizeof(ctypes.c_int)) if buf[i] > 0]
+
+
+def run_processes(marker: str) -> List[int]:
+    """This user's processes that belong to the run whose private folder is `marker`, wherever they moved (a new
+    session or process group does not hide them): they are under Seatbelt, and their profile lets them read `marker`,
+    which no other profile names. A process outside any sandbox is never counted."""
+    import ctypes
+
+    check, no_report = _libsandbox()
+    me = os.getpid()
+    path = ctypes.c_char_p(os.fsencode(marker))
+    out = []
+    for pid in _user_pids():
+        if pid == me:
+            continue
+        try:
+            if check(pid, None, 0) != 1:  # not sandboxed
+                continue
+            if check(pid, b"file-read-data", _SANDBOX_FILTER_PATH | no_report, path) == 0:
+                out.append(pid)
+        except OSError:
+            continue
+    return out
+
+
+def end_run_processes(marker: str, rounds: int = 20) -> int:
+    """Ends every process of the run (see run_processes). Returns how many were ended."""
+    import time
+
+    ended = 0
+    for _ in range(rounds):
+        pids = run_processes(marker)
+        if not pids:
+            break
+        for pid in pids:
+            try:
+                os.kill(pid, signal.SIGKILL)
+                ended += 1
+            except (ProcessLookupError, PermissionError):
+                pass
+        time.sleep(0.05)
+    return ended
+
+
+def run_agent_attached(argv: Sequence[str], cwd: str, env: Dict[str, str], readable: Sequence[str],
+                       writable: Sequence[str], marker: str) -> int:
+    """Runs a coding agent under agent_profile with this process's own input, output and error, in this process
+    group (so stopping the group stops the agent), and returns its exit code. `marker` is the run's private folder (one
+    of `writable`): when the agent ends, or this process is asked to stop, every process of the run is ended, including
+    any that left the process group."""
+    if not available():
+        raise SandboxError("sandbox-exec is not available on this Mac")
+    prof = agent_profile([str(Path(p).resolve()) for p in readable], [str(Path(p).resolve()) for p in writable])
+    values = {"RLIMIT_CORE": 0, "RLIMIT_NPROC": user_process_count() + AGENT_PROCESSES}
+    resolved_marker = str(Path(marker).resolve())
+
+    def stop(signum, _frame):
+        end_run_processes(resolved_marker)
+        os._exit(128 + signum)
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(sig, stop)
+    p = subprocess.Popen([SANDBOX_EXEC, "-p", prof, *argv], cwd=cwd, env=env, preexec_fn=_limits_for(values))
+    try:
+        code = p.wait()
+    finally:
+        end_run_processes(resolved_marker)
+    return code if code >= 0 else 128 - code
 
 
 _PROBE = r"""

@@ -567,15 +567,19 @@ class SandboxStillRefusedTests(unittest.TestCase):
                     for purpose in (sandbox.CANDIDATE_CODE, sandbox.EXTERNAL_AGENTS):
                         with self.assertRaises(ps.PlatformFeatureUnavailable):
                             sandbox.isolation_backend(purpose)
-                # Coding agents stay refused even where a native sandbox for model-written code exists.
-                with mock.patch.object(sandbox, "_native_module", return_value=object()):
+                # Coding agents stay refused where a native sandbox exists but the agent sandbox's own isolation check
+                # does not pass (here: the system is only simulated, so the launcher refuses and the check fails).
+                from backend.platform_support import agent_sandbox
+
+                with mock.patch.object(sandbox, "_native_module", return_value=object()), \
+                        mock.patch.dict(agent_sandbox._checked, {"ok": False}):
                     with self.assertRaises(ps.PlatformFeatureUnavailable):
                         sandbox.isolation_backend(sandbox.EXTERNAL_AGENTS)
                 feats = {f["feature"]: f for f in capabilities.capabilities()}
                 # X5 adds the Windows and macOS sandboxes for model-written code; they still refuse to run where
-                # the system itself is only simulated (here), and coding agents stay refused.
+                # the system itself is only simulated (here); coding agents (X6) also need their own isolation check to pass.
                 self.assertTrue(feats["sandbox_candidate_code"]["implemented"])
-                self.assertFalse(feats["sandbox_external_agents"]["implemented"])
+                self.assertTrue(feats["sandbox_external_agents"]["implemented"])  # X6, behind its isolation check
                 self.assertEqual(feats["credential_store"]["evidence"], ["simulated"])
 
 

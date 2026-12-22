@@ -41,6 +41,13 @@ PROFILE_PREFIX = "Deciplain.Sandbox."
 MEMORY_LIMIT = 2 * 1024 ** 3   # per process, as bubblewrap's --as
 ACTIVE_PROCESSES = 64
 CPU_SECONDS = 900             # per process, as --cpu
+INTERNET_CLIENT = "S-1-15-3-1"  # the internetClient capability: outbound internet, never loopback or the local network
+# Coding agents (agent_sandbox.py): their own profiles, a capability that may read the agent's program folders, and
+# limits for long runs of a real program rather than a test: more processes, larger memory, no per-process CPU limit.
+AGENT_PROFILE_PREFIX = "Deciplain.Agent."
+AGENT_CAPABILITY = "deciplainAgentRuntime"
+AGENT_PROCESSES = 256
+AGENT_MEMORY_LIMIT = 8 * 1024 ** 3
 
 _IS_WINDOWS = os.name == "nt"
 if _IS_WINDOWS:
@@ -107,6 +114,7 @@ if _IS_WINDOWS:
                        ctypes.POINTER(PSID))
     _free_sid = _sig(_adv.FreeSid, ctypes.c_void_p, PSID)
     _sid_to_str = _sig(_adv.ConvertSidToStringSidW, wintypes.BOOL, PSID, ctypes.POINTER(wintypes.LPWSTR))
+    _str_to_sid = _sig(_adv.ConvertStringSidToSidW, wintypes.BOOL, wintypes.LPCWSTR, ctypes.POINTER(PSID))
     _local_free = _sig(_k32.LocalFree, ctypes.c_void_p, ctypes.c_void_p)
     _derive_caps = _sig(_kb.DeriveCapabilitySidsFromName, wintypes.BOOL, wintypes.LPCWSTR,
                         ctypes.POINTER(ctypes.POINTER(PSID)), ctypes.POINTER(wintypes.DWORD),
@@ -187,11 +195,12 @@ def _sid_string(sid) -> str:
         _local_free(out)
 
 
-def runtime_capability_sid() -> Tuple[Any, str]:
-    """(SID pointer, string) of the capability that lets Deciplain's sandboxes read the Python runtime."""
+def runtime_capability_sid(name: str = RUNTIME_CAPABILITY) -> Tuple[Any, str]:
+    """(SID pointer, string) of the capability that lets Deciplain's sandboxes read the Python runtime (or, with
+    AGENT_CAPABILITY, a coding agent's program folders)."""
     groups, ngroups = ctypes.POINTER(PSID)(), wintypes.DWORD()
     caps, ncaps = ctypes.POINTER(PSID)(), wintypes.DWORD()
-    if not _derive_caps(RUNTIME_CAPABILITY, ctypes.byref(groups), ctypes.byref(ngroups), ctypes.byref(caps),
+    if not _derive_caps(name, ctypes.byref(groups), ctypes.byref(ngroups), ctypes.byref(caps),
                         ctypes.byref(ncaps)) or ncaps.value < 1:
         raise SandboxError(f"DeriveCapabilitySidsFromName failed ({ctypes.get_last_error()})")
     for i in range(ngroups.value):
@@ -243,8 +252,8 @@ def prepare_runtime() -> str:
 class _AppContainer:
     """A fresh AppContainer profile for one run, deleted afterwards."""
 
-    def __init__(self) -> None:
-        self.name = PROFILE_PREFIX + uuid.uuid4().hex[:20]
+    def __init__(self, prefix: str = PROFILE_PREFIX) -> None:
+        self.name = prefix + uuid.uuid4().hex[:20]
         self.sid = PSID()
         hr = _create_profile(self.name, "Deciplain sandbox", "Runs model-written code for Deciplain, isolated",
                              None, 0, ctypes.byref(self.sid))
@@ -296,15 +305,18 @@ def _reader(handle, sink: List[bytes]) -> threading.Thread:
     return t
 
 
-def _new_job():
+def _new_job(*, processes: int = ACTIVE_PROCESSES, cpu_seconds: Optional[int] = CPU_SECONDS,
+             memory: int = MEMORY_LIMIT):
+    """A Job Object that kills every process in it when its last handle closes, with these per-run limits.
+    `cpu_seconds` None: no per-process CPU-time limit (coding agents; their run has a time limit of its own)."""
     job = _create_job(None, None)
     if not job:
         raise SandboxError(f"CreateJobObjectW failed ({ctypes.get_last_error()})")
     info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
-    info.BasicLimitInformation.LimitFlags = JOB_LIMITS
-    info.BasicLimitInformation.ActiveProcessLimit = ACTIVE_PROCESSES
-    info.BasicLimitInformation.PerProcessUserTimeLimit = CPU_SECONDS * 10_000_000
-    info.ProcessMemoryLimit = MEMORY_LIMIT
+    info.BasicLimitInformation.LimitFlags = JOB_LIMITS if cpu_seconds is not None else JOB_LIMITS & ~0x00000002
+    info.BasicLimitInformation.ActiveProcessLimit = processes
+    info.BasicLimitInformation.PerProcessUserTimeLimit = (cpu_seconds or 0) * 10_000_000
+    info.ProcessMemoryLimit = memory
     if not _set_job(job, JobObjectExtendedLimitInformation, ctypes.byref(info), ctypes.sizeof(info)):
         raise SandboxError(f"SetInformationJobObject(limits) failed ({ctypes.get_last_error()})")
     ui = wintypes.DWORD(JOB_UI_LIMITS)
@@ -313,20 +325,36 @@ def _new_job():
     return job
 
 
-def _spawn(container: _AppContainer, cap_sid, argv: Sequence[str], cwd: str, env: Dict[str, str],
-           timeout: float) -> Dict[str, Any]:
-    caps = (SID_AND_ATTRIBUTES * 1)(SID_AND_ATTRIBUTES(cap_sid, SE_GROUP_ENABLED))
-    sc = SECURITY_CAPABILITIES(container.sid, caps, 1, 0)
-    job = _new_job()
-    out_r, out_w = _pipe()
-    err_r, err_w = _pipe()
-    nul = _create_file("NUL", 0x80000000, 3, None, 3, 0, None)  # GENERIC_READ, share read|write, OPEN_EXISTING
-    _set_handle_info(nul, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT)
+def _well_known_sids(texts: Sequence[str]) -> List[Any]:
+    out: List[Any] = []
+    for text in texts:
+        sid = PSID()
+        if not _str_to_sid(text, ctypes.byref(sid)):
+            for s in out:
+                _local_free(s)
+            raise SandboxError(f"ConvertStringSidToSidW({text}) failed ({ctypes.get_last_error()})")
+        out.append(sid)
+    return out
+
+
+def _create_suspended(container: _AppContainer, cap_sid, extra_capabilities: Sequence[str], argv: Sequence[str],
+                      cwd: str, env: Dict[str, str], job, std: Sequence[Any]):
+    """Creates `argv`'s process, suspended, in `container` and `job`, with `std` (input, output, error handles, made
+    inheritable here) as its only inherited handles. Returns its PROCESS_INFORMATION."""
+    extra = _well_known_sids(extra_capabilities)
+    sids = [cap_sid, *extra]
+    caps = (SID_AND_ATTRIBUTES * len(sids))(*(SID_AND_ATTRIBUTES(s, SE_GROUP_ENABLED) for s in sids))
+    sc = SECURITY_CAPABILITIES(container.sid, caps, len(sids), 0)
+    unique: List[Any] = []
+    for h in std:
+        _set_handle_info(h, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT)
+        if not any(int(h or 0) == int(u or 0) for u in unique):  # the list must not name a handle twice
+            unique.append(h)
     size = SIZE_T()
     _init_attrs(None, 3, 0, ctypes.byref(size))
     attrs = ctypes.create_string_buffer(size.value)
     pi = PROCESS_INFORMATION()
-    handles = (wintypes.HANDLE * 3)(nul, out_w, err_w)
+    handles = (wintypes.HANDLE * len(unique))(*unique)
     jobs = (wintypes.HANDLE * 1)(job)
     try:
         if not _init_attrs(attrs, 3, 0, ctypes.byref(size)):
@@ -339,7 +367,7 @@ def _spawn(container: _AppContainer, cap_sid, argv: Sequence[str], cwd: str, env
         si = STARTUPINFOEXW()
         si.StartupInfo.cb = ctypes.sizeof(si)
         si.StartupInfo.dwFlags = STARTF_USESTDHANDLES
-        si.StartupInfo.hStdInput, si.StartupInfo.hStdOutput, si.StartupInfo.hStdError = nul, out_w, err_w
+        si.StartupInfo.hStdInput, si.StartupInfo.hStdOutput, si.StartupInfo.hStdError = std
         si.lpAttributeList = ctypes.cast(attrs, ctypes.c_void_p)
         cmdline = ctypes.create_unicode_buffer(_quote(argv))
         block = _env_block(env)
@@ -349,6 +377,32 @@ def _spawn(container: _AppContainer, cap_sid, argv: Sequence[str], cwd: str, env
             raise SandboxError(f"CreateProcessW in the AppContainer failed ({ctypes.get_last_error()})")
     finally:
         _delete_attrs(attrs)
+        for s in extra:  # the new process's token holds its own copy
+            _local_free(s)
+    return pi
+
+
+def _open_nul():
+    nul = _create_file("NUL", 0x80000000, 3, None, 3, 0, None)  # GENERIC_READ, share read|write, OPEN_EXISTING
+    if not nul or int(nul) == -1:
+        raise SandboxError(f"could not open NUL ({ctypes.get_last_error()})")
+    return nul
+
+
+def _spawn(container: _AppContainer, cap_sid, argv: Sequence[str], cwd: str, env: Dict[str, str],
+           timeout: float, extra_capabilities: Sequence[str] = ()) -> Dict[str, Any]:
+    job = _new_job()
+    out_r, out_w = _pipe()
+    err_r, err_w = _pipe()
+    nul = _open_nul()
+    try:
+        pi = _create_suspended(container, cap_sid, extra_capabilities, argv, cwd, env, job, (nul, out_w, err_w))
+    except BaseException:
+        _close(job)
+        _close(out_r)
+        _close(err_r)
+        raise
+    finally:
         _close(out_w)
         _close(err_w)
         _close(nul)
@@ -455,7 +509,11 @@ _load_next()
 
 def run(binds, argv, timeout, chdir="/work", env=None):
     """Runs `argv` in a new AppContainer and Job Object. `binds` are (host folder, virtual path, writable) as for
-    bubblewrap; virtual paths in argv, chdir and env are translated to the host folders."""
+    bubblewrap; virtual paths in argv, chdir and env are translated to the host folders. No network at all."""
+    return _run(binds, argv, timeout, chdir, env, ())
+
+
+def _run(binds, argv, timeout, chdir, env, extra_capabilities: Sequence[str]):
     if not available():
         raise SandboxError("the Windows sandbox needs Windows 10 version 1607 or later")
     cap_sid, _ = runtime_capability_sid()
@@ -481,10 +539,81 @@ def run(binds, argv, timeout, chdir="/work", env=None):
         full_env["PYTHONPATH"] = os.pathsep.join(p for p in (str(compat), full_env.get("PYTHONPATH", "")) if p)
         cmd = [_translate(a, mapping) for a in _program(argv)]
         cwd = _translate(chdir, mapping)
-        return _spawn(container, cap_sid, cmd, cwd, full_env, timeout)
+        return _spawn(container, cap_sid, cmd, cwd, full_env, timeout, extra_capabilities)
     finally:
         container.close()
         shutil.rmtree(work, ignore_errors=True)
+
+
+# ---------------------------------------------------------------- coding agents (started by agent_sandbox.py)
+
+def _remove_entry(path: Path, sid: str) -> None:
+    exe = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "icacls.exe"
+    subprocess.run([str(exe), str(path), "/remove:g", f"*{sid}", "/T", "/C", "/Q"], capture_output=True, text=True,
+                   timeout=600)
+
+
+def _std_handles() -> List[Any]:
+    get = _sig(_k32.GetStdHandle, wintypes.HANDLE, wintypes.DWORD)
+    out = []
+    for n in (-10, -11, -12):  # STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE
+        h = get(n & 0xFFFFFFFF)
+        out.append(h if h and int(h) != -1 else None)
+    return out
+
+
+def run_agent_attached(argv: Sequence[str], cwd: str, env: Dict[str, str], readable: Sequence[str],
+                       writable: Sequence[str]) -> int:
+    """Runs a coding agent in a new AppContainer with the internetClient capability and a Job Object, with this
+    process's own input, output and error, and returns its exit code. The container may read `readable` (the agent's
+    program folders, through AGENT_CAPABILITY, granted once) and change `writable` (granted to this run's container
+    only, and taken back afterwards). When this process ends, by any means, the job's last handle closes and every
+    process of the run ends with it."""
+    if not available():
+        raise SandboxError("the Windows sandbox needs Windows 10 version 1607 or later")
+    cap_sid, _ = runtime_capability_sid()
+    prepare_runtime()
+    agent_sid, agent_sid_str = runtime_capability_sid(AGENT_CAPABILITY)
+    for folder in readable:
+        fp = Path(folder)
+        if fp.exists() and not _has_entry(fp, agent_sid_str):
+            _icacls(fp, agent_sid_str, "RX")
+    container = _AppContainer(AGENT_PROFILE_PREFIX)
+    granted: List[Path] = []
+    job = None
+    try:
+        if env.get("LOCALAPPDATA"):  # see _base_env: Windows moves LOCALAPPDATA, TEMP and TMP below this folder
+            (Path(env["LOCALAPPDATA"]) / "Packages" / container.name.lower() / "AC" / "Temp").mkdir(parents=True,
+                                                                                               exist_ok=True)
+        for folder in writable:
+            fp = Path(folder)
+            _icacls(fp, container.sid_string, "M")
+            granted.append(fp)
+        job = _new_job(processes=AGENT_PROCESSES, cpu_seconds=None, memory=AGENT_MEMORY_LIMIT)
+        std = _std_handles()
+        nul = _open_nul()
+        std = [h if h is not None else nul for h in std]
+        try:
+            pi = _create_suspended(container, cap_sid, (INTERNET_CLIENT, agent_sid_str), list(argv), cwd, env, job,
+                                   std)
+        finally:
+            _close(nul)
+        try:
+            _resume(pi.hThread)
+            _wait(pi.hProcess, INFINITE)
+            code = wintypes.DWORD()
+            _exit_code(pi.hProcess, ctypes.byref(code))
+            return int(code.value)
+        finally:
+            _close(pi.hThread)
+            _close(pi.hProcess)
+    finally:
+        if job:
+            _terminate_job(job, 1)  # anything the agent started and left behind
+            _close(job)
+        for fp in granted:
+            _remove_entry(fp, container.sid_string)
+        container.close()
 
 
 # ---------------------------------------------------------------- proof that it isolates
@@ -598,7 +727,7 @@ def remove_leftover_profiles() -> int:
                 try:
                     with winreg.OpenKey(k, sid) as sk:
                         moniker = winreg.QueryValueEx(sk, "Moniker")[0]
-                    if str(moniker).startswith(PROFILE_PREFIX):
+                    if str(moniker).startswith((PROFILE_PREFIX, AGENT_PROFILE_PREFIX)):
                         names.append(moniker)
                 except OSError:
                     continue

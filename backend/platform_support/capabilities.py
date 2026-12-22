@@ -23,8 +23,10 @@ _FEATURES: Dict[str, Dict[str, Tuple[bool, str]]] = {
     "sandbox_candidate_code": {LINUX: (True, "bubblewrap"), MACOS: (True, "Seatbelt (sandbox-exec)"),
                                WINDOWS: (True, "AppContainer + Job Object")},
     "sandbox_external_agents": {LINUX: (True, "bubblewrap"),
-                                MACOS: (False, "Seatbelt with network: designed, waits for a real-agent test"),
-                                WINDOWS: (False, "AppContainer with internetClient: designed, waits for a real-agent test")},
+                                MACOS: (True, "Seatbelt with outbound internet, loopback refused, no keychain "
+                                              "(experimental: real-agent test pending)"),
+                                WINDOWS: (True, "AppContainer with internetClient and a Job Object "
+                                                "(experimental: real-agent test pending)")},
     "credential_store": {LINUX: (True, "Secret Service (KDE Wallet, GNOME Keyring)"), MACOS: (True, "login Keychain"),
                          WINDOWS: (True, "Windows Credential Manager")},
     "owner_only_files": {LINUX: (True, "POSIX permissions"), MACOS: (True, "POSIX permissions"),
