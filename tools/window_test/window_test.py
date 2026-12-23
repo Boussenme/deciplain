@@ -215,6 +215,27 @@ def window_checks(app: App, shots: Path, rounds: int) -> None:
     check("second_start_brings_same_window_back", rc == 0 and back and find() == hwnd and res.get("window") == "app"
           and ww.window_pid(find()) == pid, f"rc={rc} window={res.get('window')} engine={res.get('window_engine')} {err[-300:]}")
 
+    # opened again while the window is in front with an old page: after a server restart, and when the page's session is gone
+    app.run("--stop")
+    time.sleep(1)
+    sign_in = app.watch_sign_in()
+    rc, res, err = app.run()
+    signed = sign_in.result(15)
+    check("server_restarted_open_window_signs_in", rc == 0 and bool(signed) and find() == hwnd, f"{signed} s, rc={rc} {err[-300:]}")
+    time.sleep(2)
+    app.run("--stop")
+    sign_in = app.watch_sign_in()
+    app.run("--no-browser")  # a new server, and the window is not told: its page finds itself signed out
+    print(f"(page signed in without being told: {sign_in.result(17)})", flush=True)  # 17 s: that sign-in offer has expired
+    shot(shots, "2_signed_out_page")
+    sign_in = app.watch_sign_in()
+    rc, res, err = app.run()
+    signed = sign_in.result(15)
+    check("signed_out_open_window_signs_in", rc == 0 and bool(signed) and find() == hwnd and res["server"]["started_new"] is False,
+          f"{signed} s, rc={rc} {err[-300:]}")
+    time.sleep(1)
+    shot(shots, "2_signed_in_again")
+
     # size, maximise, full screen
     u.SetWindowPos(hwnd, None, 60, 40, 900, 640, 0x4)
     time.sleep(0.5)

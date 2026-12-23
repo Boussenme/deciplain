@@ -183,6 +183,13 @@ class LaunchTests(unittest.TestCase):
         self.assertEqual(self.events, ["window", "server", "ready", "arm window", "show 42"])
         self.assertEqual((res["window"], res["browser_launched"], res["chrome_argv"]), ("app", False, []))
 
+    def test_an_open_page_asks_the_address_the_interface_uses(self):
+        repo = Path(__file__).resolve().parents[1]
+        client = (repo / "frontend" / "src" / "orchestratorApi.ts").read_text(encoding="utf-8")
+        self.assertIn("const BASE = '/api/orchestrator';", client)
+        self.assertIn("('/auth/session',", client)
+        self.assertIn("fetch('/api/orchestrator/auth/session',", ww.SIGN_IN_AGAIN_SCRIPT)
+
     def test_without_the_runtime_a_browser_window_opens(self):
         res = self.launch(available=False)
         self.assertEqual(self.events, ["server", "arm browser", "browser"])

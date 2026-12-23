@@ -80,7 +80,11 @@ PROCESS_BROWSER_EXITED, PROCESS_RENDER_EXITED = 0, 1
 
 WM_DESTROY, WM_MOVE, WM_SIZE, WM_SETFOCUS, WM_PAINT, WM_CLOSE = 0x2, 0x3, 0x5, 0x7, 0xF, 0x10
 WM_ERASEBKGND, WM_ENDSESSION, WM_GETMINMAXINFO, WM_KEYDOWN, WM_DPICHANGED = 0x14, 0x16, 0x24, 0x100, 0x2E0
-WM_APP_SHOW = 0x8000 + 1  # from the launcher: load the page if it is not loaded, and come to the front
+WM_APP_SHOW = 0x8000 + 1  # from the launcher: come to the front and load the page, or let the open page sign in again
+# Run in the open page when Deciplain is started again. The page can be locked, have an expired session or
+# belong to a server that was restarted: then it loads again, which signs it in. A valid session leaves it as it is.
+SIGN_IN_AGAIN_SCRIPT = ("fetch('/api/orchestrator/auth/session',{cache:'no-store'}).then(r=>r.json())"
+                        ".then(s=>{if(s.authenticated===false)location.reload()}).catch(()=>{})")
 VK_F11 = 0x7A
 SW_SHOWNORMAL, SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED, SW_RESTORE = 1, 3, 2, 9
 WS_OVERLAPPEDWINDOW, WS_CLIPCHILDREN = 0x00CF0000, 0x02000000
@@ -589,10 +593,12 @@ class AppWindow:  # pragma: no cover - Windows only
             self._engine_dead, self._text = False, TEXT_STARTING
             user32.InvalidateRect(self.hwnd, None, True)
             self._start_engine()
-        elif self.webview is not None and not self._engine_dead and not self._show_page:
+        elif self.webview is not None and not self._show_page:
             self._text = TEXT_STARTING
             user32.InvalidateRect(self.hwnd, None, True)
             self.webview.call("Navigate", (wintypes.LPCWSTR, self.origin + "/"))
+        elif self.webview is not None:
+            self.webview.call("ExecuteScript", (wintypes.LPCWSTR, SIGN_IN_AGAIN_SCRIPT), (LPVOID, None))
 
     def _fit(self, *, minimized: bool = False) -> None:
         if not minimized:
