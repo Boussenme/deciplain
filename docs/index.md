@@ -71,9 +71,9 @@ signed project permissions. A change is applied only after your project's own te
 
 | Platform | Status |
 |---|---|
-| Linux (x86-64): Debian, Ubuntu, Fedora | Release candidate. The full feature set, including sandboxed coding agents. |
-| Windows 10 and 11 (64-bit) | <span class="dp-status-experimental">Experimental.</span> Conversation, planning, projects, providers, and AI-written code changes in a sandbox. No coding agents. |
-| macOS (Apple Silicon and Intel) | <span class="dp-status-experimental">Experimental.</span> Same scope as Windows, plus coding agents as an experiment: no signed-in run tested yet. |
+| Linux (x86-64): Debian, Ubuntu, Fedora | Release candidate. The full feature set, including sandboxed coding agents, in a browser window. |
+| Windows 10 and 11 (64-bit) | <span class="dp-status-experimental">Experimental.</span> Conversation, planning, projects, providers, and AI-written code changes in a sandbox, in a window of its own. No coding agents. |
+| macOS (Apple Silicon and Intel) | <span class="dp-status-experimental">Experimental.</span> Same scope as Windows in a browser window, plus coding agents as an experiment: no signed-in run tested yet. |
 
 What each status means, and what has been verified where: [Platform support](reference/platform-support.md).
 

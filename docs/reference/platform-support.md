@@ -21,14 +21,15 @@ kept in four separate kinds, and **only the last one counts as verification**:
 An *experimental* build has passed the automated CI checks but has not been verified on real desktops. Release notes
 say which checks each build passed.
 
-## Known limitations in 0.1.0-rc.3
+## Known limitations in 0.1.0-rc.4
 
 **Windows and macOS**
 
-- Checked on GitHub's hosted machines. On a real Windows PC there is one informal report so far (December 2026):
-  downloading, installing and starting 0.1.0-rc.3 worked without errors. It came without details of the computer or a
-  test report and says nothing about longer use, so it does not count as verification. There is no report from a real
-  Mac. Deciplain does not claim full support for either system.
+- **Validation on real devices is still pending.** 0.1.0-rc.4 was checked on GitHub's hosted machines only. For the
+  version before it, 0.1.0-rc.3, there is one informal report from a real Windows PC (December 2026): downloading,
+  installing and starting worked without errors. It came without details of the computer or a test report, says nothing
+  about longer use or the new window, and does not count as verification. There is no report from a real Mac.
+  Deciplain does not claim full support for either system.
 - The Windows installer is **unsigned**. The macOS app is not signed with an Apple Developer ID or notarized. Both
   systems warn on first use.
 
@@ -37,8 +38,12 @@ say which checks each build passed.
 - Coding agents are off, and so is signing in to them. Codex and Claude Code cannot work inside Deciplain's Windows
   sandbox, and Deciplain does not weaken the computer's security settings to allow it
   ([details](sandboxes.md#why-windows-refuses-coding-agents)).
-- **Speed:** when the full test suite was repeated on the same code, one response-time test missed its limit: ending a
-  finished reply took 710 ms (limit 250 ms). The reply itself was complete and correct. The run before had no failures.
+- **Window:** Deciplain's own window needs the Microsoft Edge WebView2 Runtime. Without it, or when it cannot start,
+  Deciplain opens in a browser window. Several monitors and a changed display scaling have not been tested, and Task
+  Manager lists the window as Python.
+- **Speed:** in repeated full test runs of 0.1.0-rc.3, two response-time tests each missed their limit once: ending a
+  finished reply took 710 ms (limit 250 ms) in one run and 3.02 s (limit 2 s) in another. The replies were complete and
+  correct. Another run had no failures.
 
 **macOS**
 
@@ -52,12 +57,21 @@ say which checks each build passed.
 - **Network:** a coding agent cannot reach services on your own Mac, but it can reach other devices on your local
   network. AI-written code has no network at all, so a project whose tests start a local server fails verification on
   macOS ([details](sandboxes.md#coding-agents)).
-- **Speed on Apple Silicon:** two response-time tests missed their limits in the final full test run. Accepting a
+- **Window:** Deciplain opens in an installed browser. macOS has no window of its own yet.
+- **Speed on Apple Silicon:** two response-time tests missed their limits in the final full test run of 0.1.0-rc.3. Accepting a
   message took 535 ms (limit 500 ms), and reading the state of a reply took 73 ms (limit 25 ms). Only the time limits
   failed; no wrong result was seen. Four tests were running at once on three processors; in an earlier run with only
   their group of tests, both passed. The limits were not loosened.
 
-## Changed since 0.1.0-rc.2
+## Changed since 0.1.0-rc.3
+
+| | 0.1.0-rc.3 | 0.1.0-rc.4 |
+|---|---|---|
+| Window on Windows | A window of an installed browser | Deciplain's own window through Microsoft Edge WebView2 (CI evidence only); a browser window when WebView2 is unavailable |
+| Window on Linux and macOS | A window of an installed browser | Unchanged |
+| Windows update and uninstall | Stops the server | Also closes the window first |
+
+## Changed between 0.1.0-rc.2 and 0.1.0-rc.3
 
 | | 0.1.0-rc.2 | 0.1.0-rc.3 |
 |---|---|---|
@@ -83,6 +97,7 @@ The full list is in the [changelog](https://github.com/Boussenme/deciplain/blob/
 | Owner-only data folder | POSIX permissions | Protected access lists | POSIX permissions |
 | Launcher pairing with peer check | Unix socket | Named pipe | Unix socket |
 | Background project workers | Yes | Experimental | Experimental |
+| Window | Browser window | Experimental: own window through WebView2, or a browser window (CI) | Browser window |
 | Folder dialog, notifications | Yes | Experimental | Experimental |
 | AI-written code changes | bubblewrap sandbox | Experimental: AppContainer and Job Object (CI) | Experimental: Seatbelt (CI) |
 | Coding agents | bubblewrap sandbox | **Not available**: Codex and Claude Code cannot run inside an AppContainer (see [Sandboxes](sandboxes.md#why-windows-refuses-coding-agents)) | Experimental: Seatbelt with internet only (CI: the real commands start; no signed-in run yet) |
@@ -105,6 +120,8 @@ On every change, GitHub's free hosted Windows and macOS machines run:
   runner's result, lock and cancel handling with a stand-in for the provider's command;
 - on Windows, an update installed over a running copy and an uninstall while it runs, checking that no process or
   sandbox profile is left and that your data is kept; on macOS, a newer copy that replaces a running one;
+- on Windows, Deciplain's own window: opening, sign-in, size, full screen, closing, what the page may not do, and the
+  browser window that opens when WebView2 is missing, broken or really uninstalled;
 - the full test suite, reported test by test, and a measurement of start-up time, memory and response times on all
   three systems.
 
@@ -127,7 +144,7 @@ The full test suite on the same code:
 | | Linux | Windows | macOS, Intel | macOS, Apple Silicon |
 |---|---|---|---|---|
 | Passed | 772 | 634 | 652 | 650 |
-| Failed | 0 | 0 | 0 | 2 (response-time limits, see [below](#known-limitations-in-010-rc3)) |
+| Failed | 0 | 0 | 0 | 2 (response-time limits, see [above](#known-limitations-in-010-rc4)) |
 
 Tests that need something a system does not have are skipped there, so the totals differ. A repeat on the
 same code gave the same result on Linux and one response-time failure on Windows (633 passed, 1 failed).
@@ -135,7 +152,15 @@ same code gave the same result on Linux and one response-time failure on Windows
 Checking AI-written code costs more on Windows: each check starts a new AppContainer twice (once for the isolation
 probe, once for the project's tests), a few seconds more than on Linux.
 
-For 0.1.0-rc.3, the platform tests, security checks and package checks passed on GitHub's hosted machines (Windows
+Deciplain's own window compared with a Chrome window, two runs on Windows Server 2025 (23 December 2026):
+
+| | Own window | Chrome window |
+|---|---|---|
+| Memory of the window (private) | 79 / 79 MB | 140 / 155 MB |
+| First start until signed in | 9.7 / 10.4 s | 9.1 / 10.1 s |
+| Later start with the server stopped, until signed in | 2.5 / 2.6 s | 1.9 / 3.1 s |
+
+For 0.1.0-rc.4, the platform tests, security checks and package checks passed on GitHub's hosted machines (Windows
 Server 2025, macOS 15). No real-device report exists yet.
 
 On Windows, the security mechanism checks cover:

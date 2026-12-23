@@ -1,17 +1,25 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-rc.4 (release candidate)
+
+On Windows, Deciplain now opens in a window of its own instead of a browser. Everything else works as in 0.1.0-rc.3.
+Windows and macOS builds remain **experimental**. This release passed automated checks on GitHub's hosted machines;
+**validation on real devices is still pending**.
 
 - **Deciplain has its own window on Windows.** It no longer opens in Chrome or Edge: the same interface now runs in a
   normal desktop window with Deciplain's taskbar button, using the Microsoft Edge WebView2 Runtime that is part of
   Windows. The window appears at once while the local server starts, remembers its size and position, comes to the
   front when you start Deciplain again, and has full screen on F11. Closing it leaves running projects alone. Without
-  the WebView2 Runtime, Deciplain opens in a browser window as before. Checked on GitHub's Windows Server 2025
-  machines (*CI* evidence), not yet on a real desktop.
+  the WebView2 Runtime, or when it cannot start, Deciplain opens in a browser window as before. Checked on GitHub's
+  Windows Server 2025 machines (*CI* evidence), not yet on a real desktop.
 - **The window is locked down.** It loads only Deciplain's own local address; links open in your usual browser.
   Developer tools, messages between the page and the program, saved form entries and permission requests (camera,
   location and so on) are off. The window has its own trusted-device key and pairs itself at the first start.
 - The Windows installer closes the window before it updates or removes Deciplain.
+- **Linux and macOS keep their browser window.** Nothing changes there: Deciplain opens in an installed browser with a
+  clean profile of its own.
+- **Unchanged limits.** Coding agents remain unavailable on Windows. The Windows installer is still **unsigned**, and the
+  macOS app is not signed with an Apple Developer ID.
 
 ## 0.1.0-rc.3 (release candidate)
 

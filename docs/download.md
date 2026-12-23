@@ -18,9 +18,10 @@ On a Mac, choose **Apple menu → About This Mac**: "Chip: Apple M…" means App
 
 !!! warning "Experimental builds"
     Files marked *experimental* have passed Deciplain's automated checks on GitHub's Windows and macOS machines but
-    have not yet been verified on real desktops. On Windows, coding agents are not available. On macOS they are an
+    have not yet been verified on real desktops. On Windows, Deciplain opens in its own window, or in a browser window
+    when Microsoft Edge WebView2 is unavailable, and coding agents are not available. On macOS they are an
     experiment, and no signed-in agent run has been tested yet. See
-    [Platform support](reference/platform-support.md#known-limitations-in-010-rc3).
+    [Platform support](reference/platform-support.md#known-limitations-in-010-rc4).
 
 ## Check the download
 

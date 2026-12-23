@@ -14,6 +14,8 @@ What is not available on Windows yet
   cannot work inside the Windows sandbox, and Deciplain never runs them without one.
 
 Good to know
+- Deciplain opens in its own window, using the Microsoft Edge WebView2 Runtime that is part of Windows. Without it,
+  Deciplain opens in a browser window instead.
 - No administrator rights are needed. Deciplain installs for your user only.
 - This installer is UNSIGNED (not code-signed yet), so Windows SmartScreen may warn that it is from an unknown publisher.
   Download it only from the official GitHub Releases page and compare its SHA-256 checksum.

@@ -1,11 +1,11 @@
 # Install on Windows
 
 !!! warning "Experimental"
-    The Windows build passes Deciplain's automated checks on GitHub's Windows machines. Beyond one informal report
-    that it installs and starts, it has not yet been verified on real Windows desktops. Conversation, planning, projects and AI providers work, and AI-written
-    code changes are checked in a Windows sandbox. **Coding agents are not available on Windows**: Codex and Claude
+    The Windows build passes Deciplain's automated checks on GitHub's Windows machines. Version 0.1.0-rc.4, the first
+    with its own window, has not yet been tried on a real Windows desktop. Conversation, planning, projects and AI
+    providers work, and AI-written code changes are checked in a Windows sandbox. **Coding agents are not available on Windows**: Codex and Claude
     Code cannot run inside that sandbox, and Deciplain never runs them without one. The installer is **unsigned**. See
-    [Platform support](../reference/platform-support.md#known-limitations-in-010-rc3).
+    [Platform support](../reference/platform-support.md#known-limitations-in-010-rc4).
 
 ## What you need
 

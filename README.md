@@ -2,7 +2,7 @@
 
 # Deciplain
 
-> **Release candidate 0.1.0-rc.3.** Linux on x86-64; Windows and macOS builds are **experimental**. Feedback is
+> **Release candidate 0.1.0-rc.4.** Linux on x86-64; Windows and macOS builds are **experimental**. Feedback is
 > welcome; names and interfaces can still change before 0.1.0.
 >
 > **Website and documentation: <https://deciplain.boussen.me>** · **Downloads: [GitHub Releases](https://github.com/Boussenme/deciplain/releases)**
@@ -48,7 +48,11 @@ official download source:
 | macOS 11 or later, experimental | `Deciplain-<version>-macos-arm64-experimental.dmg` (Apple Silicon) or `…-macos-x86_64-experimental.dmg` (Intel) | [Install on macOS](https://deciplain.boussen.me/install/macos/) |
 | Linux x86-64 | `deciplain-<version>.tar.gz` | [Install on Linux](https://deciplain.boussen.me/install/linux/) |
 
-The Windows and macOS packages include their own Python: nothing else needs installing. On Linux:
+On Windows, Deciplain opens in its own window through Microsoft Edge WebView2, which is part of Windows, or in a browser
+window when WebView2 is unavailable. On Linux and macOS it opens in a window of an installed browser. Coding agents are
+not available on Windows.
+
+The Windows and macOS packages include their own Python. On Linux:
 
 ```sh
 sudo apt install python3 python3-venv python3-dbus bubblewrap git      # Fedora: sudo dnf install python3 python3-dbus bubblewrap git
