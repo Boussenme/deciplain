@@ -33,6 +33,7 @@ INSTALL_HINTS: Dict[str, str] = {
                      "portal backend. Without a dialog, register a folder from a terminal: "
                      "deciplain cli project register --workspace <folder> ... (from a source checkout: "
                      "python3 -m integration.operator_cli project register ...)",
+    "own_window": "Install the Microsoft Edge WebView2 Runtime from Microsoft (free), then open Deciplain again.",
     "browser": "Install a Chromium-based browser (Google Chrome, Chromium, Brave, Microsoft Edge or Vivaldi) or Firefox.",
     "secret_service": "Use a desktop with a Secret Service keyring (KDE Wallet or GNOME Keyring), or give keys through "
                       "environment variables named in each provider's settings (for headless use).",
@@ -207,11 +208,21 @@ def run_diagnostics(*, state_root: Optional[Path] = None, keyring: Any = None, o
     checks.append(_check("desktop", "desktop", "ok" if has_display else "info",
                          "Desktop session detected" if has_display else "No desktop session in this environment",
                          "" if has_display else "Fine for a server; the app window and folder dialog need a desktop session."))
+    from backend.desktop_window import runtime_status
     from backend.orchestrator_launcher import find_app_window_browser, find_separate_profile_browser
 
+    own = runtime_status()
+    if own["available"]:
+        checks.append(_check("own_window", "desktop", "ok", f"Deciplain's own window: {own['engine']} {own['version']}"))
+    elif own["engine"]:  # a system with an own window, on a computer that lacks its web view
+        checks.append(_check("own_window", "desktop", "info", "Deciplain opens in a browser window here", own["reason"],
+                             INSTALL_HINTS["own_window"], "Deciplain's own window"))
     browser = find_app_window_browser()
     firefox = None if browser else find_separate_profile_browser()
-    if browser:
+    if own["available"] and not browser and not firefox:
+        checks.append(_check("browser", "desktop", "info", "No supported browser for a separate window",
+                             "Not needed while Deciplain's own window works."))
+    elif browser:
         checks.append(_check("browser", "desktop", "ok", f"App window browser: {Path(browser).name}"))
     elif firefox:
         checks.append(_check("browser", "desktop", "ok", f"Window browser: {Path(firefox).name}",

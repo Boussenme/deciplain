@@ -1,6 +1,6 @@
 # Architecture
 
-Deciplain is a single-user desktop application. Everything runs on your computer: a local server, a browser window
+Deciplain is a single-user desktop application. Everything runs on your computer: a local server, an app window
 that talks only to that server, optional background workers for projects you have authorized, and sandboxes for any
 code that a model or a coding agent produces. The diagram shows Linux; the same parts run on Windows and macOS, with
 the differences listed under [Platform layer](#platform-layer). The only outside connections are the ones you configure: your AI
@@ -30,7 +30,8 @@ provider, the coding-agent tools you sign in to, and, if you choose, Notion.
 
 | Part | Where | What it does |
 |---|---|---|
-| Launcher | `backend/orchestrator_launcher.py` | Starts the local server if it is not running, verifies its identity, hands the window a one-time sign-in through the trusted device, opens the app window (Chromium-family app window, else Firefox with its own profile). Also installs the menu entry. |
+| Launcher | `backend/orchestrator_launcher.py` | Starts the local server if it is not running, verifies its identity, hands the window a one-time sign-in through the trusted device, opens the app window: Deciplain's own window on Windows, else a Chromium-family app window, else Firefox with its own profile. Also installs the menu entry. |
+| Own window (Windows) | `backend/desktop_window.py`, `backend/platform_support/window_windows.py` | Shows the interface in Microsoft Edge WebView2. A separate process with no access to keys and no bridge between the page and Python; it loads only the local server's address. |
 | Local server | `backend/orchestrator_server.py`, `backend/product_app.py`, `backend/orchestrator_api.py` | FastAPI on 127.0.0.1 only. Serves the interface (`frontend/dist`) and the API, including server-sent events for live progress. |
 | Security layer | `backend/orchestrator_security.py`, `backend/trusted_device_store.py`, `backend/kde_keyring.py` | Trusted devices, sessions, step-up confirmation for protected actions, project allowlist, redaction. |
 | Interface | `frontend/` (React, TypeScript, Vite) | Conversation, projects, decisions, controls, AI providers, connected accounts, help and the first-run guide. |
@@ -43,7 +44,7 @@ provider, the coding-agent tools you sign in to, and, if you choose, Notion.
 | Coding agents | `integration/external_agent_controller.py` and the `*_adapter.py` files | Run Codex, Claude Code or Antigravity on a private staging copy of the project, inside bubblewrap, with your own signed-in accounts (`backend/account_service.py`, `integration/executor_accounts.py`). |
 | Verification | `integration/project_verifier.py`, `integration/candidate_sandbox.py`, `integration/candidate_isolation.py`, `integration/sandbox_guard.py` | Runs the project's own tests on a temporary copy inside bubblewrap: no network, no credentials, no host files except read-only system folders, capabilities dropped, resource limits. Changes are applied only after they pass. |
 | Notion (optional) | `integration/notion_integration.py`, `integration/notion_sources.py` | Reads approved work from pages you share with your own integration; writes progress back. |
-| Platform layer | `backend/platform_support/` | Everything that differs between Linux, Windows and macOS: data folders, owner-only files, file locks, the keyring, background processes, the launcher's local pairing channel, the browser window, folder dialogs, notifications and the sandbox. |
+| Platform layer | `backend/platform_support/` | Everything that differs between Linux, Windows and macOS: data folders, owner-only files, file locks, the keyring, background processes, the launcher's local pairing channel, the app window, folder dialogs, notifications and the sandbox. |
 | Doctor | `backend/doctor.py` | Checks the computer and explains how to fix what is missing. Never reads a key, never calls a model. |
 | Operator command line | `integration/operator_cli.py` | Terminal operations: register a project folder, issue a manual sign-in, manage Notion, inspect state. |
 

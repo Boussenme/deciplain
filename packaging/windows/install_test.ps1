@@ -31,12 +31,18 @@ python -B packaging/common/smoke_test.py --python "$inst\runtime\python.exe" --a
 if ($LASTEXITCODE -ne 0) { throw "installed smoke test failed" }
 
 $py = "$inst\runtime\python.exe"
-function Start-Server() {
+function Start-Deciplain() {
+  # The server and Deciplain's own window, as the Start-menu entry opens them. The window runs from the installed
+  # files, so an update or uninstall that did not close it would fail on files in use.
   Push-Location "$inst\app"
-  & $py -I -X utf8 -m backend.orchestrator_launcher --no-browser | Out-Null
+  & $py -I -X utf8 -m backend.orchestrator_launcher --window app | Out-Null
   $rc = $LASTEXITCODE
   Pop-Location
-  if ($rc -ne 0) { throw "the installed Deciplain did not start (exit $rc)" }
+  if ($rc -ne 0) { throw "the installed Deciplain did not start with its window (exit $rc)" }
+  if (-not (Get-WindowProcess)) { throw "Deciplain's window is not open" }
+}
+function Get-WindowProcess() {
+  Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*backend.desktop_window*" -and $_.CommandLine -notlike "*Get-CimInstance*" }
 }
 function Test-Running() {
   Push-Location "$inst\app"
@@ -46,7 +52,7 @@ function Test-Running() {
 }
 
 # Update over a running copy: the installer must stop the server first, replace every file and keep the data.
-Start-Server
+Start-Deciplain
 if (-not (Test-Running)) { throw "the server did not report running before the update" }
 $marker = "$env:LOCALAPPDATA\Deciplain\state\x5_update_marker.txt"
 Set-Content -Path $marker -Value "kept across update and uninstall"
@@ -54,13 +60,14 @@ $p = Start-Process $Setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NO
 if (-not $p.WaitForExit(300000)) { Show-Diagnostics "update.log"; throw "the update did not finish" }
 if ($p.ExitCode -ne 0) { Show-Diagnostics "update.log"; throw "update exit code $($p.ExitCode)" }
 if (Test-Running) { throw "the server from before the update is still running" }
+if (Get-WindowProcess) { throw "the window from before the update is still open" }
 python -B packaging/common/smoke_test.py --python "$inst\runtime\python.exe" --app "$inst\app" --report updated_smoke.json
 if ($LASTEXITCODE -ne 0) { throw "smoke test after the update failed" }
 if (-not (Test-Path $marker)) { throw "user data was lost in the update" }
-"Update over a running copy passed: server stopped, files replaced, smoke test passed, data kept."
+"Update over a running copy passed: window closed, server stopped, files replaced, smoke test passed, data kept."
 
-# Uninstall while the server runs.
-Start-Server
+# Uninstall while the server runs and the window is open.
+Start-Deciplain
 
 function Show-State([string]$when) {
   Write-Host "--- Deciplain data folder $when ($env:LOCALAPPDATA\Deciplain):"

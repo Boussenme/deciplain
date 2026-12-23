@@ -25,8 +25,10 @@ say which checks each build passed.
 
 **Windows and macOS**
 
-- Checked on GitHub's hosted machines only. No one has verified this build on a real Windows PC or Mac yet, so
-  Deciplain does not claim full support for either system.
+- Checked on GitHub's hosted machines. On a real Windows PC there is one informal report so far (December 2026):
+  downloading, installing and starting 0.1.0-rc.3 worked without errors. It came without details of the computer or a
+  test report and says nothing about longer use, so it does not count as verification. There is no report from a real
+  Mac. Deciplain does not claim full support for either system.
 - The Windows installer is **unsigned**. The macOS app is not signed with an Apple Developer ID or notarized. Both
   systems warn on first use.
 

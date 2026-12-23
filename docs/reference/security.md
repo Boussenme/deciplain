@@ -30,6 +30,9 @@ static and serves no downloads: every file comes from GitHub Releases.
   the trusted device.
 - The trusted device key lives in the keyring. The window's key is a non-extractable browser key, and only public keys
   are stored on disk.
+- On Windows, Deciplain's own window loads only that loopback address. Links you click open in your usual browser;
+  pages cannot open windows, use developer tools, send messages to the program around them, or get permissions such as
+  camera or location. The window's process has no access to your keys.
 - Sessions end after one hour without interactive use, and after eight hours at most. Locking the app or revoking the
   device ends them at once.
 - The launcher pairs with the server over an owner-only local channel. It checks the peer, so another user on the same

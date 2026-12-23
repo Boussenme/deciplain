@@ -61,6 +61,7 @@ from backend.platform_support.processes import detached_popen_kwargs
 from backend.platform_support.processes import pid_alive_same_user, terminate_process
 from backend.platform_support import LINUX, host_platform, is_posix
 from backend.platform_support import desktop as platform_desktop
+from backend import desktop_window
 from backend.platform_support.local_ipc import current_user_id, named_pipes_available
 from backend.platform_support.secrets import default_keyring
 from backend.platform_support.file_security import ensure_private_dir
@@ -337,10 +338,13 @@ def arm_browser_handoff(
     port: int = DEFAULT_ORCHESTRATOR_PORT,
     keyring: Optional[DeviceKeyringBackend] = None,
     device_id: Optional[str] = None,
+    exclude_device_id: Optional[str] = None,
     clock_fn: Callable[[], float] = time.time,
 ) -> Dict[str, Any]:
     """Authenticates launcher to `launcher.sock` via KDE Wallet Ed25519 key to arm a 15s browser-profile handoff.
 
+    Each profile (browser, Deciplain's own window) holds its own key, so only its own device can sign it in:
+    `device_id` picks one, `exclude_device_id` leaves out the one that belongs to the other profile.
     Fails closed if KDE Wallet is unavailable (never creates plaintext fallback credentials).
     """
     bind_host = assert_loopback_bind_host(host)
@@ -359,6 +363,7 @@ def arm_browser_handoff(
         and rec.linux_uid == current_user_id()
         and rec.expected_origin == expected_origin
         and (device_id is None or rec.device_id == device_id)
+        and (exclude_device_id is None or rec.device_id != exclude_device_id)
     ]
     if not candidates:
         return {
@@ -567,6 +572,8 @@ def format_desktop_startup_error(exc: Exception) -> str:
             "Deciplain could not open its window because no supported browser was found: a Chromium-based one "
             "(Google Chrome, Chromium, Brave, Microsoft Edge, Vivaldi) or Firefox. Install one and start Deciplain again."
         )
+    if "APP_WINDOW_UNAVAILABLE" in raw:
+        return "Deciplain could not open its own window." + raw.split("APP_WINDOW_UNAVAILABLE:", 1)[1][:200]
     if "SERVER_EXITED_EARLY" in raw or "SERVER_STARTUP_TIMEOUT" in raw:
         return (
             "The local Deciplain background service failed to become ready in time. "
@@ -748,6 +755,113 @@ def auto_enroll_first_launch_device(
             priv_buf[i] = 0
 
 
+def _arm_sign_in(
+    *,
+    state_root: Path,
+    host: str,
+    port: int,
+    keyring: Optional[DeviceKeyringBackend],
+    own_window: bool,
+) -> Dict[str, Any]:
+    """Arms the trusted-device sign-in for the profile that is about to open, and pairs that profile when it has no
+    active device yet (first launch, or the first time Deciplain opens in its own window instead of a browser)."""
+    window_device = desktop_window.paired_device_id(state_root)
+    if own_window and window_device is None:
+        arm_result: Dict[str, Any] = {
+            "armed": False,
+            "fallback_manual_unlock": True,
+            "reason": "NO_ACTIVE_ENROLLED_DEVICE: Deciplain's own window is not paired yet.",
+        }
+    else:
+        arm_result = arm_browser_handoff(
+            state_root=state_root,
+            host=host,
+            port=port,
+            keyring=keyring,
+            device_id=window_device if own_window else None,
+            exclude_device_id=None if own_window else window_device,
+        )
+    # First-launch one-click auto-pairing: when no device is enrolled yet and KDE Wallet is available,
+    # automatically pair this isolated desktop profile without requiring manual terminal tokens!
+    if not arm_result.get("armed") and str(arm_result.get("reason") or "").startswith("NO_ACTIVE_ENROLLED_DEVICE"):
+        arm_result = auto_enroll_first_launch_device(
+            state_root=state_root,
+            host=host,
+            port=port,
+            keyring=keyring,
+            **({"device_label": "Deciplain app window"} if own_window else {}),
+        )
+        if own_window and arm_result.get("armed"):
+            desktop_window.remember_paired_device(state_root, str(arm_result["device_id"]))
+    if not arm_result.get("armed"):
+        _notify_desktop_nonsecret(
+            "Trusted-device sign-in through the system keyring is unavailable; opening Deciplain in manual unlock mode."
+        )
+    return arm_result
+
+
+WINDOW_READY_TIMEOUT_SECONDS = 45.0  # the first start of the web view can wait on antivirus scans
+
+
+def _start_own_window(state_root: Path, url: str) -> "subprocess.Popen[bytes]":
+    """Starts Deciplain's window process. It appears at once and waits for `show_window` before loading the page."""
+    return subprocess.Popen(
+        [sys.executable, *(["-I"] if sys.flags.isolated else []), "-X", "utf8", "-m", "backend.desktop_window",
+         "--url", url, "--state-root", str(state_root)],
+        cwd=str(Path(__file__).resolve().parent.parent),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        **detached_popen_kwargs(),
+        close_fds=True,
+    )
+
+
+def _wait_for_own_window(state_root: Path, proc: Optional["subprocess.Popen[bytes]"],
+                         timeout_seconds: float = WINDOW_READY_TIMEOUT_SECONDS) -> Optional[int]:
+    """The window's handle once it can load the page, or None when its web view could not start."""
+    from backend.platform_support import window_windows
+
+    deadline = time.monotonic() + timeout_seconds
+    while time.monotonic() < deadline:
+        hwnd = window_windows.find_window(state_root)
+        if hwnd is not None and window_windows.window_is_ready(hwnd):
+            return hwnd
+        if hwnd is None and (proc is None or proc.poll() is not None):
+            return None
+        time.sleep(0.03)
+    return None
+
+
+def _open_in_own_window(*, state_root: Path, host: str, port: int, url: str, repo_root: Optional[Path],
+                        keyring: Optional[DeviceKeyringBackend], enroll_mode: bool) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]], str]:
+    """Opens (or brings back) Deciplain's own window. The window and the server start side by side; the sign-in is
+    armed only when the window can load the page, so its 15 seconds never run out during a slow first start.
+    Returns (server, handoff, problem); handoff is None when the caller should open a browser window instead."""
+    from backend.platform_support import window_windows
+
+    ensure_private_dir(state_root)
+    proc = None if window_windows.find_window(state_root) is not None else _start_own_window(state_root, url)
+    try:
+        srv = ensure_server_running(state_root=state_root, host=host, port=port, repo_root=repo_root)
+    except Exception:
+        if proc is not None:  # no server: do not leave a window waiting for one
+            proc.terminate()
+        raise
+    hwnd = _wait_for_own_window(state_root, proc)
+    if hwnd is None:
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+        return srv, None, "Deciplain's own window could not start (see window.log in the state folder)."
+    if enroll_mode:
+        handoff: Dict[str, Any] = {"armed": False, "fallback_manual_unlock": True,
+                                   "reason": "ENROLL_MODE: opening Deciplain's window for one-time manual unlock & pairing."}
+    else:
+        handoff = _arm_sign_in(state_root=state_root, host=host, port=port, keyring=keyring, own_window=True)
+    window_windows.show_window(hwnd)
+    return srv, handoff, ""
+
+
 def launch_desktop_session(
     *,
     state_root: Path,
@@ -759,20 +873,51 @@ def launch_desktop_session(
     open_browser: bool = True,
     chrome_binary: Optional[str] = None,
     browser_spawner: Optional[Callable[[List[str]], Any]] = None,
+    window: str = "auto",
 ) -> Dict[str, Any]:
-    """Full daily desktop launch flow: verify/start server -> Ed25519 arm (if not enroll_mode) -> open clean Chrome."""
+    """Full daily desktop launch flow: verify/start server -> Ed25519 arm (if not enroll_mode) -> open the window.
+
+    `window`: "auto" opens Deciplain's own window where the system has a web view for it (Windows with WebView2) and a
+    browser window everywhere else; "browser" always opens a browser window; "app" refuses to fall back to a browser."""
     bind_host = assert_loopback_bind_host(host)
     bind_port = int(port)
     resolved_root = state_root.expanduser().resolve()
+    _assert_not_protected_state_location(resolved_root)
     host_fmt = f"[{bind_host}]" if ":" in bind_host else bind_host
     clean_url = f"http://{host_fmt}:{bind_port}"
 
-    srv = ensure_server_running(
-        state_root=resolved_root,
-        host=bind_host,
-        port=bind_port,
-        repo_root=repo_root,
-    )
+    window_problem = ""
+    srv: Optional[Dict[str, Any]] = None
+    if open_browser and window != "browser" and chrome_binary is None and browser_spawner is None:
+        engine = desktop_window.runtime_status()
+        window_problem = str(engine["reason"])
+        if engine["available"]:
+            srv, handoff, window_problem = _open_in_own_window(
+                state_root=resolved_root, host=bind_host, port=bind_port, url=clean_url, repo_root=repo_root,
+                keyring=keyring, enroll_mode=enroll_mode)
+            if handoff is not None:
+                return {
+                    "ok": True,
+                    "url": clean_url,
+                    "server": srv,
+                    "handoff": handoff,
+                    "window": "app",
+                    "window_engine": f"{engine['engine']} {engine['version']}",
+                    "browser_launched": False,
+                    "chrome_argv": [],
+                    "profile_dir": str(resolved_root / desktop_window.WINDOW_PROFILE_DIRNAME),
+                    "workers_untouched": True,
+                }
+        if window == "app":
+            raise RuntimeError(f"APP_WINDOW_UNAVAILABLE: {window_problem}")
+
+    if srv is None:
+        srv = ensure_server_running(
+            state_root=resolved_root,
+            host=bind_host,
+            port=bind_port,
+            repo_root=repo_root,
+        )
 
     if enroll_mode:
         arm_result: Dict[str, Any] = {
@@ -781,28 +926,10 @@ def launch_desktop_session(
             "reason": "ENROLL_MODE: opening isolated app profile for one-time manual unlock & pairing.",
         }
     else:
-        arm_result = arm_browser_handoff(
-            state_root=resolved_root,
-            host=bind_host,
-            port=bind_port,
-            keyring=keyring,
-        )
-        # First-launch one-click auto-pairing: when no device is enrolled yet and KDE Wallet is available,
-        # automatically pair this isolated desktop profile without requiring manual terminal tokens!
-        if (
-            not arm_result.get("armed")
-            and str(arm_result.get("reason") or "").startswith("NO_ACTIVE_ENROLLED_DEVICE")
-        ):
-            arm_result = auto_enroll_first_launch_device(
-                state_root=resolved_root,
-                host=bind_host,
-                port=bind_port,
-                keyring=keyring,
-            )
-        if not arm_result.get("armed"):
-            _notify_desktop_nonsecret(
-                "Trusted-device sign-in through the system keyring is unavailable; opening Deciplain in manual unlock mode."
-            )
+        # Without opening anything (--no-browser), arm the profile that is in daily use: Deciplain's own window once paired.
+        own_profile = (not open_browser and window != "browser" and desktop_window.runtime_status()["available"]
+                       and desktop_window.paired_device_id(resolved_root) is not None)
+        arm_result = _arm_sign_in(state_root=resolved_root, host=bind_host, port=bind_port, keyring=keyring, own_window=own_profile)
 
     try:
         chrome_cmd = build_chrome_launch_command(
@@ -836,6 +963,8 @@ def launch_desktop_session(
         "url": clean_url,
         "server": srv,
         "handoff": arm_result,
+        "window": "browser" if browser_launched else "none",
+        "window_fallback_reason": window_problem,
         "browser_launched": browser_launched,
         "chrome_argv": chrome_cmd,
         "profile_dir": str(resolved_root / BROWSER_PROFILE_DIRNAME),
@@ -959,6 +1088,15 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--stop", action="store_true", help="Gracefully stop the verified UI server (workers untouched).")
     p.add_argument("--no-browser", action="store_true", help="Ensure server & arm handoff without spawning Chrome.")
     p.add_argument(
+        "--window",
+        choices=("auto", "app", "browser"),
+        default="auto",
+        help="auto: Deciplain's own window where available (Windows with WebView2), else a browser window. "
+             "browser: always a browser window. app: only the own window.",
+    )
+    p.add_argument("--close-window", action="store_true",
+                   help="Close Deciplain's own window if it is open (the server and workers keep running).")
+    p.add_argument(
         "--install-desktop-entry",
         action="store_true",
         help="Install the one-click Deciplain Debian KDE Applications menu entry (~/.local/share/applications).",
@@ -987,6 +1125,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             ident = verify_running_server_identity(state_root, args.host, args.port)
             print(json.dumps({"running": ident is not None, "identity": ident}, indent=2))
             return 0
+        if args.close_window:
+            from backend.platform_support import window_windows
+
+            print(json.dumps({"window_closed": window_windows.close_window(state_root)}, indent=2))
+            return 0
         if args.stop:
             res = stop_verified_server(state_root=state_root, host=args.host, port=args.port)
             print(json.dumps(res, indent=2))
@@ -997,12 +1140,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             port=args.port,
             enroll_mode=bool(args.enroll),
             open_browser=not bool(args.no_browser),
+            window=args.window,
         )
         print(json.dumps(res, indent=2))
         return 0
     except Exception as exc:
         friendly = format_desktop_startup_error(exc)
-        if not (args.status or args.stop or args.install_desktop_entry or args.remove_desktop_entry):
+        if not (args.status or args.stop or args.close_window or args.install_desktop_entry or args.remove_desktop_entry):
             show_desktop_startup_error(friendly)
         print(json.dumps({"ok": False, "error": type(exc).__name__, "message": friendly}, indent=2), file=sys.stderr)
         return 1

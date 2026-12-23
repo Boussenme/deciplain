@@ -48,7 +48,7 @@ jobs:
           npm ci --no-audit --no-fund
           npm run build
       - name: Platform layer tests
-        run: python -m unittest -v tests.test_platform_layer tests.test_platform_x2
+        run: python -m unittest -v tests.test_platform_layer tests.test_platform_x2 tests.test_desktop_window
       - name: Mechanism checks (access lists, local pipe, credentials, processes, sandbox refusal) and app stages
         if: ${{ !cancelled() }}  # the native gate evidence is collected even when a unit test above failed
         working-directory: tools/windows_device_test
@@ -94,6 +94,12 @@ jobs:
         run: python -B packaging/windows/build_bundle.py . build/win
       - name: Smoke test with the bundled Python only
         run: python -B packaging/common/smoke_test.py --python build/win/Deciplain/runtime/python.exe --app build/win/Deciplain/app --report bundle_smoke.json
+      - uses: actions/upload-artifact@v4  # for the window checks below; not a release package
+        with:
+          name: windows-bundle-for-window-checks
+          path: build/win/Deciplain
+          compression-level: 1
+          retention-days: 1
       - name: Inno Setup 6.7.4 (pinned, checksum verified)
         shell: pwsh
         timeout-minutes: 10
@@ -159,6 +165,35 @@ jobs:
             install.log
             uninstall.log
             update.log
+          retention-days: 30
+
+  windows-window:
+    name: Windows app window (${{ matrix.part }})
+    needs: windows-installer
+    runs-on: windows-2025
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [window, browser, lockdown, fallback]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-bundle-for-window-checks
+          path: build/win/Deciplain
+      - name: Open, sign in, resize, close, restrict, fall back; time and memory
+        run: python -u -B tools/window_test/window_test.py --bundle build/win/Deciplain --part ${{ matrix.part }} --remove-runtime
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-window-report-${{ matrix.part }}
+          path: |
+            window_test_report.json
+            window_shots/
           retention-days: 30
 
   macos:

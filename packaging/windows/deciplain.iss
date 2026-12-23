@@ -34,6 +34,8 @@
 #endif
 
 #define Launch "-I -X utf8 -m backend.orchestrator_launcher"
+; The same id as APP_USER_MODEL_ID in window_windows.py: the window and the Start-menu entry share one taskbar button.
+#define AppModelID "me.boussen.Deciplain"
 
 [Setup]
 AppId={{683B370F-900E-4D01-B580-B94D2084EDC7}
@@ -84,14 +86,16 @@ Type: filesandordirs; Name: "{app}\runtime"
 Source: "{#BundleDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Icons]
-Name: "{userprograms}\Deciplain"; Filename: "{app}\runtime\pythonw.exe"; Parameters: "{#Launch}"; WorkingDir: "{app}\app"; IconFilename: "{app}\Deciplain.ico"; Comment: "Open Deciplain"
+Name: "{userprograms}\Deciplain"; Filename: "{app}\runtime\pythonw.exe"; Parameters: "{#Launch}"; WorkingDir: "{app}\app"; IconFilename: "{app}\Deciplain.ico"; Comment: "Open Deciplain"; AppUserModelID: "{#AppModelID}"
 Name: "{userprograms}\Deciplain diagnostics"; Filename: "{cmd}"; Parameters: "/k """"{app}\runtime\python.exe"" -I -X utf8 -m backend.doctor"""; WorkingDir: "{app}\app"; IconFilename: "{app}\Deciplain.ico"; Comment: "Check what Deciplain needs on this computer (changes nothing)"
-Name: "{userdesktop}\Deciplain"; Filename: "{app}\runtime\pythonw.exe"; Parameters: "{#Launch}"; WorkingDir: "{app}\app"; IconFilename: "{app}\Deciplain.ico"; Tasks: desktopicon
+Name: "{userdesktop}\Deciplain"; Filename: "{app}\runtime\pythonw.exe"; Parameters: "{#Launch}"; WorkingDir: "{app}\app"; IconFilename: "{app}\Deciplain.ico"; AppUserModelID: "{#AppModelID}"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\runtime\pythonw.exe"; Parameters: "{#Launch}"; WorkingDir: "{app}\app"; Description: "Open Deciplain now"; Flags: postinstall nowait skipifsilent
 
 [UninstallRun]
+; Closes Deciplain's window, which runs from the files that are about to be removed.
+Filename: "{app}\runtime\python.exe"; Parameters: "-I -m backend.orchestrator_launcher --close-window"; WorkingDir: "{app}\app"; Flags: runhidden waituntilterminated; RunOnceId: "CloseDeciplainWindow"
 ; Stops Deciplain's local server (never a project's background worker) before the files are removed.
 Filename: "{app}\runtime\python.exe"; Parameters: "-I -m backend.orchestrator_launcher --stop"; WorkingDir: "{app}\app"; Flags: runhidden waituntilterminated; RunOnceId: "StopDeciplainServer"
 ; Removes sandbox profiles (AppContainers) that interrupted verification runs may have left behind.
@@ -110,8 +114,13 @@ var
 begin
   Python := ExpandConstant('{app}\runtime\python.exe');
   if FileExists(Python) then
+  begin
+    // Two calls: a version from before 0.1.0-rc.4 has no window of its own and does not know --close-window.
+    Exec(Python, '-I -m backend.orchestrator_launcher --close-window', ExpandConstant('{app}\app'), SW_HIDE,
+         ewWaitUntilTerminated, ResultCode);
     Exec(Python, '-I -m backend.orchestrator_launcher --stop', ExpandConstant('{app}\app'), SW_HIDE,
          ewWaitUntilTerminated, ResultCode);
+  end;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

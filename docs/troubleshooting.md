@@ -25,9 +25,12 @@ in an issue.
 file name, then **Run anyway**. Download only from the official GitHub Releases page, and
 [compare the checksum](download.md#check-the-download).
 
-**Nothing opens after starting Deciplain**: Deciplain opens its window in Microsoft Edge, Chrome, Brave, Chromium,
-Vivaldi or Firefox. Run **Deciplain diagnostics** to see which browser it found. The server log is in
-`%LOCALAPPDATA%\Deciplain\state\server.log`.
+**Deciplain opens in a browser instead of its own window**: the Microsoft Edge WebView2 Runtime is missing or could
+not start. Run **Deciplain diagnostics** to see which. The runtime is a free download from Microsoft ("Evergreen
+Bootstrapper"); install it and open Deciplain again.
+
+**Nothing opens after starting Deciplain**: run **Deciplain diagnostics** to see what is missing. The logs are in
+`%LOCALAPPDATA%\Deciplain\state`: `server.log` for the local server, `window.log` for the window.
 
 **The installer says Deciplain is still running**: let it close Deciplain, or close it yourself first. Background
 project work stops with it, and you can start it again later from **Project Controls**.

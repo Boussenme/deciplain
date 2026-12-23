@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **Deciplain has its own window on Windows.** It no longer opens in Chrome or Edge: the same interface now runs in a
+  normal desktop window with Deciplain's taskbar button, using the Microsoft Edge WebView2 Runtime that is part of
+  Windows. The window appears at once while the local server starts, remembers its size and position, comes to the
+  front when you start Deciplain again, and has full screen on F11. Closing it leaves running projects alone. Without
+  the WebView2 Runtime, Deciplain opens in a browser window as before. Checked on GitHub's Windows Server 2025
+  machines (*CI* evidence), not yet on a real desktop.
+- **The window is locked down.** It loads only Deciplain's own local address; links open in your usual browser.
+  Developer tools, messages between the page and the program, saved form entries and permission requests (camera,
+  location and so on) are off. The window has its own trusted-device key and pairs itself at the first start.
+- The Windows installer closes the window before it updates or removes Deciplain.
+
 ## 0.1.0-rc.3 (release candidate)
 
 Windows and macOS can now check AI-written code changes in a sandbox of their own, and macOS can run coding agents as

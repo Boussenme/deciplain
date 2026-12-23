@@ -44,6 +44,15 @@ Production dependencies, from `frontend/package-lock.json` (109 packages):
 
 Build tools (Vite, TypeScript, @vitejs/plugin-react) are used to build the interface and are not shipped in it.
 
+## Included in the Windows installer
+
+| Component | Version | License |
+|---|---|---|
+| Python (embeddable package from python.org) | see `BUILD-INFO.txt` in the installation folder | PSF-2.0 |
+| WebView2Loader.dll, from Microsoft's WebView2 SDK (Microsoft.Web.WebView2) | 1.0.4402.50 | BSD-3-Clause style, © Microsoft Corporation; full text in `runtime\WebView2Loader.LICENSE.txt` |
+
+The WebView2 Runtime itself is part of Windows or installed by the user from Microsoft; Deciplain does not distribute it.
+
 ## Font outlines in the logo
 
 The Deciplain wordmark was drawn from the outlines of **Noto Sans Display SemiBold** (SIL Open Font License 1.1).
