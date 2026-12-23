@@ -12,6 +12,7 @@ import { DeciplainMark, Orb } from './Identity';
 import { DemoWalkthrough } from './DemoWalkthrough';
 import './FirstRunGuide.css';
 import { ARCHITECT, GUIDE } from '../roleNames';
+import { LOCAL_PRESETS, ONLINE_HINT, ONLINE_PRESETS, PRESET_HELP } from '../providerCatalog';
 
 // First-run guide: helps a new owner give the Guide (internal id luna) and the Architect (sol) a model each, from the
 // same provider or from different ones, using the same provider settings as Settings > AI providers. It saves nothing
@@ -25,54 +26,6 @@ type Source = 'local' | 'online' | 'custom' | 'existing';
 // 'both': choosing for both roles (one model, or one per role from this provider). 'sol': the Guide is saved and the
 // Architect gets its own provider.
 type Target = 'both' | 'sol';
-
-const LOCAL_PRESETS = ['ollama', 'lmstudio', 'llamacpp', 'vllm'];
-const ONLINE_PRESETS = ['openrouter', 'openai', 'anthropic'];
-const ONLINE_HINT: Record<string, string> = {
-  openrouter: 'One key for many models, including some offered free.',
-  openai: 'Models from OpenAI.',
-  anthropic: 'Claude models from Anthropic.',
-};
-
-// Where to get what each choice needs. Links go to the vendor's own pages (checked 18 Dec 2026).
-const PRESET_HELP: Record<string, { text: string; link: string; linkText: string; extra?: { link: string; linkText: string } }> = {
-  openrouter: {
-    text: 'Sign in at OpenRouter and create a key. Some models are offered free; they are marked in the next step.',
-    link: 'https://openrouter.ai/settings/keys',
-    linkText: 'Create an OpenRouter key',
-    extra: { link: 'https://openrouter.ai/models?max_price=0', linkText: 'Free models' },
-  },
-  openai: {
-    text: 'Create a key in your OpenAI account. OpenAI charges your account for use, at its own prices.',
-    link: 'https://platform.openai.com/api-keys',
-    linkText: 'Create an OpenAI key',
-  },
-  anthropic: {
-    text: 'Create a key in your Claude Platform account. Anthropic charges your account for use, at its own prices.',
-    link: 'https://platform.claude.com/settings/keys',
-    linkText: 'Create an Anthropic key',
-  },
-  ollama: {
-    text: 'Install Ollama, then download a model with "ollama pull" and a model name. No key needed.',
-    link: 'https://ollama.com/download',
-    linkText: 'Get Ollama',
-  },
-  lmstudio: {
-    text: 'Install LM Studio, load a model and start its local server (in the app, or with "lms server start"). No key needed.',
-    link: 'https://lmstudio.ai/download',
-    linkText: 'Get LM Studio',
-  },
-  llamacpp: {
-    text: 'Start the llama.cpp server with a model, then enter the address it prints, followed by /v1. No key needed.',
-    link: 'https://github.com/ggml-org/llama.cpp',
-    linkText: 'llama.cpp',
-  },
-  vllm: {
-    text: 'Start it with "vllm serve" and a model name, then enter its address followed by /v1. No key needed.',
-    link: 'https://docs.vllm.ai/en/stable/getting_started/quickstart/',
-    linkText: 'vLLM quickstart',
-  },
-};
 
 function portOf(url: string): string {
   try {
@@ -150,7 +103,9 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
   const [canTypeModel, setCanTypeModel] = useState(false);
   // The address a key was saved for during this visit; the key field empties once the keyring holds it.
   const [keySavedFor, setKeySavedFor] = useState<string | null>(null);
-  const [sameModel, setSameModel] = useState(true);
+  // Each role gets its own model; one model for both is a choice the owner makes.
+  const [sameModel, setSameModel] = useState(false);
+  const [replaceKey, setReplaceKey] = useState(false);
   const [target, setTarget] = useState<Target>('both');
   const [solFrom, setSolFrom] = useState<'same' | 'other'>('same');
   const [demoFrom, setDemoFrom] = useState<Step>('welcome');
@@ -158,6 +113,11 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
   const [solModel, setSolModel] = useState('');
   const [filter, setFilter] = useState('');
   const [freeOnly, setFreeOnly] = useState(false);
+  const [serviceFilter, setServiceFilter] = useState('');
+  // Which part of a check is running, and whether it has taken long enough to say so.
+  const [phase, setPhase] = useState<'saving' | 'listing' | null>(null);
+  const [slow, setSlow] = useState(false);
+  const checkRun = useRef(0); // a check that was stopped, or replaced by a newer one, must not change the screen
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -174,11 +134,15 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
 
   useEffect(() => {
     if (!open) return;
+    checkRun.current += 1;
+    setPhase(null);
+    setBusy(null);
+    setServiceFilter('');
     setStep('welcome');
     setTarget('both');
     setSource('online');
     setPreset('openrouter');
-    setSameModel(true);
+    setSameModel(false);
     setSolFrom('same');
     setProviderId(null);
     setDraft(null);
@@ -196,6 +160,13 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
     headingRef.current?.focus({ preventScroll: true });
     setProblem(null);
   }, [step]);
+
+  useEffect(() => {
+    setSlow(false);
+    if (!phase) return;
+    const timer = window.setTimeout(() => setSlow(true), 6000);
+    return () => window.clearTimeout(timer);
+  }, [phase]);
 
   const presets = useMemo(() => {
     const m: Record<string, ProviderPreset> = {};
@@ -223,11 +194,13 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
     if (s === 'custom') setPreset('custom_openai');
     setBaseUrl(s === 'custom' ? '' : null);
     setApiKey('');
+    setReplaceKey(false);
     setKeySavedFor(null);
   };
 
-  const listModels = async (pid: string, fresh: IntelligenceSettings) => {
+  const listModels = async (pid: string, fresh: IntelligenceSettings, run: number) => {
     const res = await orchestratorApi.discoverModels(pid);
+    if (run !== checkRun.current) return;
     const prov = fresh.providers.find((p) => p.id === pid);
     if (!res.ok || !res.models?.length) {
       const reason = res.error || res.note || 'The provider did not return a model list.';
@@ -242,7 +215,7 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
         setStep('models');
         return;
       }
-      if (res.http_status === 401 || res.http_status === 403) {
+      if (res.http_status === 401 || res.http_status === 403 || (res.http_status === 400 && /api.?key/i.test(res.error || ''))) {
         throw new Error(`${prov?.label || 'The provider'} refused the key (HTTP ${res.http_status}). Check the key and try again.`);
       }
       setCanTypeModel(true);
@@ -269,6 +242,7 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
   };
 
   const connect = async () => {
+    const run = ++checkRun.current;
     setBusy('connect');
     setProblem(null);
     setCanTypeModel(false);
@@ -293,6 +267,7 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
         if (same && !apiKey.trim()) {
           pid = same.id;
         } else {
+          setPhase('saving');
           const res = await orchestratorApi.saveProvider({
             provider_id: target ? target.id : null,
             label: target && target === same ? same.label : label,
@@ -308,19 +283,35 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
           });
           fresh = res.settings;
           pid = res.provider_id;
+          if (run !== checkRun.current) {
+            setSettings(fresh); // stopped after the key was already saved: keep what the server has
+            return;
+          }
           if (!same) setDraft({ id: pid, preset: presetKey });
           setKeySavedFor(keyNeeded ? url : null);
+          setReplaceKey(false);
           setApiKey('');
         }
       }
       setSettings(fresh);
       setProviderId(pid);
-      await listModels(pid, fresh);
+      setPhase('listing');
+      await listModels(pid, fresh, run);
     } catch (err) {
-      setProblem(errorText(err, 'That did not work.'));
+      if (run === checkRun.current) setProblem(errorText(err, 'That did not work.'));
     } finally {
-      setBusy(null);
+      if (run === checkRun.current) {
+        setBusy(null);
+        setPhase(null);
+      }
     }
+  };
+
+  const stopChecking = () => {
+    checkRun.current += 1;
+    setBusy(null);
+    setPhase(null);
+    setProblem('Stopped. Nothing was sent to a model. You can check again at any time.');
   };
 
   const visibleModels = models.filter(
@@ -399,30 +390,83 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
   const portClash =
     source === 'local' && portOf(shownUrl) !== '' && portOf(shownUrl) === (window.location.port || (window.location.protocol === 'https:' ? '443' : '80'));
 
-  const renderModelPicker = (id: string, value: string, onChange: (v: string) => void, label: string) => (
-    <div className="frg-picker">
-      <label htmlFor={id}>{label}</label>
-      {listUnavailable ? (
-        <input
-          id={id}
-          type="text"
-          value={value}
-          maxLength={200}
-          placeholder="Model identifier, exactly as the provider names it"
-          onChange={(e) => onChange(e.target.value)}
-        />
-      ) : (
-        <select id={id} size={Math.min(8, Math.max(3, visibleModels.length))} value={value} onChange={(e) => onChange(e.target.value)}>
-          {visibleModels.map((m) => (
-            <option key={m.model_id} value={m.model_id}>
-              {modelText(m, provider)}
-            </option>
-          ))}
-        </select>
-      )}
-      {value && <small className="frg-cost">{costLabel(provider, models.find((m) => m.model_id === value))}</small>}
-    </div>
+  const shownServices = ONLINE_PRESETS.filter(
+    (id) => presets[id] && `${presets[id].label} ${ONLINE_HINT[id]}`.toLowerCase().includes(serviceFilter.trim().toLowerCase())
   );
+  const serviceName =
+    source === 'existing'
+      ? settings?.providers.find((p) => p.id === existingId)?.label || 'the provider'
+      : source === 'custom'
+      ? customLabel.trim() || 'the provider'
+      : (chosenPreset?.label || 'the provider').replace(/ \(this computer\)$/, '');
+  // Saved during this visit, or earlier for a provider at exactly this address.
+  const savedEarlier = (settings?.providers || []).some(
+    (p) =>
+      source === 'online' &&
+      p.adapter === chosenPreset?.adapter &&
+      p.base_url.replace(/\/+$/, '') === shownUrl.trim().replace(/\/+$/, '') &&
+      settings?.credentials[p.id]?.status === 'keyring' &&
+      settings.credentials[p.id].usable
+  );
+  const keyIsSaved = !replaceKey && !apiKey && (savedEarlier || Boolean(keySavedFor && keySavedFor === shownUrl.trim()));
+
+  const renderModelPicker = (
+    id: string,
+    value: string,
+    onChange: (v: string) => void,
+    role: 'luna' | 'sol' | 'both',
+    choices?: React.ReactNode,
+    withList = true
+  ) => {
+    const name = role === 'luna' ? GUIDE : role === 'sol' ? ARCHITECT : `${GUIDE} and ${ARCHITECT}`;
+    const picked = models.find((m) => m.model_id === value);
+    return (
+      <div className="frg-picker" role="group" aria-label={name}>
+        <div className="frg-picker-head">
+          {role !== 'sol' && <Orb kind="luna" size={30} />}
+          {role !== 'luna' && <Orb kind="sol" size={30} />}
+          <span>
+            <strong>{name}</strong>
+            <small>
+              {role === 'luna' ? 'Talks with you. A fast model suits it.' : role === 'sol' ? 'Plans and reviews. A capable model suits it.' : 'One model for both roles.'}
+            </small>
+          </span>
+        </div>
+        {choices}
+        {withList &&
+          (listUnavailable ? (
+            <input
+              id={id}
+              type="text"
+              aria-label={`Model for the ${name}`}
+              value={value}
+              maxLength={200}
+              placeholder="Model identifier, exactly as the provider names it"
+              onChange={(e) => onChange(e.target.value)}
+            />
+          ) : (
+            <select
+              id={id}
+              aria-label={`Model for the ${name}`}
+              size={Math.min(role === 'both' || target === 'sol' ? 8 : 5, Math.max(3, visibleModels.length))}
+              value={value}
+              onChange={(e) => onChange(e.target.value)}
+            >
+              {visibleModels.map((m) => (
+                <option key={m.model_id} value={m.model_id}>
+                  {modelText(m, provider)}
+                </option>
+              ))}
+            </select>
+          ))}
+        {withList && (
+          <small className="frg-cost">
+            {value ? `${picked?.display_name || value} · ${costLabel(provider, picked)}` : 'No model chosen yet'}
+          </small>
+        )}
+      </div>
+    );
+  };
 
   return (
     <dialog
@@ -473,14 +517,14 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
             </p>
             <ul className="frg-roles">
               <li>
-                <Orb kind="luna" size={34} />
+                <Orb kind="luna" size={40} />
                 <span>
                   <strong>{GUIDE}</strong>
                   <small>Your conversational partner. Understands your requests, keeps the context, talks with you and coordinates.</small>
                 </span>
               </li>
               <li>
-                <Orb kind="sol" size={34} />
+                <Orb kind="sol" size={40} />
                 <span>
                   <strong>{ARCHITECT}</strong>
                   <small>The engineering intelligence. Reasons, plans, delegates, reviews and verifies, only within the permissions you grant.</small>
@@ -513,7 +557,7 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
                 <Cloud size={18} aria-hidden="true" />
                 <span>
                   <strong>Popular online provider</strong>
-                  <small>OpenRouter, OpenAI or Anthropic, ready to use: paste an API key from your account. Free and paid models.</small>
+                  <small>OpenRouter, OpenAI, Anthropic, Google Gemini, Mistral, DeepSeek, Groq and more: paste an API key from your account.</small>
                 </span>
               </button>
               <button type="button" role="radio" aria-checked={source === 'custom'} className="frg-option" onClick={() => pickSource('custom')}>
@@ -583,10 +627,25 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
                 </div>
               )}
 
+              <fieldset className="frg-fields" disabled={busy !== null}>
+              {source === 'online' && (
+                <input
+                  type="search"
+                  aria-label="Find a service"
+                  placeholder="Find a service"
+                  value={serviceFilter}
+                  onChange={(e) => setServiceFilter(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') e.preventDefault(); // searching must not start a check
+                  }}
+                />
+              )}
+              {source === 'online' && shownServices.length === 0 && (
+                <p className="frg-foot">Not in this list. Go back and choose "Custom API provider" to add it by its address.</p>
+              )}
               {(source === 'local' || source === 'online') && (
-                <div className="frg-options" role="radiogroup" aria-label="Program or service">
-                  {(source === 'local' ? LOCAL_PRESETS : ONLINE_PRESETS)
-                    .filter((id) => presets[id])
+                <div className={source === 'online' ? 'frg-options two services' : 'frg-options'} role="radiogroup" aria-label="Program or service">
+                  {(source === 'local' ? LOCAL_PRESETS.filter((id) => presets[id]) : shownServices)
                     .map((id) => (
                       <button
                         key={id}
@@ -597,6 +656,10 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
                         onClick={() => {
                           setPreset(id);
                           setBaseUrl(null);
+                          setReplaceKey(false);
+                          setApiKey(''); // a key typed for one service is never offered to another
+                          setProblem(null);
+                          setCanTypeModel(false);
                         }}
                       >
                         <span>
@@ -661,24 +724,52 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
 
               {(source === 'online' || source === 'custom') && (
                 <>
-                  <label htmlFor="frg-key">{source === 'online' ? 'API key' : 'API key (optional)'}</label>
-                  <input
-                    id="frg-key"
-                    type="password"
-                    autoComplete="off"
-                    spellCheck={false}
-                    value={apiKey}
-                    maxLength={4096}
-                    onChange={(e) => setApiKey(e.target.value)}
-                  />
+                  <label htmlFor="frg-key">{source === 'online' ? `${serviceName} API key` : 'API key (optional)'}</label>
+                  {keyIsSaved ? (
+                    <div className="frg-key-saved" id="frg-key">
+                      <Check size={15} aria-hidden="true" /> <span>Key saved for {serviceName}</span>
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setReplaceKey(true)}>
+                        Use another key
+                      </button>
+                    </div>
+                  ) : (
+                    <input
+                      id="frg-key"
+                      type="password"
+                      autoComplete="off"
+                      spellCheck={false}
+                      value={apiKey}
+                      maxLength={4096}
+                      onChange={(e) => setApiKey(e.target.value)}
+                    />
+                  )}
                   <small className="frg-note">
-                    {keySavedFor && !apiKey && keySavedFor === shownUrl.trim()
-                      ? 'Key saved in your system keyring for this address. A different address needs the key again.'
+                    {keyIsSaved
+                      ? 'It is in your system keyring. A different address needs the key again.'
                       : `${source === 'custom' ? 'Leave empty only if this provider needs no key. ' : ''}Saved in your system keyring and only sent to this address. Deciplain never shows it again.`}
                   </small>
                 </>
               )}
+              </fieldset>
 
+              {phase && (
+                <div className="frg-progress" role="status">
+                  <span className="frg-spinner" aria-hidden="true" />
+                  <span>
+                    <strong>{phase === 'saving' ? (source === 'local' ? 'Saving the address…' : 'Saving the key in your system keyring…') : `Asking ${serviceName} for its models…`}</strong>
+                    <small>
+                      {slow
+                        ? 'This is taking longer than usual. A slow connection or a busy service can cause it.'
+                        : 'This only reads the list of models. No message is sent.'}
+                    </small>
+                  </span>
+                  {phase === 'listing' && (
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={stopChecking}>
+                      Stop
+                    </button>
+                  )}
+                </div>
+              )}
               {problem && (
                 <p className="frg-problem" role="alert">
                   {problem}
@@ -701,7 +792,7 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
         {step === 'models' && (
           <section className="frg-body">
             <h2 id={titleId} ref={headingRef} tabIndex={-1}>
-              {target === 'sol' ? `Choose the ${ARCHITECT}'s model` : 'Choose the models'}
+              {target === 'sol' ? `Choose the ${ARCHITECT}'s model` : 'Choose a model for each role'}
             </h2>
             <p className="frg-lead">
               {listUnavailable
@@ -718,45 +809,48 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
                 )}
               </div>
             )}
+            <div className="frg-pickers">
+              {target === 'both' && sameModel ? (
+                renderModelPicker('frg-luna', lunaModel, setLunaModel, 'both')
+              ) : target === 'sol' ? (
+                renderModelPicker('frg-luna', lunaModel, setLunaModel, 'sol')
+              ) : (
+                <>
+                  {renderModelPicker('frg-luna', lunaModel, setLunaModel, 'luna')}
+                  {renderModelPicker(
+                    'frg-sol',
+                    solModel,
+                    setSolModel,
+                    'sol',
+                    <div className="frg-options two" role="radiogroup" aria-label={`Where the ${ARCHITECT}'s model comes from`}>
+                      <button type="button" role="radio" aria-checked={solFrom === 'same'} className="frg-option compact" onClick={() => setSolFrom('same')}>
+                        <span>
+                          <strong>From {provider?.label || 'this provider'}</strong>
+                        </span>
+                      </button>
+                      <button type="button" role="radio" aria-checked={solFrom === 'other'} className="frg-option compact" onClick={() => setSolFrom('other')}>
+                        <span>
+                          <strong>From a different provider</strong>
+                        </span>
+                      </button>
+                    </div>,
+                    solFrom === 'same'
+                  )}
+                  {solFrom === 'other' && <p className="frg-foot">You choose the {ARCHITECT}'s provider and model in the next step.</p>}
+                </>
+              )}
+            </div>
             {target === 'both' && (
               <label className="frg-check">
                 <input type="checkbox" checked={sameModel} onChange={(e) => setSameModel(e.target.checked)} /> Use the same model for the {GUIDE} and the {ARCHITECT}
               </label>
-            )}
-            {target === 'both' && !sameModel && (
-              <div className="frg-options two" role="radiogroup" aria-label={`Where the ${ARCHITECT}'s model comes from`}>
-                <button type="button" role="radio" aria-checked={solFrom === 'same'} className="frg-option compact" onClick={() => setSolFrom('same')}>
-                  <span>
-                    <strong>{ARCHITECT}: another model here</strong>
-                    <small>From {provider?.label || 'this provider'}</small>
-                  </span>
-                </button>
-                <button type="button" role="radio" aria-checked={solFrom === 'other'} className="frg-option compact" onClick={() => setSolFrom('other')}>
-                  <span>
-                    <strong>{ARCHITECT}: a different provider</strong>
-                    <small>Chosen in the next step</small>
-                  </span>
-                </button>
-              </div>
-            )}
-            <div className={target === 'sol' || sameModel || solFrom === 'other' ? 'frg-pickers single' : 'frg-pickers'}>
-              {renderModelPicker(
-                'frg-luna',
-                lunaModel,
-                setLunaModel,
-                target === 'sol' ? ARCHITECT : sameModel ? 'Model for both' : GUIDE
-              )}
-              {target === 'both' && !sameModel && solFrom === 'same' && renderModelPicker('frg-sol', solModel, setSolModel, ARCHITECT)}
-            </div>
-            {target === 'both' && !sameModel && (
-              <p className="frg-foot">A capable model usually suits the {ARCHITECT}, which plans and reviews; a faster one suits the {GUIDE}.</p>
             )}
             {problem && (
               <p className="frg-problem" role="alert">
                 {problem}
               </p>
             )}
-            <div className="frg-actions">
+            <div className="frg-actions sticky">
               <button type="button" className="btn btn-primary" onClick={() => void assign()} disabled={busy !== null || !canSave}>
                 {busy === 'assign'
                   ? 'Saving…'

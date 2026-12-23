@@ -70,7 +70,7 @@ A new installation starts with no model connected. A short guide helps you choos
 | | |
 |---|---|
 | <img src="docs/screenshots/choose-provider.png" alt="Choosing a provider" width="420"> | <img src="docs/screenshots/custom-provider.png" alt="A custom API provider" width="420"> |
-| **Popular online provider** (OpenRouter, OpenAI, Anthropic), **Custom API provider** (any OpenAI- or Anthropic-compatible service, including gateways and free providers), **Local models** (Ollama, LM Studio, llama.cpp, vLLM), or one you connected before. | A custom provider needs a name, an API format, a base URL and, if it uses one, a key. Models are listed when the service publishes them, or you type the model ID. |
+| **Popular online provider** (OpenRouter, OpenAI, Anthropic, Google Gemini, Mistral, DeepSeek, Groq and more), **Custom API provider** (any OpenAI- or Anthropic-compatible service, including gateways and free providers), **Local models** (Ollama, LM Studio, llama.cpp, vLLM), or one you connected before. | A custom provider needs a name, an API format, a base URL and, if it uses one, a key. Models are listed when the service publishes them, or you type the model ID. |
 
 **Skip for now** leads to a demonstration: a recorded run of the offline workflow, clearly marked as simulated (no AI
 service is contacted and nothing in it was written by a model). It is also under **Help**.
@@ -82,7 +82,7 @@ if needed, a key:
 
 | Protocol | Examples | Status |
 |---|---|---|
-| OpenAI-compatible Chat Completions | OpenAI, OpenRouter, third-party gateways and free providers; local servers such as Ollama, LM Studio, llama.cpp, vLLM | Conversation and workflows, streaming, cancellation; model discovery where the service lists models |
+| OpenAI-compatible Chat Completions | OpenAI, OpenRouter, Google Gemini, Mistral, DeepSeek, xAI, Groq and others; third-party gateways and free providers; local servers such as Ollama, LM Studio, llama.cpp, vLLM | Conversation and workflows, streaming, cancellation; model discovery where the service lists models |
 | Anthropic Messages | Anthropic and compatible services | Conversation and workflows, streaming, cancellation; model discovery |
 | FloodGate | FloodGate gateway | Kept for existing installations |
 

@@ -410,6 +410,43 @@ class AdapterProtocolTests(unittest.TestCase):
         self.assertEqual(self.srv.posts(), [])  # never a model call
         self.assertEqual(self.srv.requests[-1]["headers"]["x-api-key"], KEY)
 
+    def test_the_model_list_is_fetched_compressed_and_bounded(self) -> None:
+        import gzip
+        import http.server
+
+        from integration import provider_adapters
+
+        listed = {"data": [{"id": "music", "architecture": {"output_modalities": ["text", "audio"]}},
+                           {"id": "text-1", "architecture": {"output_modalities": ["text"]}}, {"id": "plain"}]}
+        asked: List[str] = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                asked.append(self.headers.get("Accept-Encoding", ""))
+                body = gzip.compress(json.dumps(listed).encode())
+                self.send_response(200)
+                self.send_header("Content-Encoding", "gzip")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_a: Any) -> None:
+                pass
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        base = f"http://127.0.0.1:{srv.server_address[1]}/v1"
+        res = self.oa.discover(base_url=base, api_key=None, bound_origin=None)
+        self.assertIn("gzip", asked[0])
+        self.assertTrue(res.ok, res.error)
+        self.assertEqual([m.model_id for m in res.models], ["text-1", "plain", "music"])  # nothing hidden, text first
+        with mock.patch.object(provider_adapters, "MAX_MODEL_LIST_BYTES", 50):  # counted after decompression
+            big = self.oa.discover(base_url=base, api_key=None, bound_origin=None)
+        self.assertFalse(big.ok)
+        self.assertIn("larger than expected", str(big.error))
+
     def test_server_sent_event_parsing_follows_the_standard_and_is_lenient_at_the_end(self) -> None:
         chunks = [b": comment\n", b"event: a\r\ndata: 1\n", b"data: 2\n\n", b"data:3\n", b"\n", b"data: tail"]
         self.assertEqual(list(iter_sse_events(iter(chunks))), [("a", "1\n2"), ("message", "3"), ("message", "tail")])

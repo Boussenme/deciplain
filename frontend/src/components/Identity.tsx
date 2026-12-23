@@ -1,5 +1,6 @@
 /**
- * Luna & Sol visual identity: Sol is a sun, Luna is a moon.
+ * Luna & Sol visual identity: Sol (Architect) is the sun as the hinge of a drafting compass, Luna (Guide) is a
+ * crescent moon that speaks.
  * Pure inline SVG (no external assets). Colour comes from CSS (.orb-sol / .orb-luna).
  */
 import { BRAND } from './brandPaths';
@@ -7,25 +8,25 @@ import React from 'react';
 
 export type OrbKind = 'sol' | 'luna' | 'agent' | 'duo';
 
+/** The Architect: a drafting compass whose hinge is the sun. */
 export function SolGlyph({ size = 14 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <circle cx="12" cy="12" r="4.6" fill="currentColor" />
       <path
-        d="M12 1.9v2.8M12 19.3v2.8M1.9 12h2.8M19.3 12h2.8M4.9 4.9l2 2M17.1 17.1l2 2M4.9 19.1l2-2M17.1 6.9l2-2"
-        stroke="currentColor"
-        strokeWidth="2.1"
-        strokeLinecap="round"
+        fillRule="evenodd"
+        d="M12 1.9a3.9 3.9 0 0 1 2.5 6.9l5.6 11.9a.9.9 0 0 1-1.6.8L12 11.2 5.5 21.5a.9.9 0 0 1-1.6-.8L9.5 8.8A3.9 3.9 0 0 1 12 1.9zm0 2.3a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2z"
+        fill="currentColor"
       />
     </svg>
   );
 }
 
+/** The Guide: a crescent moon that is also a speech bubble. */
 export function LunaGlyph({ size = 14 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <path
-        d="M20.6 14.9a.9.9 0 0 0-1.1-.9 7.6 7.6 0 0 1-9.5-9.5.9.9 0 0 0-1.2-1.1 9.6 9.6 0 1 0 11.8 11.5z"
+        d="M11.2 2.7a.8.8 0 0 1 .62 1.38 6.6 6.6 0 0 0 8.1 10.35.8.8 0 0 1 1.2.92A9.6 9.6 0 0 1 7.6 20.3l-3.9 1.05a.7.7 0 0 1-.86-.86l1.05-3.9A9.6 9.6 0 0 1 11.2 2.7z"
         fill="currentColor"
       />
     </svg>
@@ -46,7 +47,7 @@ export function Orb({
   initial?: string;
   className?: string;
 }) {
-  const glyph = Math.round(size * 0.6);
+  const glyph = Math.round(size * 0.64);
   return (
     <span
       className={`orb orb-${kind}${thinking ? ' orb-thinking' : ''}${className ? ` ${className}` : ''}`}

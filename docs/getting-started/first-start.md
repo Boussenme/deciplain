@@ -22,12 +22,12 @@ The guide takes about two minutes. **Nothing is sent to any service until you ch
 
 | Choice | For |
 |---|---|
-| **Popular online provider** | OpenRouter, OpenAI or Anthropic: paste an API key from your account. Free and paid models. |
+| **Popular online provider** | OpenRouter, OpenAI, Anthropic, Google Gemini, Mistral, DeepSeek, Groq and [more](../guide/providers.md#ready-made-providers): paste an API key from your account. |
 | **Custom API provider** | Any other online service with an OpenAI- or Anthropic-compatible API, including third-party gateways and free providers. |
 | **Local models** | Ollama, LM Studio, llama.cpp or vLLM running on this computer. Free, private, no key. |
 | **Previously connected provider** | Reuse a provider you already set up. |
 
-The Guide and the Architect can use different providers and models. Each role's model is chosen from the provider's
+The Guide and the Architect each have their own model, and can use different providers. Each role's model is chosen from the provider's
 own list, or you can type its ID. Prices and "free" labels are shown only as the provider lists them, never invented.
 Details: [AI providers and custom APIs](../guide/providers.md).
 

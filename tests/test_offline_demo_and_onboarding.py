@@ -59,6 +59,30 @@ class FirstRunGuideCopyTests(unittest.TestCase):
         self.assertIn("assignRole('sol', providerId", self.src)
         self.assertIn("They are roles, not AI models", self.src)
 
+    def test_each_role_gets_its_own_model_unless_the_owner_chooses_one_for_both(self):
+        self.assertIn("const [sameModel, setSameModel] = useState(false);", self.src)
+        self.assertNotIn("setSameModel(true)", self.src)
+        self.assertIn("Choose a model for each role", self.src)
+
+    def test_every_listed_service_has_an_address_a_description_and_a_key_page(self):
+        from integration.runtime_config import PRESETS
+        catalog = (SRC / "providerCatalog.ts").read_text(encoding="utf-8")
+        hints = set(re.findall(r"^  (\w+): '", catalog.split("ONLINE_HINT", 1)[1].split("};", 1)[0], flags=re.M))
+        helped = set(re.findall(r"^  (\w+): (?:\{|ownAccount)", catalog.split("PRESET_HELP", 1)[1], flags=re.M))
+        online = {p["preset"]: p for p in PRESETS if p["credential_required"]}
+        self.assertEqual(hints, set(online))
+        self.assertLessEqual(hints, helped)
+        self.assertEqual(len({p["base_url"] for p in online.values()}), len(online))
+        for p in online.values():
+            self.assertTrue(p["base_url"].startswith("https://") and not p["base_url"].endswith("/"), p["base_url"])
+            self.assertEqual(p["billing"], "provider")  # never presented as free by Deciplain
+
+    def test_a_check_says_what_it_does_and_can_be_stopped(self):
+        for text in ("Saving the key in your system keyring", "Asking ${serviceName} for its models", "No message is sent.",
+                     "This is taking longer than usual", "stopChecking"):
+            self.assertIn(text, self.src)
+        self.assertIn("setApiKey(''); // a key typed for one service is never offered to another", self.src)
+
     def test_finish_does_not_claim_a_model_answered(self):
         self.assertNotIn("are ready", self.src)
         self.assertIn("Listing models sends no message", self.src)
@@ -70,10 +94,14 @@ class FirstRunGuideCopyTests(unittest.TestCase):
         self.assertIn("setStep('later')", self.src)
 
     def test_key_and_install_links_go_to_vendor_pages_over_https(self):
-        links = re.findall(r"link: '([^']+)'", self.src)
-        self.assertGreaterEqual(len(links), 8)
+        catalog = (SRC / "providerCatalog.ts").read_text(encoding="utf-8")
+        links = re.findall(r"link: '([^']+)'", catalog) + re.findall(r"ownAccount\('[^']+', '([^']+)'\)", catalog)
+        self.assertGreaterEqual(len(links), 24)
         allowed = ("openrouter.ai", "platform.openai.com", "platform.claude.com", "ollama.com", "lmstudio.ai",
-                   "github.com", "docs.vllm.ai")
+                   "github.com", "docs.vllm.ai", "aistudio.google.com", "console.mistral.ai", "platform.deepseek.com",
+                   "console.x.ai", "console.groq.com", "huggingface.co", "build.nvidia.com", "api.together.ai",
+                   "app.fireworks.ai", "cloud.cerebras.ai", "dashboard.cohere.com", "platform.moonshot.ai", "z.ai",
+                   "bailian.console.alibabacloud.com", "platform.minimax.io")
         for url in links:
             self.assertTrue(url.startswith("https://"), url)
             self.assertTrue(url.split("/")[2] in allowed, url)

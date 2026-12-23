@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **The Guide and the Architect each choose their own model.** The first-run guide now shows one list per role. Before,
+  a model chosen once was used for both. Using the same model for both is still possible, as a separate choice.
+- **16 more online services to choose from:** Google Gemini, Mistral, DeepSeek, xAI, Groq, Hugging Face, NVIDIA,
+  Together AI, Fireworks AI, Cerebras, Cohere, Moonshot AI, Z.ai, Qwen, MiniMax and Ollama Cloud, with a search field and
+  a link to where each one creates keys.
+- **Checking for models is faster and clearer.** Model lists are downloaded compressed (OpenRouter's is about eleven times
+  smaller). The guide shows what it is doing, says so when a service is slow, and can be stopped. A saved key is
+  shown as saved instead of being asked for again.
+- **New icons for the two roles:** a moon that is also a speech bubble for the Guide, and a drafting compass for the
+  Architect.
+
 ## 0.1.0-rc.4 (release candidate)
 
 On Windows, Deciplain now opens in a window of its own instead of a browser. Everything else works as in 0.1.0-rc.3.

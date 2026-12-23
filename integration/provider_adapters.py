@@ -36,6 +36,7 @@ DEFAULT_TIMEOUTS: Dict[str, float] = {
     "overall_deadline": 900.0,
 }
 DISCOVERY_TIMEOUT_SECONDS = 20.0
+MAX_MODEL_LIST_BYTES = 20_000_000  # after decompression
 MAX_ERROR_BODY_CHARS = 2000
 ANTHROPIC_VERSION = "2023-06-01"
 USER_AGENT = "Deciplain"
@@ -526,11 +527,18 @@ class ProtocolAdapter:
             self._check_destination(url, api_key, bound_origin)
         except AdapterRefused as exc:
             return DiscoveryResult(ok=False, error=str(exc))
-        hdrs = self.headers(api_key, streaming=False)
+        # A model list can be close to 1 MB as plain text and a tenth of that compressed.
+        hdrs = {**self.headers(api_key, streaming=False), "Accept-Encoding": "gzip, deflate"}
         session = _session()
         try:
-            resp = session.get(url, headers=hdrs, timeout=(min(timeout, 10.0), timeout), allow_redirects=False,
-                               proxies=_proxies_for(url))
+            with session.get(url, headers=hdrs, timeout=(min(timeout, 10.0), timeout), allow_redirects=False,
+                             proxies=_proxies_for(url), stream=True) as resp:
+                body = bytearray()
+                for chunk in resp.iter_content(65536):
+                    body += chunk
+                    if len(body) > MAX_MODEL_LIST_BYTES:
+                        return DiscoveryResult(ok=False, http_status=resp.status_code,
+                                               error="The model list was larger than expected and was not read.")
         except requests.exceptions.RequestException as exc:
             return DiscoveryResult(ok=False, error=redact(exc, api_key)[:300])
         finally:
@@ -540,9 +548,9 @@ class ProtocolAdapter:
                                    error="The provider answered with a redirect, which is not followed.")
         if resp.status_code != 200:
             return DiscoveryResult(ok=False, http_status=resp.status_code,
-                                   error=redact(resp.text, api_key)[:300] or f"HTTP {resp.status_code}")
+                                   error=redact(body.decode("utf-8", "replace"), api_key)[:300] or f"HTTP {resp.status_code}")
         try:
-            models = self.parse_models(resp.json())
+            models = self.parse_models(json.loads(body))
         except Exception:
             return DiscoveryResult(ok=False, http_status=200, error="The model list was not in the expected format.")
         return DiscoveryResult(ok=True, models=models, http_status=200)
@@ -664,9 +672,13 @@ class OpenAIChatAdapter(ProtocolAdapter):
         if not isinstance(items, list):
             raise ValueError("no model list")
         out: List[DiscoveredModel] = []
+        other: List[DiscoveredModel] = []  # listed as producing more than text (music, video, images): kept, after the rest
         for it in items:
             if not isinstance(it, dict) or not isinstance(it.get("id"), str) or not it["id"].strip():
                 continue
+            arch = it.get("architecture")
+            produces = arch.get("output_modalities") if isinstance(arch, dict) else None
+            group = other if isinstance(produces, list) and produces and produces != ["text"] else out
             pricing = None
             p = it.get("pricing")
             if isinstance(p, dict):
@@ -677,9 +689,9 @@ class OpenAIChatAdapter(ProtocolAdapter):
                                "output_per_mtok": format((Decimal(completion) * 1_000_000).normalize(), "f"),
                                "source": "provider_listed"}
             ctx = _int_or_none(it.get("context_length"))
-            out.append(DiscoveredModel(model_id=it["id"].strip()[:200], display_name=str(it.get("name") or "")[:120],
-                                       context_length=ctx, pricing=pricing))
-        return out
+            group.append(DiscoveredModel(model_id=it["id"].strip()[:200], display_name=str(it.get("name") or "")[:120],
+                                         context_length=ctx, pricing=pricing))
+        return out + other
 
 
 # ---------------------------------------------------------------------------------------------------- Anthropic

@@ -2534,7 +2534,7 @@ select:focus {
 }
 
 /* ============================================================================
-   ORBS — Sol is a sun, Luna is a moon (components/Identity.tsx)
+   ORBS — Sol is a compass with the sun in its hinge, Luna a speaking moon (components/Identity.tsx)
    ============================================================================ */
 .orb {
   position: relative;
@@ -2547,18 +2547,21 @@ select:focus {
 }
 
 .orb-sol {
-  background: var(--sol-gradient);
-  color: #5A3300;
+  background: color-mix(in srgb, var(--accent-sol) 13%, var(--bg-primary));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-sol) 38%, transparent);
+  color: var(--accent-sol);
 }
 
 .orb-luna {
-  background: var(--luna-gradient);
-  color: #232870;
+  background: color-mix(in srgb, var(--accent-luna) 13%, var(--bg-primary));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-luna) 38%, transparent);
+  color: #BCC3E6;
 }
 
 .orb-duo {
-  background: var(--duo-gradient);
-  color: #2B2150;
+  background: var(--bg-primary);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: #BCC3E6;
 }
 
 .orb-agent {
