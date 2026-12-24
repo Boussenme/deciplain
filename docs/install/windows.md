@@ -5,7 +5,7 @@
     in 0.1.0-rc.4, has not yet been tried on a real Windows desktop. Conversation, planning, projects and AI
     providers work, and AI-written code changes are checked in a Windows sandbox. **Coding agents are not available on Windows**: Codex and Claude
     Code cannot run inside that sandbox, and Deciplain never runs them without one. The installer is **unsigned**. See
-    [Platform support](../reference/platform-support.md#known-limitations-in-010-rc5).
+    [Platform support](../reference/platform-support.md#known-limitations-in-010-rc6).
 
 ## What you need
 

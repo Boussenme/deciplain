@@ -15,8 +15,8 @@ you did not set up.
 === "Windows"
 
     Download the new installer and run it. It stops Deciplain's local server, replaces the application files and keeps
-    your data. Background project work that was running stops with the server; start it again from **Project
-    Controls**.
+    your data. Background project work that was running stops with the server; start it again from **Settings →
+    Project Controls**.
 
 === "macOS"
 

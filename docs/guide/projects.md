@@ -19,7 +19,7 @@ completed tasks, the approved decisions and the open questions, so you can chang
 ## Permissions
 
 Every project starts **read-only**: the Guide and the Architect can read, talk and plan. Anything more is your
-decision, in **Project Controls → Permissions & Approvals**:
+decision, in **Settings → Project Controls → Permissions & Approvals**:
 
 - **Which models a project may use.** A permission names the approved model routes. Changing a role's provider or
   model later never widens an existing permission: a new route needs your approval.

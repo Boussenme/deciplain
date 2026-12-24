@@ -33,7 +33,7 @@ Bootstrapper"); install it and open Deciplain again.
 `%LOCALAPPDATA%\Deciplain\state`: `server.log` for the local server, `window.log` for the window.
 
 **The installer says Deciplain is still running**: let it close Deciplain, or close it yourself first. Background
-project work stops with it, and you can start it again later from **Project Controls**.
+project work stops with it, and you can start it again later from **Settings → Project Controls**.
 
 **Coding agents are shown as unavailable**: this is expected on Windows: Codex and
 Claude Code cannot work inside Deciplain's Windows sandbox, and the message says why. For the same reason, **Connect

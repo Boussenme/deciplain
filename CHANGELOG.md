@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.0-rc.6 (release candidate)
+
+A new look for the application and a new logo. What Deciplain does is the same as in 0.1.0-rc.5. Windows and macOS builds
+remain **experimental**. This release passed automated checks on GitHub's hosted machines; **validation on real devices
+is still pending**.
+
+- **A calmer design.** Softer dark colours, the Hanken Grotesk and JetBrains Mono fonts, and flat panels.
+- **Light mode.** Choose Dark, Light or System under **Settings → Appearance**. Dark stays the default.
+- **A simpler left menu.** Search, **Needs you** (called Decisions before), Help and Settings are one list. All
+  projects are in the project menu at the top, and **Project Controls** is under **Settings**.
+- **A cleaner conversation.** The buttons and time of a message appear when you point at it. A new conversation starts
+  with one question and three suggestions.
+- **A new logo:** the DP monogram, with a G badge for the Guide and an A badge for the Architect, in lavender and mint.
+- **Unchanged limits.** Coding agents remain unavailable on Windows. The Windows installer is still **unsigned**, and the
+  macOS app is not signed with an Apple Developer ID.
+
 ## 0.1.0-rc.5 (release candidate)
 
 A clearer first-run guide, and a fix for Macs on which Deciplain refused to run code written by a model. Everything else

@@ -38,7 +38,7 @@ can run. Open **Tasks & Evidence** to see the plan as a graph.
 
 ## 5. Look at the controls
 
-Open **Project Controls**:
+Open **Settings → Project Controls**:
 
 - **Permissions & Approvals** shows what the project may do. It is still read-only.
 - **Diagnostics** shows whether each role's provider is reachable.

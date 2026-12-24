@@ -21,7 +21,7 @@ On a Mac, choose **Apple menu → About This Mac**: "Chip: Apple M…" means App
     have not yet been verified on real desktops. On Windows, Deciplain opens in its own window, or in a browser window
     when Microsoft Edge WebView2 is unavailable, and coding agents are not available. On macOS they are an
     experiment, and no signed-in agent run has been tested yet. See
-    [Platform support](reference/platform-support.md#known-limitations-in-010-rc5).
+    [Platform support](reference/platform-support.md#known-limitations-in-010-rc6).
 
 ## Check the download
 

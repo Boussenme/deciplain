@@ -47,7 +47,7 @@ Choose **Open Folder** to work on an existing folder, or **New Project** to star
 the system's own folder dialog opens. Deciplain never scans your disk by itself.
 
 Every project starts **read-only**. The Guide and the Architect can read the project, talk with you about it and
-plan. They change nothing until you grant more in **Project Controls → Permissions & Approvals**. A walk-through:
+plan. They change nothing until you grant more in **Settings → Project Controls → Permissions & Approvals**. A walk-through:
 [Your first project](../tutorials/first-project.md).
 
 ## 4. If something is missing

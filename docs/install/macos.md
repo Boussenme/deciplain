@@ -5,7 +5,7 @@
     on real Macs. Conversation, planning, projects and AI providers work, and AI-written code changes are checked
     in a macOS sandbox. **Coding agents and signing in to them are an experiment**: no signed-in run has been tested
     yet, and there are limits to how macOS isolates their network and resources. See
-    [Platform support](../reference/platform-support.md#known-limitations-in-010-rc5).
+    [Platform support](../reference/platform-support.md#known-limitations-in-010-rc6).
 
 ## What you need
 
