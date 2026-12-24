@@ -1,4 +1,4 @@
-<p align="center"><img src="brand/png/deciplain-logo-on-light.png" alt="Deciplain" width="320"></p>
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="brand/png/deciplain-logo-on-dark.png"><img src="brand/png/deciplain-logo-on-light.png" alt="Deciplain" width="340"></picture></p>
 
 # Deciplain
 
@@ -132,5 +132,5 @@ no provider account, key or paid inference.
 ## License
 
 Apache License 2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE). Third-party components are listed in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The Deciplain name and the moon-and-sun logo are not licensed under
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The Deciplain name and logos are not licensed under
 Apache-2.0; see [TRADEMARKS.md](TRADEMARKS.md).

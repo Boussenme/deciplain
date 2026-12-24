@@ -1324,13 +1324,6 @@
   }
 }
 
-@media (max-height: 640px) {
-  .conversation-desk .desk-empty .orbit-scene,
-  .conversation-desk .desk-roles {
-    display: none;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .conversation-desk .msg-row-assistant {
     animation: none;

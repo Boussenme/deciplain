@@ -1,181 +1,151 @@
 #!/usr/bin/env python3
 """Deciplain brand generator: ONE geometry -> every logo file + the TypeScript constants the app imports.
 
-Mark  : a straight stem (discipline) + Luna's crescent that closes it into a "D" + Sol in the counter.
-Word  : "Deciplain" in Noto Sans Display SemiBold outlines; the dots of the two i's are Luna (first) and Sol (second).
-Run   : python3 brand/source/build_brand.py     (needs only Python 3 + google-chrome for PNG export)
+Brand : the DP monogram and the name "Deciplain".
+Roles : a G for the Guide and an A for the Architect, each in its own round badge.
+Shapes: logo_geometry.py (the owner's logos of 24 December 2026).
+Run   : python3 brand/source/build_brand.py     (needs Python 3, google-chrome and ImageMagick for PNG export)
 """
-import math, os, subprocess, sys, shutil, tempfile
+import os, shutil, struct, subprocess, sys, tempfile
+
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
-from ttf_outline import Font, contour_path
+import logo_geometry as G
 
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 OUT = os.path.join(ROOT, 'brand')
-FONT_PATH = '/usr/share/fonts/truetype/noto/NotoSansDisplay-SemiBold.ttf'
 
 # ---------------------------------------------------------------- palette
-NIGHT, INK = '#0D0F15', '#EEF0F6'
-PAL = {
-  'dark':  dict(ink=INK,       cres=('#F6F7FC', '#C3C9E8'), sun=('#F2DDB4', '#CB9658'), luna=('#E7EAF8', '#9AA3D2')),
-  'light': dict(ink='#161A24', cres=None,                   sun=('#E4B66F', '#B07638'), luna=('#8D98D2', '#5F6AA8')),
-  'white': dict(ink='#FFFFFF', cres=None, sun=None, luna=None),
-  'black': dict(ink='#0D0F15', cres=None, sun=None, luna=None),
-}
+TILE, ICON_INK, INK = '#1A1B24', '#FDFCFD', '#F0EEF1'
+INKS = {'dark': INK, 'light': TILE, 'white': '#FFFFFF', 'black': '#000000'}
+ROLES = {'guide': ('#28273A', '#A1ACFB'), 'architect': ('#284340', '#84DABB')}      # badge, letter
 
-# ---------------------------------------------------------------- mark geometry (120-unit grid)
-STEM_X, STEM_W, TOP, BOT, GAP, TIP_DY, SHIFT, SUN_R = 23, 14, 22, 98, 4, 5, 12, 13.5
-CY = (TOP + BOT) / 2; R = (BOT - TOP) / 2
-TIP_X = STEM_X + STEM_W + GAP
-T = R - TIP_DY
-CX = TIP_X + math.sqrt(R * R - T * T)
-ICX = CX - SHIFT
-IR = math.sqrt((TIP_X - ICX) ** 2 + T * T)
-SUN_X = (STEM_X + STEM_W + ICX + IR) / 2
-MARK_RIGHT = CX + R
-CRESCENT = f'M{TIP_X:.2f} {CY-T:.2f}A{R} {R} 0 1 1 {TIP_X:.2f} {CY+T:.2f}A{IR:.2f} {IR:.2f} 0 1 0 {TIP_X:.2f} {CY-T:.2f}Z'
-MARK_BOX = (STEM_X, TOP, MARK_RIGHT - STEM_X, BOT - TOP)          # x, y, w, h  (tight)
+# ---------------------------------------------------------------- the horizontal lockup (proportions of the brand sheet)
+MX, MY, MW, MH = G.MARK_BOX
+WX0, WY0, WX1, WY1 = G.WORD_BOX
+WORD_SCALE = 3.593 * MH / (WX1 - WX0)
+WORD_TX = MX + MW + 0.333 * MH - WX0 * WORD_SCALE
+WORD_TY = MY + 0.0606 * MH - WY0 * WORD_SCALE
+LOCK_W = WORD_TX + WX1 * WORD_SCALE - MX
+LOCK_BOX = (MX, MY, LOCK_W, MH)
 
 def f(n): return f'{n:.2f}'.rstrip('0').rstrip('.')
+def box(b): return ' '.join(f(n) for n in b)
+WORD_TRANSFORM = f'translate({f(WORD_TX)} {f(WORD_TY)}) scale({WORD_SCALE:.4f})'
 
-def defs(u, theme):
-    p = PAL[theme]; s = ''
-    def g(i, c): return f'<linearGradient id="{i}{u}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{c[0]}"/><stop offset="1" stop-color="{c[1]}"/></linearGradient>'
-    if p['cres']: s += g('c', p['cres'])
-    if p['sun']: s += g('s', p['sun'])
-    if p['luna']: s += g('l', p['luna'])
-    return s
+def svg(vb, body, label='Deciplain'):
+    name = f' role="img" aria-label="{label}"' if label else ''
+    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{vb}"{name}>{body}</svg>\n'
 
-def fills(u, theme):
-    p = PAL[theme]
-    return dict(stem=p['ink'], cres=f'url(#c{u})' if p['cres'] else p['ink'],
-                sun=f'url(#s{u})' if p['sun'] else p['ink'], luna=f'url(#l{u})' if p['luna'] else p['ink'])
-
-def mark_shapes(u, theme):
-    k = fills(u, theme)
-    return (f'<rect x="{STEM_X}" y="{TOP}" width="{STEM_W}" height="{BOT-TOP}" rx="{STEM_W/2}" fill="{k["stem"]}"/>'
-            f'<path d="{CRESCENT}" fill="{k["cres"]}"/>'
-            f'<circle cx="{f(SUN_X)}" cy="{f(CY)}" r="{SUN_R}" fill="{k["sun"]}"/>')
-
-def svg(vb, body, d='', extra=''):
-    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{vb}"{extra}><defs>{d}</defs>{body}</svg>\n'
-
-def mark_svg(theme, pad=0):
-    x, y, w, h = MARK_BOX
-    return svg(f'{f(x-pad)} {f(y-pad)} {f(w+2*pad)} {f(h+2*pad)}', mark_shapes('m', theme), defs('m', theme), ' role="img" aria-label="Deciplain"')
-
-# ---------------------------------------------------------------- wordmark
-FONT = Font(FONT_PATH); TEXT = 'Deciplain'; TRACK = 14; DOT_SCALE = 1.14
-def wordmark_parts():
-    x = 0; body = []; dots = []; minx = 1e9; maxx = -1e9
-    for idx, ch in enumerate(TEXT):
-        gid = FONT.gid(ch)
-        for c in FONT.contours(gid):
-            xs = [p[0] for p in c]; ys = [p[1] for p in c]
-            if ch == 'i' and min(ys) > 600:
-                cx = x + (min(xs) + max(xs)) / 2; cy = (min(ys) + max(ys)) / 2; r = max(max(xs) - min(xs), max(ys) - min(ys)) / 2 * DOT_SCALE
-                dots.append((cx, -cy, r)); minx = min(minx, cx - r); maxx = max(maxx, cx + r)
-            else:
-                body.append(contour_path(c, tx=lambda v, x=x: v + x, ty=lambda v: -v)); minx = min(minx, min(xs) + x); maxx = max(maxx, max(xs) + x)
-        x += FONT.advance(gid) + (TRACK if idx < len(TEXT) - 1 else 0)
-    return ''.join(body), dots, minx, maxx
-WM_PATH, WM_DOTS, WM_MIN, WM_MAX = wordmark_parts()
-WM_TOP, WM_BOT = -762, 242
-
-def wordmark_shapes(u, theme):
-    k = fills(u, theme)
-    dots = ''.join(f'<circle cx="{f(cx)}" cy="{f(cy)}" r="{f(r)}" fill="{k["luna"] if i == 0 else k["sun"]}"/>' for i, (cx, cy, r) in enumerate(WM_DOTS))
-    return f'<path d="{WM_PATH}" fill="{k["stem"]}"/>{dots}'
-
-def wordmark_svg(theme):
-    return svg(f'{f(WM_MIN)} {WM_TOP} {f(WM_MAX-WM_MIN)} {WM_BOT-WM_TOP}', wordmark_shapes('w', theme), defs('w', theme), ' role="img" aria-label="Deciplain"')
-
-# ---------------------------------------------------------------- horizontal lockup
-MARK_H = 1000                       # mark spans the ascender line to the descender line
-MS = MARK_H / (BOT - TOP)           # grid -> lockup units
-LOCK_GAP = 270
-MARK_W = (MARK_RIGHT - STEM_X) * MS
-WM_X = MARK_W + LOCK_GAP - WM_MIN
-LOCK_W = WM_X + WM_MAX
-MARK_TX = -STEM_X * MS; MARK_TY = -(CY * MS) - 260      # mark centre sits on y = -260 (centre of ascender..descender)
-LOCK_MARK_T = f'translate({f(MARK_TX)} {f(MARK_TY)}) scale({f(MS)})'
-LOCK_WM_T = f'translate({f(WM_X)} 0)'
-
-def lockup_body(u, theme):
-    return f'<g transform="{LOCK_MARK_T}">{mark_shapes(u+"m", theme)}</g><g transform="{LOCK_WM_T}">{wordmark_shapes(u+"w", theme)}</g>'
-def lockup_defs(u, theme): return defs(u+'m', theme) + defs(u+'w', theme)
+def mark_shape(ink): return f'<path fill="{ink}" fill-rule="evenodd" d="{G.MARK_PATH}"/>'
+def word_shape(ink): return f'<path fill="{ink}" fill-rule="evenodd" d="{G.WORD_PATH}"/>'
+def mark_svg(theme): return svg(box(G.MARK_BOX), mark_shape(INKS[theme]))
+def wordmark_svg(theme): return svg(box((WX0, WY0, WX1 - WX0, WY1 - WY0)), word_shape(INKS[theme]))
 def lockup_svg(theme):
-    return svg(f'0 {WM_TOP} {f(LOCK_W)} {WM_BOT-WM_TOP}', lockup_body('k', theme), lockup_defs('k', theme), ' role="img" aria-label="Deciplain"')
+    return svg(box(LOCK_BOX), mark_shape(INKS[theme]) + f'<g transform="{WORD_TRANSFORM}">{word_shape(INKS[theme])}</g>')
+
+# ---------------------------------------------------------------- the two role badges
+def role_svg(role):
+    cx, cy, r = getattr(G, f'{role.upper()}_CIRCLE'); badge, ink = ROLES[role]
+    body = (f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="{badge}"/>'
+            f'<path fill="{ink}" fill-rule="evenodd" d="{getattr(G, role.upper() + "_PATH")}"/>')
+    return svg(box((cx - r, cy - r, 2 * r, 2 * r)), body, role.title())
 
 # ---------------------------------------------------------------- app icon / favicon
-def tile_svg(scale, size=120, radius=27, label=True):
-    cx0 = (STEM_X + MARK_RIGHT) / 2
-    tx = size / 2 - cx0 * scale; ty = size / 2 - CY * scale
-    d = ('<linearGradient id="tb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#262C3E"/><stop offset="1" stop-color="#0D0F15"/></linearGradient>'
-         '<linearGradient id="tg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity=".10"/><stop offset=".5" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient>' + defs('t', 'dark'))
-    body = (f'<rect width="{size}" height="{size}" rx="{radius}" fill="url(#tb)"/><rect width="{size}" height="{size}" rx="{radius}" fill="url(#tg)"/>'
-            f'<rect x=".5" y=".5" width="{size-1}" height="{size-1}" rx="{radius-.5}" fill="none" stroke="#FFFFFF" stroke-opacity=".08"/>'
-            f'<g transform="translate({f(tx)} {f(ty)}) scale({scale})">{mark_shapes("t", "dark")}</g>')
-    return svg(f'0 0 {size} {size}', body, d, ' role="img" aria-label="Deciplain"' if label else '')
+TILE_SIZE, TILE_RADIUS = 1057, 215
+
+def tile_svg(label=True):
+    """The DP monogram centred on its dark rounded square."""
+    tx, ty = TILE_SIZE / 2 - (MX + MW / 2), TILE_SIZE / 2 - (MY + MH / 2)
+    body = (f'<rect width="{TILE_SIZE}" height="{TILE_SIZE}" rx="{TILE_RADIUS}" fill="{TILE}"/>'
+            f'<g transform="translate({f(tx)} {f(ty)})">{mark_shape(ICON_INK)}</g>')
+    return svg(f'0 0 {TILE_SIZE} {TILE_SIZE}', body, 'Deciplain' if label else '')
 
 # ---------------------------------------------------------------- TypeScript constants for the app
 def ts_module():
+    def role(name):
+        upper = name.upper(); cx, cy, r = getattr(G, upper + '_CIRCLE'); badge, ink = ROLES[name]
+        return (f"  {name}: {{\n    badge: '{badge}',\n    ink: '{ink}',\n    circle: {{ cx: {cx}, cy: {cy}, r: {r} }},\n"
+                f"    path: '{getattr(G, upper + '_PATH')}',\n  }},\n")
     return f'''// GENERATED by brand/source/build_brand.py — do not edit by hand.
-// One geometry for the Deciplain mark and wordmark, shared by the app, the favicon and the brand files.
+// One geometry for the Deciplain logo and the two role badges, shared by the app and the brand files.
 export const BRAND = {{
   mark: {{
-    box: [{f(MARK_BOX[0])}, {f(MARK_BOX[1])}, {f(MARK_BOX[2])}, {f(MARK_BOX[3])}] as [number, number, number, number],
-    stem: {{ x: {STEM_X}, y: {TOP}, w: {STEM_W}, h: {BOT-TOP}, r: {STEM_W/2} }},
-    crescent: '{CRESCENT}',
-    sun: {{ cx: {f(SUN_X)}, cy: {f(CY)}, r: {SUN_R} }},
+    box: [{', '.join(f(n) for n in G.MARK_BOX)}] as [number, number, number, number],
+    path: '{G.MARK_PATH}',
   }},
   wordmark: {{
-    path: '{WM_PATH}',
-    dots: [{', '.join(f"{{ cx: {f(cx)}, cy: {f(cy)}, r: {f(r)} }}" for cx, cy, r in WM_DOTS)}],
+    path: '{G.WORD_PATH}',
   }},
   lockup: {{
-    box: [0, {WM_TOP}, {f(LOCK_W)}, {WM_BOT-WM_TOP}] as [number, number, number, number],
-    markTransform: '{LOCK_MARK_T}',
-    wordmarkTransform: '{LOCK_WM_T}',
+    box: [{', '.join(f(n) for n in LOCK_BOX)}] as [number, number, number, number],
+    wordmarkTransform: '{WORD_TRANSFORM}',
   }},
-}} as const;
+{role('guide')}{role('architect')}}} as const;
 '''
 
 # ---------------------------------------------------------------- PNG export through headless Chrome
-def png(svg_path, out_path, w, h, transparent=True):
+def png(svg_path, out_path, w, h):
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     tmp = tempfile.mkdtemp(prefix='brandpng')
     html = os.path.join(tmp, 'p.html')
     open(html, 'w').write(f'<html><body style="margin:0;background:transparent"><img src="file://{svg_path}" width="{w}" height="{h}" style="display:block"></body></html>')
-    cmd = ['google-chrome', '--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1', f'--screenshot={out_path}', f'--window-size={w},{h}',
-           '--default-background-color=00000000' if transparent else '--default-background-color=ffffffff', f'--user-data-dir={tmp}/prof', 'file://' + html]
+    # A headless Chrome window has a minimum size: render on a large enough one and crop to the picture.
+    ww, wh = max(w, 600), max(h, 600)
+    cmd = ['google-chrome', '--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1', f'--screenshot={out_path}', f'--window-size={ww},{wh}',
+           '--default-background-color=00000000', f'--user-data-dir={tmp}/prof', 'file://' + html]
     subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60); shutil.rmtree(tmp, ignore_errors=True)
+    subprocess.run(['magick', out_path, '-crop', f'{w}x{h}+0+0', '+repage', '-strip', 'PNG32:' + out_path], check=True, timeout=60)
+
+def ico(png_paths):
+    """An .ico that stores the PNG files unchanged."""
+    blobs = [open(p, 'rb').read() for p in png_paths]
+    offset = 6 + 16 * len(blobs); entries = b''
+    for data in blobs:
+        side = struct.unpack('>I', data[16:20])[0]
+        entries += struct.pack('<BBBBHHII', side % 256, side % 256, 0, 0, 1, 32, len(data), offset); offset += len(data)
+    return struct.pack('<HHH', 0, 1, len(blobs)) + entries + b''.join(blobs)
 
 def w(path, text):
     os.makedirs(os.path.dirname(path), exist_ok=True); open(path, 'w').write(text)
 
 def main(export_png=True):
     v = os.path.join(OUT, 'svg'); p = os.path.join(OUT, 'png')
-    files = {}
     for theme, name in (('dark', 'on-dark'), ('light', 'on-light'), ('white', 'mono-white'), ('black', 'mono-black')):
         w(os.path.join(v, f'deciplain-mark-{name}.svg'), mark_svg(theme))
         w(os.path.join(v, f'deciplain-wordmark-{name}.svg'), wordmark_svg(theme))
         w(os.path.join(v, f'deciplain-logo-{name}.svg'), lockup_svg(theme))
-    w(os.path.join(v, 'deciplain-app-icon.svg'), tile_svg(0.86))
-    w(os.path.join(v, 'deciplain-favicon.svg'), tile_svg(1.0, radius=24))
+    for role in ROLES:
+        w(os.path.join(v, f'deciplain-{role}.svg'), role_svg(role))
+    w(os.path.join(v, 'deciplain-app-icon.svg'), tile_svg())
+    w(os.path.join(v, 'deciplain-favicon.svg'), tile_svg())
     w(os.path.join(ROOT, 'frontend', 'src', 'components', 'brandPaths.ts'), ts_module())
-    w(os.path.join(ROOT, 'frontend', 'public', 'favicon.svg'), tile_svg(1.0, radius=24, label=False))
+    public = os.path.join(ROOT, 'frontend', 'public')
+    w(os.path.join(public, 'favicon.svg'), tile_svg(label=False))
+    docs = os.path.join(ROOT, 'docs', 'assets')
+    if os.path.isdir(docs):
+        for name in ('deciplain-mark-on-dark.svg', 'deciplain-logo-on-dark.svg', 'deciplain-logo-on-light.svg',
+                     'deciplain-guide.svg', 'deciplain-architect.svg'):
+            shutil.copyfile(os.path.join(v, name), os.path.join(docs, name))
+        shutil.copyfile(os.path.join(v, 'deciplain-favicon.svg'), os.path.join(docs, 'favicon.svg'))
     if export_png:
+        icon = os.path.join(v, 'deciplain-app-icon.svg')
         for s in (16, 24, 32, 48, 64, 128, 256, 512, 1024):
-            png(os.path.join(v, 'deciplain-app-icon.svg'), os.path.join(p, 'app-icon', f'deciplain-{s}.png'), s, s)
+            png(icon, os.path.join(p, 'app-icon', f'deciplain-{s}.png'), s, s)
         for s in (16, 32, 48):
             png(os.path.join(v, 'deciplain-favicon.svg'), os.path.join(p, 'favicon', f'favicon-{s}.png'), s, s)
-        lw = 1600; lh = round(lw * (WM_BOT - WM_TOP) / LOCK_W)
+        lw = 1600; lh = round(lw * LOCK_BOX[3] / LOCK_BOX[2])
         for name in ('on-dark', 'on-light', 'mono-white', 'mono-black'):
             png(os.path.join(v, f'deciplain-logo-{name}.svg'), os.path.join(p, f'deciplain-logo-{name}.png'), lw, lh)
-        mh = 1024; mw = round(mh * MARK_BOX[2] / MARK_BOX[3])
+        mw = 1600; mh = round(mw * MH / MW)
         for name in ('on-dark', 'on-light'):
             png(os.path.join(v, f'deciplain-mark-{name}.svg'), os.path.join(p, f'deciplain-mark-{name}.png'), mw, mh)
-    print('lockup', f(LOCK_W), 'x', WM_BOT - WM_TOP, '| mark box', [f(n) for n in MARK_BOX], '| sun', f(SUN_X), '| crescent thickness right', f((CX+R)-(ICX+IR)))
+        for role in ROLES:
+            png(os.path.join(v, f'deciplain-{role}.svg'), os.path.join(p, f'deciplain-{role}.png'), 512, 512)
+        shutil.copyfile(os.path.join(p, 'favicon', 'favicon-32.png'), os.path.join(public, 'favicon-32.png'))
+        shutil.copyfile(os.path.join(p, 'app-icon', 'deciplain-256.png'), os.path.join(public, 'apple-touch-icon.png'))
+        with open(os.path.join(OUT, 'favicon.ico'), 'wb') as handle:
+            handle.write(ico([os.path.join(p, 'favicon', f'favicon-{s}.png') for s in (16, 32, 48)]))
+    print('lockup', box(LOCK_BOX), '| word scale', f(WORD_SCALE))
 
 if __name__ == '__main__':
     main(export_png='--no-png' not in sys.argv)

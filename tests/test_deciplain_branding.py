@@ -45,9 +45,6 @@ class DeciplainBrandingTests(unittest.TestCase):
         self.assertEqual(offenders, [])
 
     def test_logo_code_matches_generator(self) -> None:
-        font = Path("/usr/share/fonts/truetype/noto/NotoSansDisplay-SemiBold.ttf")
-        if not font.is_file():
-            self.skipTest("Noto Sans Display not installed")
         spec = importlib.util.spec_from_file_location("build_brand", ROOT / "brand" / "source" / "build_brand.py")
         mod = importlib.util.module_from_spec(spec)
         import sys

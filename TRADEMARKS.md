@@ -6,9 +6,9 @@ permission to use the project's names or logos (section 6). This policy says wha
 ## What the marks are
 
 - The name **Deciplain**.
-- The Deciplain logo, the wordmark and the moon-and-sun mark (the files in `brand/`, the icons in
-  `frontend/public/`, and the logo geometry in `frontend/src/components/brandPaths.ts`).
-- The colours and the arrangement of the moon and the sun used as the product's identity.
+- The Deciplain logo: the DP monogram and the wordmark, and the G and A badges of the two roles (the files in
+  `brand/`, the icons in `frontend/public/`, and the logo geometry in `frontend/src/components/brandPaths.ts`).
+- The shapes and colours of these marks as used for the product's identity.
 
 The role names **Guide** and **Architect** are descriptive and are not claimed as marks.
 

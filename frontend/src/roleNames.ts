@@ -1,6 +1,6 @@
 // Public display names of the two roles. Provisional until final branding approval: change them here only.
 // Internal identifiers stay 'luna' (Guide) and 'sol' (Architect) everywhere: API values, database rows, prompts,
-// stored history, frozen configurations and the moon and sun visual identity.
+// stored history, frozen configurations and the two role badges.
 export const GUIDE = 'Guide';
 export const ARCHITECT = 'Architect';
 

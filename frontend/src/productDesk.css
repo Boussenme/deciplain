@@ -1201,9 +1201,9 @@
   flex-wrap: wrap;
   padding: 6px 8px;
   border-radius: var(--radius-xs);
-  background-color: var(--accent-amber-bg);
-  border: 1px solid var(--accent-amber-border);
-  color: var(--accent-amber-ink);
+  background-color: var(--accent-sol-bg);
+  border: 1px solid var(--accent-sol-border);
+  color: var(--accent-sol);
   font-size: var(--fs-xs);
 }
 

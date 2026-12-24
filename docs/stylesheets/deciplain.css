@@ -7,8 +7,8 @@
 @font-face { font-family: "JetBrains Mono"; font-weight: 100 800; font-display: swap; src: url("../assets/fonts/jetbrains-mono-latin-ext-wght-normal.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 
 /* ---- colours ---- */
-[data-md-color-scheme="slate"] { --bg:#17191E; --plane:#1C1F25; --line:#2B2F38; --ink:#D5D8DF; --soft:#959CAA; --a1:#A9B0DA; --a2:#CBAE81; --ok:#98B89E; --no:#C39A97; --btn:#BFC3CE; --btn-ink:#17191E; color-scheme: dark; }
-[data-md-color-scheme="default"] { --bg:#F3F3F1; --plane:#EBEBE8; --line:#D9D9D4; --ink:#2A2E37; --soft:#585E6B; --a1:#535A87; --a2:#755726; --ok:#3D6647; --no:#884C47; --btn:#2F3440; --btn-ink:#F3F3F1; color-scheme: light; }
+[data-md-color-scheme="slate"] { --bg:#17191E; --plane:#1C1F25; --line:#2B2F38; --ink:#D5D8DF; --soft:#959CAA; --a1:#A9B3F2; --a2:#84DABB; --ok:#98B89E; --no:#C39A97; --btn:#BFC3CE; --btn-ink:#17191E; color-scheme: dark; }
+[data-md-color-scheme="default"] { --bg:#F3F3F1; --plane:#EBEBE8; --line:#D9D9D4; --ink:#2A2E37; --soft:#585E6B; --a1:#4B56A8; --a2:#1C6F55; --ok:#3D6647; --no:#884C47; --btn:#2F3440; --btn-ink:#F3F3F1; color-scheme: light; }
 
 [data-md-color-scheme] {
   --md-default-bg-color: var(--bg);
@@ -166,8 +166,7 @@ body:has(.dp-home) .md-footer__inner { display: none; }
 .dp-flow li.dp-a { border-top: 2px solid var(--a2); }
 .dp-flow li + li::before { content: ""; position: absolute; left: -11px; top: 32px; width: 10px; height: 1px; background: var(--soft); }
 .dp-flow svg { display: block; width: 28px; height: 28px; fill: none; stroke: var(--soft); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.dp-flow li.dp-g svg { stroke: var(--a1); }
-.dp-flow li.dp-a svg { stroke: var(--a2); }
+.dp-flow img.dp-role { display: block; width: 28px; height: 28px; margin: 0; }
 .dp-flow b { display: block; font-family: var(--mono); font-size: 14.5px; margin-top: 14px; }
 .dp-flow p { font-size: 15px; line-height: 1.5; color: var(--soft); margin-top: 7px; }
 

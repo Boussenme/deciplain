@@ -297,7 +297,7 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({
               <Orb kind="sol" size={32} />
               <div>
                 <div style={{ fontWeight: 600, fontSize: 'var(--fs-body-sm)', color: 'var(--text-primary)' }}>{ARCHITECT}</div>
-                <div style={{ fontSize: 'var(--fs-xs)', fontWeight: 550, color: 'var(--accent-amber-ink)' }}>Engineering Intelligence</div>
+                <div style={{ fontSize: 'var(--fs-xs)', fontWeight: 550, color: 'var(--accent-sol)' }}>Engineering Intelligence</div>
               </div>
             </div>
             <p style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-secondary)', lineHeight: 1.55 }}>

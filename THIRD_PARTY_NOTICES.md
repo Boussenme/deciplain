@@ -53,15 +53,10 @@ Build tools (Vite, TypeScript, @vitejs/plugin-react) are used to build the inter
 
 The WebView2 Runtime itself is part of Windows or installed by the user from Microsoft; Deciplain does not distribute it.
 
-## Font outlines in the logo
+## Fonts in the application and on the website
 
-The Deciplain wordmark was drawn from the outlines of **Noto Sans Display SemiBold** (SIL Open Font License 1.1).
-The font itself is not distributed; `brand/source/build_brand.py` reads it from the system to regenerate the artwork.
-
-## Fonts on the documentation website
-
-The website serves **Hanken Grotesk** and **JetBrains Mono** (both SIL Open Font License 1.1).
-Copyright lines and the full licence text are in `docs/assets/fonts/LICENSE.txt`. The application does not include these files.
+Deciplain includes **Hanken Grotesk** and **JetBrains Mono** (both SIL Open Font License 1.1).
+Copyright lines and the full licence text are in `docs/assets/fonts/LICENSE.txt` and `frontend/src/assets/fonts/LICENSE.txt`.
 
 ## Tools Deciplain runs but does not distribute
 

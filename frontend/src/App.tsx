@@ -28,6 +28,7 @@ import {
   SlidersHorizontal,
   Server,
   Sparkles,
+  SunMoon,
 } from 'lucide-react';
 import {
   OrchestratorApiError,
@@ -72,6 +73,7 @@ import {
   VerificationRecord,
   WorkerStatusResponse,
 } from './orchestratorTypes';
+import { getThemeChoice, setThemeChoice, ThemeChoice } from './theme';
 import { UnlockScreen } from './components/UnlockScreen';
 import { ActiveGenerationState, WorkspaceView } from './components/WorkspaceView';
 import { TasksGraphView } from './components/TasksGraphView';
@@ -226,6 +228,7 @@ export const App: React.FC = () => {
     useState<CrossProjectPendingDecisionsResponse | null>(null);
   const [deskMenu, setDeskMenu] = useState<DeskMenu | null>(null);
   const [commandQuery, setCommandQuery] = useState('');
+  const [themeChoice, setThemeState] = useState<ThemeChoice>(getThemeChoice);
   const [controlSection, setControlSection] = useState<'execution' | 'budget' | 'audit'>('execution');
 
   // Chat-First Layout State: compact collapsible left sidebar, LARGE center chat, collapsed-by-default right Project Details!
@@ -1617,7 +1620,7 @@ export const App: React.FC = () => {
         ]
       : []),
     { name: 'Projects', detail: 'Switch workspaces or open folder', run: () => navigate('projects') },
-    { name: 'Decisions', detail: 'Questions and approvals across projects', run: () => navigate('decisions') },
+    { name: 'Needs you', detail: 'Decisions: questions and approvals across projects', run: () => navigate('decisions') },
     { name: 'AI providers', detail: `Provider and model for ${GUIDE} and ${ARCHITECT}: online, free, custom or local`, run: () => navigate('providers') },
     { name: `Set up ${GUIDE} and ${ARCHITECT}`, detail: 'Guided setup: choose where the models run and which ones to use', run: () => { setDeskMenu(null); setFirstRunOpen(true); } },
     { name: 'Connected accounts', detail: 'Codex, Claude Code and Antigravity sign-in, models and quota', run: () => navigate('accounts') },
@@ -1654,7 +1657,7 @@ export const App: React.FC = () => {
     activeTab === 'projects'
       ? 'Projects'
       : activeTab === 'decisions'
-      ? 'Decisions'
+      ? 'Needs you'
       : activeTab === 'tasks'
       ? selectedProject ? `${selectedProject.label} · Tasks & Graph` : 'Tasks & Graph'
       : activeTab === 'governance'
@@ -1678,6 +1681,72 @@ export const App: React.FC = () => {
       ? selectedProject.label
       : null;
 
+  // With the sidebar in view, background work and spending sit at its foot; otherwise in the header.
+  const statusInSidebar = sidebarOpen && !isNarrowViewport;
+
+  // Background work — one meaning only: the project's background worker.
+  const workStatusButton = selectedProject && overview ? (
+    <button
+      type="button"
+      className={`ls-header-pill ${workPill.cls}`}
+      onClick={() => {
+        if (activeHold) {
+          setActiveTab('workspace');
+          setDecisionTarget({ projectId: selectedProject.project_id, id: null });
+          return;
+        }
+        setActiveTab('workspace');
+        setDetailsTab('context');
+        setDetailsOpen(true);
+      }}
+      title={
+        activeHold?.status === 'HOLD_REQUESTED'
+          ? workView.detail
+          : activeHold
+          ? 'The project is on hold: no new work is scheduled until you release it. Chat stays available. Click to review.'
+          : `Background work: ${workView.label}. ${workView.detail} Click for status and controls.`
+      }
+      aria-label={`Background work: ${workView.label}. Open project status`}
+      data-testid="project-status-pill"
+    >
+      <span className={`status-dot ${workPill.dot}`} aria-hidden="true" />
+      <span>{workView.label}</span>
+    </button>
+  ) : null;
+
+  const spendButton = selectedProject && overview ? (
+    <button
+      type="button"
+      className="ls-header-pill ls-header-pill-subtle ls-header-spend"
+      onClick={() => {
+        setActiveTab('workspace');
+        setDetailsTab('context');
+        setDetailsOpen(true);
+      }}
+      title={[
+        `Spent on this project: ${formatUsd(spendView.projectMicro, { precise: true })} across ${spendView.calls} paid call${spendView.calls === 1 ? '' : 's'}.`,
+        spendView.unconfirmedCharges > 0
+          ? `${spendView.unconfirmedCharges} charge${spendView.unconfirmedCharges === 1 ? '' : 's'} not yet confirmed by the provider.`
+          : 'All charges reconciled.',
+        spendView.balanceMicro != null
+          ? `Provider balance ${formatUsd(spendView.balanceMicro, { precise: true })} (checked ${formatSnapshotAge(spendView.balance?.observed_at_utc)}).`
+          : 'Provider balance not reported.',
+        SPENDING_POLICY_NOTE,
+      ].join('\n')}
+      data-testid="header-spend-pill"
+    >
+      <span>{formatUsd(spendView.projectMicro)} spent</span>
+      {spendView.balanceMicro != null && (
+        <span className="ls-header-spend-secondary">· {formatUsd(spendView.balanceMicro)} left</span>
+      )}
+      {spendView.unconfirmedCharges > 0 && (
+        <span className="ls-header-spend-flag" aria-label={`${spendView.unconfirmedCharges} unconfirmed charges`}>
+          ●
+        </span>
+      )}
+    </button>
+  ) : null;
+
   // Compact, collapsible Project & Conversation Sidebar (Chat-First!)
   const sidebarContent = (
     <>
@@ -1691,16 +1760,6 @@ export const App: React.FC = () => {
           <DeciplainLockup height={24} label={null} />
         </button>
         <div className="ls-brand-actions">
-        <button
-          type="button"
-          className="btn btn-icon"
-          aria-label="Settings"
-          title="Settings"
-          aria-haspopup="dialog"
-          onClick={() => setDeskMenu('settings')}
-        >
-          <Settings size={15} aria-hidden="true" />
-        </button>
         <button
           type="button"
           className="btn btn-icon"
@@ -1771,6 +1830,27 @@ export const App: React.FC = () => {
             <span>New conversation</span>
           </button>
         )}
+        <div className="ls-nav-rows">
+          <button type="button" className="ls-nav-row" aria-label="Search commands" title="Commands (Ctrl+K)" onClick={showCommands}>
+            <Search size={15} aria-hidden="true" />
+            <span>Search</span>
+            <span className="ls-nav-kbd" aria-hidden="true">Ctrl K</span>
+          </button>
+          <button
+            type="button"
+            className={`ls-nav-row ${activeTab === 'decisions' ? 'active' : ''}`}
+            aria-current={activeTab === 'decisions' ? 'page' : undefined}
+            onClick={() => navigate('decisions')}
+            title="Questions and approvals waiting for you"
+            data-testid="cross-project-attention-btn"
+          >
+            <CheckSquare size={15} aria-hidden="true" />
+            <span>Needs you</span>
+            {attention > 0 && (
+              <span className={`ls-nav-badge ${activeHold ? 'ls-nav-badge-danger' : ''}`}>{attention}</span>
+            )}
+          </button>
+        </div>
       </div>
 
       {/* Primary Scrollable Conversations List */}
@@ -1862,56 +1942,38 @@ export const App: React.FC = () => {
         )}
       </nav>
 
-      {/* Secondary navigation dock */}
-      <div className="ls-sidebar-footer ls-dock" role="group" aria-label="Workspace tools">
+      {/* Foot: what is running and spent, then help and settings. */}
+      <div className="ls-sidebar-footer ls-foot" role="group" aria-label="Workspace tools">
+        {!isNarrowViewport && selectedProject && overview && (
+          <div className="ls-foot-status">
+            {workStatusButton}
+            {spendButton}
+          </div>
+        )}
         <button
           type="button"
-          className={`ls-dock-btn ${activeTab === 'projects' ? 'active' : ''}`}
-          aria-current={activeTab === 'projects' ? 'page' : undefined}
-          onClick={() => navigate('projects')}
-          title={`Projects (${projects.length})`}
-        >
-          <FolderKanban size={16} aria-hidden="true" />
-          <span>Projects</span>
-        </button>
-        <button
-          type="button"
-          className={`ls-dock-btn ${activeTab === 'decisions' ? 'active' : ''}`}
-          aria-current={activeTab === 'decisions' ? 'page' : undefined}
-          onClick={() => navigate('decisions')}
-          title="Decisions"
-          data-testid="cross-project-attention-btn"
-        >
-          <CheckSquare size={16} aria-hidden="true" />
-          <span>Decisions</span>
-          {attention > 0 && (
-            <span className={`ls-nav-badge ${activeHold ? 'ls-nav-badge-danger' : ''}`}>{attention}</span>
-          )}
-        </button>
-        <button
-          type="button"
-          className={`ls-dock-btn ${activeTab === 'governance' ? 'active' : ''}`}
-          aria-current={activeTab === 'governance' ? 'page' : undefined}
-          onClick={() => openControls('execution')}
-          title="Project Controls"
-          aria-label="Project Controls"
-        >
-          <SlidersHorizontal size={16} aria-hidden="true" />
-          <span>Controls</span>
-          {unresolvedLiabilitiesCount > 0 && (
-            <span className="ls-nav-badge ls-nav-badge-danger">{unresolvedLiabilitiesCount}</span>
-          )}
-        </button>
-        <button
-          type="button"
-          className={`ls-dock-btn ${activeTab === 'guide' ? 'active' : ''}`}
+          className={`ls-nav-row ${activeTab === 'guide' ? 'active' : ''}`}
           aria-current={activeTab === 'guide' ? 'page' : undefined}
           data-testid="nav-how-it-works-btn"
           onClick={() => navigate('guide')}
-          title="How it works"
         >
-          <BookOpen size={16} aria-hidden="true" />
+          <BookOpen size={15} aria-hidden="true" />
           <span>Help</span>
+        </button>
+        <button
+          type="button"
+          className="ls-nav-row"
+          aria-label="Settings"
+          aria-haspopup="dialog"
+          onClick={() => setDeskMenu('settings')}
+        >
+          <Settings size={15} aria-hidden="true" />
+          <span>Settings</span>
+          {unresolvedLiabilitiesCount > 0 && (
+            <span className="ls-nav-badge ls-nav-badge-danger" title="Charges not yet confirmed">
+              {unresolvedLiabilitiesCount}
+            </span>
+          )}
         </button>
       </div>
     </>
@@ -2026,32 +2088,7 @@ export const App: React.FC = () => {
 
               {selectedProject && overview && (
                 <div className="ls-status-capsule" role="group" aria-label="Project status">
-                  {/* Background work — one meaning only: the project's background worker. */}
-                  <button
-                    type="button"
-                    className={`ls-header-pill ${workPill.cls}`}
-                    onClick={() => {
-                      if (activeHold) {
-                        setActiveTab('workspace');
-                        setDecisionTarget({ projectId: selectedProject.project_id, id: null });
-                        return;
-                      }
-                      setDetailsTab('context');
-                      setDetailsOpen(true);
-                    }}
-                    title={
-                      activeHold?.status === 'HOLD_REQUESTED'
-                        ? workView.detail
-                        : activeHold
-                        ? 'The project is on hold: no new work is scheduled until you release it. Chat stays available. Click to review.'
-                        : `Background work: ${workView.label}. ${workView.detail} Click for status and controls.`
-                    }
-                    aria-label={`Background work: ${workView.label}. Open project status`}
-                    data-testid="project-status-pill"
-                  >
-                    <span className={`status-dot ${workPill.dot}`} aria-hidden="true" />
-                    <span>{workView.label}</span>
-                  </button>
+                  {!statusInSidebar && workStatusButton}
 
                   {/* AI access is a separate policy dimension; only surfaced when it limits something. */}
                   {accessView.state !== 'active' && (
@@ -2097,37 +2134,9 @@ export const App: React.FC = () => {
 
                   {/* Spending visibility (no caps — 7 Dec decision). Hidden while the Details panel,
                       which shows the full Spending section, is open. */}
-                  {!(detailsOpen && activeTab === 'workspace' && canDockDetails && !isNarrowViewport) && (
-                  <button
-                    type="button"
-                    className="ls-header-pill ls-header-pill-subtle ls-header-spend"
-                    onClick={() => {
-                      setDetailsTab('context');
-                      setDetailsOpen(true);
-                    }}
-                    title={[
-                      `Spent on this project: ${formatUsd(spendView.projectMicro, { precise: true })} across ${spendView.calls} paid call${spendView.calls === 1 ? '' : 's'}.`,
-                      spendView.unconfirmedCharges > 0
-                        ? `${spendView.unconfirmedCharges} charge${spendView.unconfirmedCharges === 1 ? '' : 's'} not yet confirmed by the provider.`
-                        : 'All charges reconciled.',
-                      spendView.balanceMicro != null
-                        ? `Provider balance ${formatUsd(spendView.balanceMicro, { precise: true })} (checked ${formatSnapshotAge(spendView.balance?.observed_at_utc)}).`
-                        : 'Provider balance not reported.',
-                      SPENDING_POLICY_NOTE,
-                    ].join('\n')}
-                    data-testid="header-spend-pill"
-                  >
-                    <span>{formatUsd(spendView.projectMicro)} spent</span>
-                    {spendView.balanceMicro != null && (
-                      <span className="ls-header-spend-secondary">· {formatUsd(spendView.balanceMicro)} left</span>
-                    )}
-                    {spendView.unconfirmedCharges > 0 && (
-                      <span className="ls-header-spend-flag" aria-label={`${spendView.unconfirmedCharges} unconfirmed charges`}>
-                        ●
-                      </span>
-                    )}
-                  </button>
-                  )}
+                  {!statusInSidebar &&
+                    !(detailsOpen && activeTab === 'workspace' && canDockDetails && !isNarrowViewport) &&
+                    spendButton}
                 </div>
               )}
 
@@ -2143,15 +2152,17 @@ export const App: React.FC = () => {
                 </button>
               )}
 
-              <button
-                type="button"
-                className="btn btn-icon"
-                aria-label="Search commands"
-                title="Commands (Ctrl+K)"
-                onClick={showCommands}
-              >
-                <Search size={15} aria-hidden="true" />
-              </button>
+              {!statusInSidebar && (
+                <button
+                  type="button"
+                  className="btn btn-icon"
+                  aria-label="Search commands"
+                  title="Commands (Ctrl+K)"
+                  onClick={showCommands}
+                >
+                  <Search size={15} aria-hidden="true" />
+                </button>
+              )}
 
               {selectedProject && activeTab === 'workspace' && (
                 <button
@@ -2463,6 +2474,10 @@ export const App: React.FC = () => {
                 <Plus size={16} aria-hidden="true" />
                 <strong>New isolated sandbox</strong>
               </button>
+              <button type="button" className="desk-menu-row" onClick={() => navigate('projects')}>
+                <FolderKanban size={16} aria-hidden="true" />
+                <strong>All projects</strong>
+              </button>
             </div>
           )}
 
@@ -2558,6 +2573,31 @@ export const App: React.FC = () => {
                   <ChevronRight size={15} aria-hidden="true" />
                 </button>
               )}
+              <div className="desk-menu-row desk-appearance" role="group" aria-label="Appearance">
+                <SunMoon size={16} aria-hidden="true" />
+                <strong>Appearance</strong>
+                <span className="desk-segments">
+                  {(
+                    [
+                      ['dark', 'Dark'],
+                      ['light', 'Light'],
+                      ['system', 'System'],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={themeChoice === value}
+                      onClick={() => {
+                        setThemeChoice(value);
+                        setThemeState(value);
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </span>
+              </div>
               <button
                 type="button"
                 className="desk-menu-row"

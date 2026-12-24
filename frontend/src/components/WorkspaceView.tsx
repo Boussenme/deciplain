@@ -51,7 +51,7 @@ import { findNotionLink, NotionApprovalDialog } from './NotionApprovalDialog';
 import { addressesSolExplicitly, describeAiAccess, describeMessageRoute, ROLE_COPY } from '../projectState';
 import './WorkspaceDesk.css';
 import { deriveTitleFromPrompt, prepareOwnerMarkdown } from '../conversationTitles';
-import { LunaGlyph, Orb, OrbitScene, SolGlyph } from './Identity';
+import { Orb } from './Identity';
 import { ARCHITECT, GUIDE } from '../roleNames';
 import { keyringIsSecretService, keyringName, keyringPhrase, keyringRetryLabel, keyringSubject } from '../keyringWording';
 
@@ -274,14 +274,6 @@ function MessageMetaGrid({ rows }: { rows: Array<[string, string | null | undefi
       ))}
     </dl>
   );
-}
-
-function greetingForNow(now: Date = new Date()): string {
-  const hour = now.getHours();
-  if (hour < 5) return 'Working late.';
-  if (hour < 12) return 'Good morning.';
-  if (hour < 18) return 'Good afternoon.';
-  return 'Good evening.';
 }
 
 function parseOfflinePolicySummary(content: string): { isOfflinePolicy: boolean } {
@@ -1549,12 +1541,14 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
               </div>
             ) : showEmptyStage ? (
               <div className="empty-chat-stage desk-empty" data-testid="empty-conversation-stage">
-                <OrbitScene />
                 <div className="desk-hello">
-                  <span className="desk-greeting">{greetingForNow()}</span>
                   <h2>
-                    What should we work on in <span>{selectedProject?.label || 'this project'}</span>?
+                    What should we change in <span>{selectedProject?.label || 'this project'}</span>?
                   </h2>
+                  <p className="desk-roles-line">
+                    <b className="is-guide">{GUIDE}</b> talks with you. <b className="is-architect">{ARCHITECT}</b> plans and
+                    writes. Your tests decide.
+                  </p>
                 </div>
                 <div className="desk-starters" aria-label="Suggested prompts">
                   {(
@@ -1568,6 +1562,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                       key={label}
                       type="button"
                       className="desk-starter"
+                      title={hint}
                       onClick={() => {
                         setComposerText(starter);
                         composerInputRef.current?.focus();
@@ -1577,29 +1572,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                         <Icon size={16} aria-hidden="true" />
                       </span>
                       <span className="desk-starter-label">{label}</span>
-                      <span className="desk-starter-hint">{hint}</span>
                     </button>
                   ))}
-                </div>
-                <div className="desk-roles" aria-label="Who you are working with">
-                  <div className="desk-role desk-role-luna">
-                    <Orb kind="luna" size={30} />
-                    <div>
-                      <div className="desk-role-name">
-                        {GUIDE} <span>{ROLE_COPY.luna.title}</span>
-                      </div>
-                      <p>{ROLE_COPY.luna.summary}</p>
-                    </div>
-                  </div>
-                  <div className="desk-role desk-role-sol">
-                    <Orb kind="sol" size={30} />
-                    <div>
-                      <div className="desk-role-name">
-                        {ARCHITECT} <span>{ROLE_COPY.sol.title}</span>
-                      </div>
-                      <p>{ROLE_COPY.sol.summary}</p>
-                    </div>
-                  </div>
                 </div>
               </div>
             ) : (
@@ -2292,7 +2266,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                           composerInputRef.current?.focus();
                         }}
                       >
-                        <LunaGlyph size={12} />
+                        <Orb kind="luna" size={16} />
                         <span>Auto</span>
                       </button>
                       <button
@@ -2311,7 +2285,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                         }}
                         data-testid="composer-ask-sol-toggle"
                       >
-                        <SolGlyph size={12} />
+                        <Orb kind="sol" size={16} />
                         <span>{ARCHITECT}</span>
                       </button>
                     </div>
