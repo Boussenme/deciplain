@@ -17,6 +17,8 @@ Shared helpers in `common/`:
 - `smoke_test.py` checks a built package with its own Python: diagnostics, then starting, checking and stopping the
   server.
 
+`macos/sandbox_test.py` checks both macOS sandboxes with the Python inside the built app.
+
 `release_notes.py` writes the release notes from `CHANGELOG.md`.
 
 The Windows installer and the macOS app are **not code-signed**. No paid certificate or Apple Developer ID is used.

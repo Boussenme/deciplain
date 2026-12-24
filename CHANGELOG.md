@@ -12,6 +12,10 @@
   shown as saved instead of being asked for again.
 - **New icons for the two roles:** a moon that is also a speech bubble for the Guide, and a drafting compass for the
   Architect.
+- **macOS: code written by a model also runs on Macs that do not accept the language setting `C.UTF-8`.** There, Python
+  added a variable of its own, and Deciplain's sandbox check refused to run the code. No protection was lost, and no
+  sandbox rule changed. Found on a hosted Mac with macOS 15.3.2; 0.1.0-rc.4 has this fault. The sandboxes are now also
+  checked with the Python inside the app.
 
 ## 0.1.0-rc.4 (release candidate)
 

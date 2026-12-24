@@ -242,6 +242,10 @@ jobs:
           codesign --verify --deep --strict "$APP"
           python -B packaging/common/smoke_test.py --python "$APP/Contents/Resources/python/bin/python3" \
             --app "$APP/Contents/Resources/app" --launcher "$APP/Contents/MacOS/Deciplain" --report macos_smoke_${{ matrix.arch }}.json
+      - name: Sandboxes with the app's own Python (the checks above use the runner's Python)
+        run: |
+          "$RUNNER_TEMP/Deciplain.app/Contents/Resources/python/bin/python3" -I -B -X utf8 packaging/macos/sandbox_test.py \
+            --report macos_app_sandbox_${{ matrix.arch }}.json
       - name: Update test (a newer copy replaces the app while it runs)
         run: |
           OLD="$RUNNER_TEMP/Deciplain.app"; NEW="$RUNNER_TEMP/new/Deciplain.app"
@@ -262,6 +266,7 @@ jobs:
           name: macos-reports-${{ matrix.arch }}
           path: |
             macos_smoke_*.json
+            macos_app_sandbox_*.json
             macos_update_*.json
             tools/platform_smoke/macos_smoke_report_*.json
           retention-days: 30

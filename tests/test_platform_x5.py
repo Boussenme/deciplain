@@ -299,6 +299,35 @@ class MacSandboxDetailTests(unittest.TestCase):
         self.assertNotIn(str(Path.home()), prof.replace(str(Path(sys.base_prefix).resolve()), ""))
 
 
+class MacSandboxLanguageTests(unittest.TestCase):
+    """With a language the Mac does not know, Python adds LC_CTYPE by itself (PEP 538). The probe then reports a
+    variable that nobody set, and model-written code is refused. Found on macOS 15.3.2 with LANG=C.UTF-8."""
+
+    @unittest.skipIf(os.name == "nt", "the macOS sandbox module needs a Unix system")
+    def test_the_sandbox_sets_a_language_every_mac_knows_and_no_other_variable(self) -> None:
+        from backend.platform_support import agent_sandbox, sandbox_macos as sm
+
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(sm, "available", return_value=True), \
+                mock.patch.object(sm, "user_process_count", return_value=1), \
+                mock.patch.object(sm.subprocess, "Popen", side_effect=RuntimeError("not started")) as popen:
+            with self.assertRaisesRegex(RuntimeError, "not started"):
+                sm.run([(td, "/work", False)], ["python3", "-c", "pass"], 5)
+        env = popen.call_args.kwargs["env"]
+        agent = agent_sandbox.agent_env(platform="macos", private="/private/tmp/p", path_dirs=[], extra={})
+        self.assertEqual(env["LANG"], "en_US.UTF-8")
+        self.assertEqual(env["LANG"], agent["LANG"])
+        self.assertLessEqual(set(env), sm._EXPECTED_ENV)
+        self.assertNotIn("LC_CTYPE", sm._EXPECTED_ENV)  # the check stays strict: the cause was fixed, not the check
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS only")
+    def test_python_in_the_sandbox_adds_no_variable(self) -> None:
+        from backend.platform_support import sandbox_macos as sm
+
+        with tempfile.TemporaryDirectory() as td:
+            res = sm.run([(td, "/work", False)], ["python3", "-I", "-c", "import os; print(sorted(os.environ))"], 60)
+        self.assertEqual(res["returncode"], 0, res["stderr"])
+        self.assertNotIn("LC_", res["stdout"])
+
 
 class PromotionIsByteExactTests(unittest.TestCase):
     """What was verified is what lands in the project, byte for byte, and a rollback restores the original exactly.

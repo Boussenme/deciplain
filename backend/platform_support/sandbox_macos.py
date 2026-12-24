@@ -211,8 +211,10 @@ def run(binds, argv, timeout, chdir="/work", env=None):
         tmp.mkdir(mode=0o700)
         ro = [str(Path(h).resolve()) for h, _v, w in binds if not w]
         rw = [str(Path(h).resolve()) for h, _v, w in binds if w] + [str(tmp)]
+        # en_US.UTF-8, as for coding agents. With a language the Mac does not accept (C.UTF-8 on macOS 15.3.2), Python
+        # adds LC_CTYPE by itself (PEP 538), and the probe below then rightly reports a variable nobody set.
         full_env: Dict[str, str] = {"PATH": "/usr/bin:/bin", "HOME": str(tmp), "TMPDIR": str(tmp) + "/",
-                                    "LANG": "C.UTF-8", "PYTHONHASHSEED": "0", "PYTHONDONTWRITEBYTECODE": "1",
+                                    "LANG": "en_US.UTF-8", "PYTHONHASHSEED": "0", "PYTHONDONTWRITEBYTECODE": "1",
                                     "PYTHONNOUSERSITE": "1"}
         for k, v in (env or {}).items():
             full_env[k] = ":".join(_translate(p, mapping) for p in str(v).split(":")) if k == "PYTHONPATH" \
