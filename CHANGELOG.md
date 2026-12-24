@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-rc.5 (release candidate)
+
+A clearer first-run guide, and a fix for Macs on which Deciplain refused to run code written by a model. Everything else
+works as in 0.1.0-rc.4. Windows and macOS builds remain **experimental**. This release passed automated checks on
+GitHub's hosted machines; **validation on real devices is still pending**.
 
 - **The Guide and the Architect each choose their own model.** The first-run guide now shows one list per role. Before,
   a model chosen once was used for both. Using the same model for both is still possible, as a separate choice.
@@ -16,6 +20,8 @@
   added a variable of its own, and Deciplain's sandbox check refused to run the code. No protection was lost, and no
   sandbox rule changed. Found on a hosted Mac with macOS 15.3.2; 0.1.0-rc.4 has this fault. The sandboxes are now also
   checked with the Python inside the app.
+- **Unchanged limits.** Coding agents remain unavailable on Windows. The Windows installer is still **unsigned**, and the
+  macOS app is not signed with an Apple Developer ID.
 
 ## 0.1.0-rc.4 (release candidate)
 
