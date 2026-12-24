@@ -278,6 +278,23 @@ def _sse_data(obj: Any, sep: str = "\n\n") -> bytes:
     return f"data: {json.dumps(obj, ensure_ascii=False)}{sep}".encode("utf-8")
 
 
+def _late_stall_lower_bound(late: Dict[str, Any], t0: float, read_timeout: float) -> float:
+    """The earliest moment (seconds after `t0`) at which the client may end the late-stall case, from what the server
+    really did: `woke_at` is noted before the send, `sent_at` only after the whole send returned, `error` if it failed.
+
+    - Sent in time: the client had data and must go on to the overall deadline or longer.
+    - Sent late, or tried only when the read timeout was already over (then the client may be gone and the send may
+      fail): nothing arrived for the whole read timeout, and the client may end there, never earlier.
+    - Never tried, or failed while the client still had to listen: the case proves nothing, so the test fails."""
+    if not late["done"].is_set() or late.get("woke_at") is None:
+        raise AssertionError("the server never tried to send the late heartbeat")
+    if late.get("sent_at") is not None:
+        return 0.155 if late["sent_at"] - t0 < 0.14 else read_timeout
+    if late["woke_at"] - t0 >= read_timeout:
+        return read_timeout
+    raise AssertionError(f"the late heartbeat was not sent: {late.get('error') or 'the send did not finish'}")
+
+
 class TestStage2StreamingTransport(unittest.TestCase):
     """Offline verification of all 10 streaming scenarios and Stage 2 safety invariants."""
 
@@ -1354,6 +1371,25 @@ class TestStage2StreamingTransport(unittest.TestCase):
     #          real local-loopback hanging chunked SSE streams, and non-streaming unchanged
     # =========================================================================
 
+    def test_12_late_heartbeat_judgement_tells_a_delay_from_a_missing_or_failed_send(self):
+        def late(done=True, **seen):
+            event = threading.Event()
+            if done:
+                event.set()
+            return {"done": event, **{k: (100.0 + v if k.endswith("_at") else v) for k, v in seen.items()}}
+
+        def lower(state):
+            return _late_stall_lower_bound(state, 100.0, 0.15)
+
+        self.assertEqual(lower(late(woke_at=0.12, sent_at=0.121)), 0.155)
+        for state in (late(woke_at=0.12, sent_at=0.17), late(woke_at=0.17, sent_at=0.171),
+                      late(woke_at=0.17, error="BrokenPipeError: the client had left")):
+            self.assertEqual(lower(state), 0.15)  # a client that ends earlier than this still fails the test
+        for state in (late(done=False), late(), late(done=False, woke_at=0.12), late(woke_at=0.12),
+                      late(woke_at=0.12, error="ConnectionResetError"), late(woke_at=0.145, error="BrokenPipeError")):
+            with self.assertRaises(AssertionError):
+                lower(state)
+
     def test_11_streaming_timeout_policy_hanging_socket_and_non_streaming_unchanged(self):
         """Proves (connect, read) socket timeouts, monotonic deadline, real hanging SSE cleanup, and unchanged non-streaming."""
         # 11a. Default config timeout values & env overrides + validation
@@ -1484,8 +1520,18 @@ class TestStage2StreamingTransport(unittest.TestCase):
                             self._send_chunk(b": keepalive\n\n")
                     elif mode == "late_stall":
                         # Send a frame at t=0.12s (just before overall_deadline=0.16s), then stall silently
-                        time.sleep(0.12)
-                        self._send_chunk(b": late-heartbeat\n\n")
+                        # (or later, when the test asks for a delay; see _late_stall_lower_bound).
+                        late = server_state["late"]
+                        try:
+                            time.sleep(late["after"])
+                            late["woke_at"] = time.monotonic()
+                            self._send_chunk(b": late-heartbeat\n\n")
+                            late["sent_at"] = time.monotonic()  # only now is the send known to be complete
+                        except OSError as exc:
+                            late["error"] = f"{type(exc).__name__}: {exc}"
+                            raise
+                        finally:
+                            late["done"].set()
                         ev.wait(timeout=5.0)
                     elif mode == "done_without_eof":
                         # Sends complete valid SSE JSON + finish_reason + usage + [DONE]\n\n,
@@ -1585,40 +1631,50 @@ class TestStage2StreamingTransport(unittest.TestCase):
 
             # Case C: Blocking read started just before overall deadline (0.16s) with read_timeout=0.15s
             # Proves honest worst-case overshoot bound: elapsed <= overall_deadline + read_timeout + overhead
-            server_state["mode"] = "late_stall"
-            server_state["post_count"] = 0
-            server_state["release_ev"] = threading.Event()
-            cfg_late = BenchmarkConfig(
-                floodgate_api_key="synthetic-loopback-late-key",
-                floodgate_base_url=local_base_url,
-                default_timeout_seconds=0.16,
-                stream_connect_timeout_seconds=1.0,
-                stream_read_timeout_seconds=0.15,
-                max_retries=0,
-                use_streaming=True,
-                stream_include_usage=True,
-            )
-            db_late = BenchmarkDB(str(Path(self.tmp_dir) / "loop_late.db"))
-            res_late, bound_late = self._reserve(db_late, self.sol, self.sc_b1, rep=1, ticket_id="t-llate")
-            t0 = time.monotonic()
-            run_late = FloodgateClient(config=cfg_late, allow_retries=False).generate_response(
-                model=self.sol, scenario=self.sc_b1, repetition_index=1,
-                reservation_id=res_late, db=db_late, worst_case_micro_usd=bound_late,
-            )
-            elapsed_late = time.monotonic() - t0
-            server_state["release_ev"].set()
+            # Run twice: the heartbeat at 0.12s, and a server that wakes up only after the read timeout, as happened by
+            # itself on a hosted Apple Silicon Mac.
+            for after in (0.12, 0.20):
+                late: Dict[str, Any] = {"after": after, "done": threading.Event()}
+                server_state["mode"] = "late_stall"
+                server_state["late"] = late
+                server_state["post_count"] = 0
+                server_state["release_ev"] = threading.Event()
+                cfg_late = BenchmarkConfig(
+                    floodgate_api_key="synthetic-loopback-late-key",
+                    floodgate_base_url=local_base_url,
+                    default_timeout_seconds=0.16,
+                    stream_connect_timeout_seconds=1.0,
+                    stream_read_timeout_seconds=0.15,
+                    max_retries=0,
+                    use_streaming=True,
+                    stream_include_usage=True,
+                )
+                db_late = BenchmarkDB(str(Path(self.tmp_dir) / f"loop_late_{after}.db"))
+                res_late, bound_late = self._reserve(db_late, self.sol, self.sc_b1, rep=1, ticket_id="t-llate")
+                t0 = time.monotonic()
+                run_late = FloodgateClient(config=cfg_late, allow_retries=False).generate_response(
+                    model=self.sol, scenario=self.sc_b1, repetition_index=1,
+                    reservation_id=res_late, db=db_late, worst_case_micro_usd=bound_late,
+                )
+                elapsed_late = time.monotonic() - t0
+                late["done"].wait(timeout=5.0)
+                server_state["release_ev"].set()
 
-            self.assertEqual(server_state["post_count"], 1)
-            self.assertEqual(run_late.status, "failed_unresolved")
-            self.assertIsNone(run_late.response_text)
-            self.assertEqual(run_late.metrics.retry_count, 0)
-            self.assertIn("timeout", (run_late.error_message or "").lower())
-            # Honest effective ceiling: chunk at 0.12s + blocking read_timeout 0.15s = ~0.27s (<= 0.16 + 0.15 + overhead).
-            # On a slow machine the chunk can arrive after the overall deadline (which includes the client's own durable
-            # bookkeeping); the run then ends at the deadline itself (0.163s seen on a hosted Intel Mac), never earlier.
-            self.assertGreaterEqual(elapsed_late, 0.155)
-            self.assertLess(elapsed_late, 0.70)
-            self.assertEqual(db_late.get_effective_liability_micro_usd(), bound_late)
+                self.assertEqual(server_state["post_count"], 1)
+                self.assertEqual(run_late.status, "failed_unresolved")
+                self.assertIsNone(run_late.response_text)
+                self.assertEqual(run_late.metrics.retry_count, 0)
+                self.assertIn("timeout", (run_late.error_message or "").lower())
+                # Honest effective ceiling: chunk at 0.12s + blocking read_timeout 0.15s = ~0.27s (<= 0.16 + 0.15 + overhead).
+                # On a slow machine the chunk can arrive after the overall deadline (which includes the client's own
+                # durable bookkeeping); the run then ends at the deadline itself (0.163s seen on a hosted Intel Mac).
+                # If nothing was sent for the whole read timeout, it ends there (0.154s seen on a hosted Apple Silicon Mac).
+                lower = _late_stall_lower_bound(late, t0, 0.15)
+                if after >= 0.15:
+                    self.assertEqual(lower, 0.15)
+                self.assertGreaterEqual(elapsed_late, lower)
+                self.assertLess(elapsed_late, 0.70)
+                self.assertEqual(db_late.get_effective_liability_micro_usd(), bound_late)
 
             # Case D: Complete SSE ending with [DONE]\n\n while server keeps chunked stream open (no EOF)
             # Proves parser does NOT eagerly drain via resp.text and returns immediately on [DONE]
