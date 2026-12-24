@@ -1,0 +1,196 @@
+{% extends "main.html" %}
+{#- The home page. It replaces only the content area, so the header, the mobile menu and the footer stay the theme's.
+    Release numbers come from docs/hooks/releases.py when the site is built. -#}
+
+{% block tabs %}{% endblock %}
+
+{% block container %}
+{% set rel = config.extra.dp_release %}
+{% set version = rel.version if rel and rel.version else "<version>" %}
+<div class="dp-home" data-md-component="content">
+<div class="dp-frame">
+
+  <div class="dp-hero dp-band">
+    <div class="dp-say">
+      {% if rel and rel.version %}<p class="dp-pill"><i></i><a href="{{ rel.url }}">{{ rel.version }} · release candidate</a></p>{% endif %}
+      <h1><span>The <em class="dp-guide">Guide</em> talks.</span><span>The <em class="dp-architect">Architect</em> plans.</span><span>Your tests decide.</span></h1>
+      <p class="dp-lead">A free, open-source desktop app for working on code with two AI roles. You choose the model behind each one.</p>
+      <div class="dp-cta">
+        <a class="dp-btn dp-main" data-os href="{{ 'download/' | url }}">Download</a>
+        <a class="dp-btn" href="{{ 'getting-started/first-start/' | url }}">First steps</a>
+      </div>
+      <div class="dp-repo">{% include "partials/source.html" %}</div>
+    </div>
+    <div class="dp-side">
+      <div class="dp-term">
+        <div class="dp-tabs" role="tablist">
+          <button type="button" data-tab="linux" aria-selected="true">Linux</button>
+          <button type="button" data-tab="windows" aria-selected="false">Windows</button>
+          <button type="button" data-tab="mac" aria-selected="false">macOS</button>
+          <button type="button" class="dp-copy">copy</button>
+        </div>
+<pre data-pane="linux"><i># Debian and Ubuntu</i>
+<u>$</u> sudo apt install python3 python3-venv python3-dbus bubblewrap git
+<i># download the archive and SHA256SUMS.txt, then</i>
+<u>$</u> sha256sum -c --ignore-missing SHA256SUMS.txt
+<u>$</u> tar -xzf deciplain-{{ version | e }}.tar.gz
+<u>$</u> cd deciplain-{{ version | e }}
+<u>$</u> ./install.sh</pre>
+<pre data-pane="windows" hidden><i># experimental, Windows 10 and 11</i>
+<u>1</u> Download the setup.exe from GitHub
+<u>2</u> Compare it with SHA256SUMS.txt
+<u>3</u> Run it. It is not signed yet, so
+  Windows warns you: "More info",
+  check the file name, "Run anyway"
+
+<i># nothing else to install</i></pre>
+<pre data-pane="mac" hidden><i># experimental, macOS 11 or later</i>
+<u>1</u> Download the .dmg for your chip
+<u>2</u> Compare it with SHA256SUMS.txt
+<u>3</u> Drag Deciplain to Applications
+<u>4</u> First open: System Settings,
+  Privacy &amp; Security, "Open Anyway"
+
+<i># nothing else to install</i></pre>
+      </div>
+    </div>
+  </div>
+
+  <div class="dp-facts dp-band">
+    <div><b>Free</b><span>Apache 2.0, open source</span></div>
+    <div><b>19 + 4</b><span>online providers and local servers</span></div>
+    <div><b>0</b><span>accounts and telemetry</span></div>
+    <div><b>3</b><span>systems: Linux, and Windows and macOS as experiments</span></div>
+  </div>
+
+  <section class="dp-band dp-pad">
+    <p class="dp-label">01 / a change</p>
+    <h2>From your words to your files</h2>
+    <p class="dp-intro">Nothing skips a step, and Stop &amp; Hold halts all of it at once.</p>
+    <ol class="dp-flow">
+      <li class="dp-g"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H10l-5 4v-4H4z"/></svg><b>you ask</b><p>In the chat. The Guide keeps the context.</p></li>
+      <li class="dp-a"><svg viewBox="0 0 24 24"><path d="M10 6h10M10 12h10M10 18h10M4 6h2M4 12h2M4 18h2"/></svg><b>plan</b><p>The Architect writes tasks and their order.</p></li>
+      <li><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg><b>check</b><p>Deciplain checks the plan against your permission.</p></li>
+      <li><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-4 3-6 6-6s4 1 5 2M14 17l2.5 2.5L21 15"/></svg><b>approve</b><p>Sensitive steps wait for you. No answer means no.</p></li>
+      <li><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg><b>sandbox</b><p>The work happens on a private copy.</p></li>
+      <li><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5.5-6.5"/></svg><b>test</b><p>Your tests run with no network. Pass, and it is applied.</p></li>
+    </ol>
+    <p class="dp-note">The sandbox is ready on Linux and experimental on Windows and macOS. <a href="{{ 'reference/sandboxes/' | url }}">How the sandboxes work</a></p>
+
+    <div class="dp-example">
+      <div class="dp-code">
+        <p class="dp-bar"><span>export.py</span><span>the change</span></p>
+        <div class="dp-lines"><span> def export_orders(store, user):</span><span class="dp-del">-    return store.all_orders()</span><span class="dp-add">+    if user.is_staff:</span><span class="dp-add">+        return store.all_orders()</span><span class="dp-add">+    return store.orders_for(user.id)</span></div>
+      </div>
+      <div class="dp-code">
+        <p class="dp-bar"><span>tests</span><span class="dp-ok">passed</span></p>
+        <div class="dp-lines"><span>$ python -m pytest</span><span class="dp-ok">..............</span><span class="dp-ok">14 passed</span><span> </span><span class="dp-soft"># tests passed, so the change is applied</span></div>
+      </div>
+    </div>
+    <p class="dp-note">An example of the idea, not a screenshot.</p>
+  </section>
+
+  <section class="dp-band dp-pad">
+    <p class="dp-label">02 / the app</p>
+    <h2>One chat, two roles</h2>
+    <figure>
+      <div class="dp-shot-frame">
+        <picture>
+          <source media="(max-width: 620px)" srcset="{{ 'screenshots/chat-phone.png' | url }}">
+          <img src="{{ 'screenshots/chat.png' | url }}" alt="Deciplain: the Guide explains a project, then the Architect plans a fix and waits for approval" width="2400" height="1840">
+        </picture>
+        <span class="dp-pin dp-g" style="left:26%;top:23.5%">1</span>
+        <span class="dp-pin dp-a" style="left:26%;top:51.3%">2</span>
+        <span class="dp-pin" style="left:18%;top:9.8%">3</span>
+      </div>
+      <ul class="dp-legend">
+        <li><span class="dp-pin dp-g">1</span>The Guide answers a question</li>
+        <li><span class="dp-pin dp-a">2</span>The Architect plans a fix and waits for your approval</li>
+        <li><span class="dp-pin">3</span>A project starts read-only</li>
+      </ul>
+      <figcaption>The real app, running on a test copy. The conversation was written for this picture.</figcaption>
+    </figure>
+  </section>
+
+  <section class="dp-band dp-pad">
+    <p class="dp-label">03 / providers</p>
+    <h2>Your models, your bill</h2>
+    <p class="dp-intro">19 online services, 4 local servers, or any OpenAI- or Anthropic-compatible address. A role is a job, not a model: change it any time. <a href="{{ 'guide/providers/' | url }}">All providers</a></p>
+    <p class="dp-group">online</p>
+    <div class="dp-cells">
+      {% for name in ["OpenRouter", "OpenAI", "Anthropic", "Google Gemini", "Mistral", "DeepSeek", "xAI", "Groq", "Hugging Face", "NVIDIA", "Together", "Fireworks", "Cerebras", "Cohere", "Kimi", "GLM", "Qwen", "MiniMax", "Ollama Cloud"] %}<span>{{ name }}</span>{% endfor %}
+      <span class="dp-yours">+ your own API</span>
+    </div>
+    <p class="dp-group">on your computer, no key</p>
+    <div class="dp-cells"><span>Ollama</span><span>LM Studio</span><span>llama.cpp</span><span>vLLM</span></div>
+  </section>
+
+  <section class="dp-band">
+    <div class="dp-pad dp-never-head">
+      <p class="dp-label">04 / limits</p>
+      <h2>What Deciplain never does</h2>
+    </div>
+    <div class="dp-never">
+      <div><b>Approves its own work</b><p>A model cannot sign off what a model wrote.</p></div>
+      <div><b>Moves you to a paid model</b><p>No silent switches and no invented prices.</p></div>
+      <div><b>Sends a key somewhere else</b><p>Each key is bound to the address you saved it for, even across redirects.</p></div>
+      <div><b>Reports on you</b><p>No telemetry, no analytics, no account, no server of its own.</p></div>
+    </div>
+  </section>
+
+  <section class="dp-band dp-pad">
+    <p class="dp-label">05 / platforms</p>
+    <h2>Where it runs</h2>
+    <table class="dp-table">
+      <tr><th>system</th><th>status</th><th>what you get</th><th>download</th></tr>
+      {% set files = rel.files if rel and rel.files else {} %}
+      <tr><td>Linux x86-64</td><td><span class="dp-status dp-ready">release candidate</span></td><td>Everything, including coding agents in a bubblewrap sandbox.</td>
+        <td>{% if files.linux %}<a href="{{ files.linux.url }}">.tar.gz</a> <small>{{ files.linux.size }}</small>{% else %}<a href="{{ 'download/' | url }}">download</a>{% endif %}</td></tr>
+      <tr><td>Windows 10, 11</td><td><span class="dp-status">experimental</span></td><td>Chat, planning, sandboxed changes. No coding agents. Unsigned installer.</td>
+        <td>{% if files.windows %}<a href="{{ files.windows.url }}">setup.exe</a> <small>{{ files.windows.size }}</small>{% else %}<a href="{{ 'download/' | url }}">download</a>{% endif %}</td></tr>
+      <tr><td>macOS 11+</td><td><span class="dp-status">experimental</span></td><td>As Windows, plus coding agents as an experiment. Not checked on a real Mac.</td>
+        <td>{% if files.mac_arm and files.mac_intel %}<a href="{{ files.mac_arm.url }}">Apple Silicon</a> <small>{{ files.mac_arm.size }}</small><br><a href="{{ files.mac_intel.url }}">Intel</a> <small>{{ files.mac_intel.size }}</small>{% else %}<a href="{{ 'download/' | url }}">download</a>{% endif %}</td></tr>
+    </table>
+    <p class="dp-note"><a href="{{ 'download/' | url }}">How to check a download</a> · <a href="{{ 'reference/platform-support/' | url }}">What has been verified where</a></p>
+  </section>
+
+  <section class="dp-band dp-pad">
+    <p class="dp-label">06 / open source</p>
+    <h2>Built in the open</h2>
+    <p class="dp-intro">The code, the releases, the problems and these pages all live on GitHub.</p>
+    <div class="dp-cards">
+      <div class="dp-card dp-repo">{% include "partials/source.html" %}</div>
+      <a class="dp-card" href="{{ rel.url if rel and rel.url else config.repo_url ~ '/releases' }}">
+        <svg viewBox="0 0 24 24"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.4"/></svg>
+        <span><b>{{ rel.version if rel and rel.version else "Releases" }}</b><small>{{ "latest release, " ~ rel.date if rel and rel.date else "every version" }}</small></span>
+      </a>
+      <a class="dp-card" href="{{ config.repo_url }}/issues">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/></svg>
+        <span><b>Report a problem</b><small>open an issue on GitHub</small></span>
+      </a>
+      <a class="dp-card" href="{{ 'project/contributing/' | url }}">
+        <svg viewBox="0 0 24 24"><circle cx="7" cy="6" r="2.2"/><circle cx="7" cy="18" r="2.2"/><circle cx="17" cy="8" r="2.2"/><path d="M7 8.2v7.6M17 10.2c0 4-5 3.5-9 6"/></svg>
+        <span><b>Contribute</b><small>how to help with the code</small></span>
+      </a>
+    </div>
+  </section>
+
+  <section class="dp-band dp-pad">
+    <p class="dp-label">07 / questions</p>
+    <h2>Short answers</h2>
+    <dl class="dp-qa">
+      <dt>Is it free?</dt><dd>The app is free and open source. Your provider may charge you; local models cost nothing.</dd>
+      <dt>What leaves my computer?</dt><dd>Your message and the context needed to answer it, to the provider you chose. Coding agents and Notion only if you set them up. <a href="{{ 'reference/security/' | url }}">Privacy and security</a></dd>
+      <dt>Do I need an account?</dt><dd>Not with Deciplain. Online providers need their own key.</dd>
+    </dl>
+  </section>
+
+  <section class="dp-end">
+    <h2>Try it on your own project</h2>
+    <p>The app also has a demonstration that sends nothing anywhere.</p>
+    <div class="dp-cta"><a class="dp-btn dp-main" data-os href="{{ 'download/' | url }}">Download</a><a class="dp-btn" href="{{ 'getting-started/first-start/' | url }}">First steps</a></div>
+  </section>
+
+</div>
+</div>
+{% endblock %}

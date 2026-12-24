@@ -58,6 +58,11 @@ The WebView2 Runtime itself is part of Windows or installed by the user from Mic
 The Deciplain wordmark was drawn from the outlines of **Noto Sans Display SemiBold** (SIL Open Font License 1.1).
 The font itself is not distributed; `brand/source/build_brand.py` reads it from the system to regenerate the artwork.
 
+## Fonts on the documentation website
+
+The website serves **Hanken Grotesk** and **JetBrains Mono** (both SIL Open Font License 1.1).
+Copyright lines and the full licence text are in `docs/assets/fonts/LICENSE.txt`. The application does not include these files.
+
 ## Tools Deciplain runs but does not distribute
 
 Codex CLI (OpenAI), Claude Code (Anthropic), Antigravity (Google), bubblewrap, kdialog, zenity or

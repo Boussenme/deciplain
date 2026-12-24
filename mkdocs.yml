@@ -42,7 +42,6 @@ theme:
   features:
     - navigation.instant
     - navigation.tracking
-    - navigation.sections
     - navigation.top
     - navigation.footer
     - navigation.indexes
@@ -54,6 +53,9 @@ theme:
 
 extra_css:
   - stylesheets/deciplain.css
+
+extra_javascript:
+  - javascripts/home.js
 
 extra:
   generator: false

@@ -1,6 +1,16 @@
 {% extends "base.html" %}
 
+{% block extrahead %}
+<link rel="preload" href="{{ 'assets/fonts/hanken-grotesk-latin-wght-normal.woff2' | url }}" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="{{ 'assets/fonts/jetbrains-mono-latin-wght-normal.woff2' | url }}" as="font" type="font/woff2" crossorigin>
+{% endblock %}
+
 {% block announce %}
-Windows and macOS builds are experimental: coding agents stay off there until a native sandbox is verified.
-<a href="{{ config.site_url }}reference/platform-support/">Platform support</a>
+Windows and macOS builds are experimental. <a href="{{ config.site_url }}reference/platform-support/">What has been verified</a>
+{% endblock %}
+
+{% block content %}
+{#- A small line above the title that says which part of the documentation this is. -#}
+{% if page.ancestors %}<p class="dp-crumb">{{ page.ancestors[0].title | lower }}</p>{% endif %}
+{{ super() }}
 {% endblock %}

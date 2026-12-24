@@ -9,6 +9,7 @@ optionally, GITHUB_TOKEN for a higher API rate limit.
 """
 from __future__ import annotations
 
+import datetime
 import json
 import logging
 import os
@@ -86,6 +87,29 @@ def _table(repo: str, rel) -> str:
         out += ["", f"Checksums of every file: [SHA256SUMS.txt]({sums})."]
     out += ["", f"Older versions: [all releases]({releases_url})."]
     return "\n".join(out) + "\n"
+
+
+def _summary(rel) -> dict:
+    """What the home page shows about the newest release: its number, date, page and the file for each system."""
+    if not rel:
+        return {}
+    files = {}
+    for a in rel.get("assets", []):
+        for key, (pat, _, _) in zip(("windows", "mac_arm", "mac_intel", "linux"), KINDS):
+            if pat.search(a["name"]):
+                files[key] = {"url": a["browser_download_url"], "size": _size(a["size"])}
+    day = rel.get("published_at", "")[:10]
+    try:
+        d = datetime.date.fromisoformat(day)
+        day = f"{d.day} {d:%B %Y}"
+    except ValueError:
+        day = ""
+    return {"version": rel["tag_name"].removeprefix("v"), "date": day, "url": rel["html_url"], "files": files}
+
+
+def on_config(config, **kwargs):
+    config.extra["dp_release"] = _summary(_latest_release(_repo(config)))
+    return config
 
 
 def on_page_markdown(markdown, page, config, files, **kwargs):
