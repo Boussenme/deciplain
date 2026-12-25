@@ -64,3 +64,4 @@ jobs:
         run: |
           grep -a "^VERDICT" out/results/log.txt
           grep -aq "finished" out/results/log.txt
+          ! grep -a "TEST ERROR" out/results/log.txt

@@ -13,7 +13,7 @@ $file = "$desk\$name"
 $lnk = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Deciplain.lnk"
 $keys = New-Object -ComObject WScript.Shell
 $UIA = [System.Windows.Automation.AutomationElement]
-$n = 0
+$n = 0; $copies = 0
 
 function Log($text) { Add-Content "$R\log.txt" "$(Get-Date -Format HH:mm:ss) $($text | Out-String)".TrimEnd() }
 function Verdict($text) { Add-Content "$R\log.txt" "VERDICT $text" }
@@ -41,22 +41,27 @@ function Press-Element([string]$text) {
 }
 function Screen-State {
   $setup = Get-Process | Where-Object { $_.ProcessName -like 'Deciplain-*' -and $_.MainWindowTitle }
-  $blue = (Find-Element "Windows protected your PC") -or (Find-Element "More info") -or (Find-Element "Don't run")
+  $blue = (Find-Element "Windows protected your PC") -or (Find-Element "More info") -or (Find-Element "Don$([char]0x2019)t run")
   if ($setup) { "INSTALLER OPENED" } elseif ($blue) { "BLUE WARNING SHOWN" } else { "NOTHING VISIBLE" }
 }
 function Top-Windows { ($UIA::RootElement.FindAll('Children', [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { "$($_.Current.Name) [$($_.Current.ClassName)]" }) -join " | " }
 function Close-Installer {
+  if ((Screen-State) -eq "BLUE WARNING SHOWN") { Log "Don't run: $((Press-Element "Don't run") -or (Press-Element "Don$([char]0x2019)t run"))"; Start-Sleep -Seconds 3 }
   Admin "Get-Process | Where-Object { `$_.ProcessName -like 'Deciplain-*' -or `$_.ProcessName -eq 'smartscreen' } | Stop-Process -Force"
   Start-Sleep -Seconds 3
 }
-function Put-File([string]$to = $file) {
+function Put-File {
+  $script:copies++
+  $folder = "$desk\case$($script:copies)"
+  New-Item -ItemType Directory $folder -Force | Out-Null
+  $script:file = "$folder\$name"; $to = $script:file
   # The same file and the same mark that a browser leaves on it.
   Copy-Item C:\dptest\rc6.exe $to -Force
   Set-Content -LiteralPath $to -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3`r`nReferrerUrl=https://deciplain.boussen.me/`r`nHostUrl=$url"
 }
 function Double-Click([string]$tag, [int]$times = 1) {
   Put-File
-  for ($i = 0; $i -lt $times; $i++) { Start-Process explorer.exe -ArgumentList "`"$file`""; Start-Sleep -Milliseconds 700 }
+  for ($i = 0; $i -lt $times; $i++) { Start-Process explorer.exe -ArgumentList "`"$($script:file)`""; Start-Sleep -Milliseconds 700 }
   $state = "NOTHING VISIBLE"; $t0 = Get-Date
   while ($state -eq "NOTHING VISIBLE" -and ((Get-Date) - $t0).TotalSeconds -lt 60) { Start-Sleep -Seconds 1; $state = Screen-State }
   $took = [int]((Get-Date) - $t0).TotalSeconds
@@ -85,11 +90,12 @@ function Stop-App {
   Start-Sleep -Seconds 3
 }
 
-try {
+function Part([string]$title, [scriptblock]$code) { Log "== $title"; try { . $code } catch { Log "TEST ERROR in ${title}: $_ $($_.ScriptStackTrace)" } }
+
   curl.exe -fsSL -o C:\dptest\rc6.exe $url
   Log "SHA-256 $((Get-FileHash C:\dptest\rc6.exe).Hash)"
 
-  Log "== 1. Google Chrome, download to the Desktop"
+Part "1. Google Chrome, download to the Desktop" {
   curl.exe -fsSL -o C:\dptest\chrome.msi https://dl.google.com/chrome/install/googlechromestandaloneenterprise64.msi
   Admin "Start-Process msiexec -ArgumentList '/i C:\dptest\chrome.msi /qn /norestart' -Wait; New-Item 'HKLM:\SOFTWARE\Policies\Google\Chrome' -Force | Out-Null; Set-ItemProperty 'HKLM:\SOFTWARE\Policies\Google\Chrome' DownloadDirectory '$desk'"
   $chrome = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
@@ -104,23 +110,27 @@ try {
     Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
   } else { Log "Chrome could not be installed" }
 
-  Log "== 2. double-click under different Windows settings"
-  Double-Click "normal Windows"; Close-Installer
-  Double-Click "clicked 4 times" 4; Close-Installer
+}
+
+Part "2. double-click under different Windows settings" {
+  try { Double-Click "normal Windows"; Close-Installer } catch { Log "TEST ERROR: $_" }
+  try { Double-Click "clicked 4 times" 4; Close-Installer } catch { Log "TEST ERROR: $_" }
   Admin "New-NetFirewallRule -DisplayName dpblock -Direction Outbound -Program C:\Windows\System32\smartscreen.exe -Action Block | Out-Null"
-  Double-Click "security check has no internet"; Close-Installer
+  try { Double-Click "security check has no internet"; Close-Installer } catch { Log "TEST ERROR: $_" }
   Admin "Remove-NetFirewallRule -DisplayName dpblock"
   Admin "Get-Process smartscreen -ErrorAction SilentlyContinue | Stop-Process -Force; takeown /f C:\Windows\System32\smartscreen.exe; icacls C:\Windows\System32\smartscreen.exe /grant '*S-1-5-32-544:F'; Rename-Item C:\Windows\System32\smartscreen.exe smartscreen.off"
-  Double-Click "security check removed from Windows"; Close-Installer
+  try { Double-Click "security check removed from Windows"; Close-Installer } catch { Log "TEST ERROR: $_" }
   Admin "Rename-Item C:\Windows\System32\smartscreen.off smartscreen.exe; Test-Path C:\Windows\System32\smartscreen.exe"
   Put-File
-  Admin "Start-Process '$file'"
+  Admin "Start-Process '$($script:file)'"
   Start-Sleep -Seconds 20
   Log "windows: $(Top-Windows)"
   Verdict "double-click, as Administrator: $(Screen-State)"
   Close-Installer
 
-  Log "== 3. the whole way by hand: warning, installer, open"
+}
+
+Part "3. the whole way by hand: warning, installer, open" {
   Double-Click "before Run anyway"
   if ((Screen-State) -eq "BLUE WARNING SHOWN") {
     Log "More info: $(Press-Element 'More info')"; Start-Sleep -Seconds 6
@@ -138,12 +148,14 @@ try {
     Wait-App "released, opened by the installer"
   }
   if (-not (Test-Path $lnk)) {
-    Unblock-File $file
-    Start-Process $file -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+    Unblock-File $script:file
+    Start-Process $script:file -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
     Log "installed silently instead: $(Test-Path $lnk)"
   }
 
-  Log "== 4. the icon"
+}
+
+Part "4. the icon" {
   Stop-App
   1..4 | ForEach-Object { Start-Process explorer.exe -ArgumentList "`"$lnk`""; Start-Sleep -Milliseconds 700 }
   Wait-App "released, icon clicked 4 times"
@@ -152,14 +164,16 @@ try {
   Wait-App "released, icon as Administrator"
   Stop-App
 
-  Log "== 5. the new build over it"
+}
+
+Part "5. the new build over it" {
   Start-Process C:\dptest\new-setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
   Start-Process explorer.exe -ArgumentList "`"$lnk`""
   Wait-App "new build, icon"
   Stop-App
   Admin "Start-Process '$lnk'"
   Wait-App "new build, icon as Administrator"
-} catch { Log "TEST ERROR: $_ $($_.ScriptStackTrace)" }
+}
 Log "finished"
 Start-Sleep -Seconds 5
 shutdown /s /t 5 /f
