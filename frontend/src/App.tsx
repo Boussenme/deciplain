@@ -109,7 +109,7 @@ import {
   ProjectMark,
   ProjectsDirectoryDesk,
 } from './components/ProductDesk';
-import { DeciplainLockup } from './components/Identity';
+import { DeciplainLockup, DeciplainMark } from './components/Identity';
 import './productDesk.css';
 import {
   CONVERSATION_GROUP_LABEL,
@@ -198,6 +198,9 @@ function writePrefLastConversation(projectId: string, conversationId: string | n
   }
 }
 
+// Below this width the sidebar becomes a drawer. The same number is in productDesk.css.
+const NARROW_VIEWPORT_PX = 860;
+
 export const App: React.FC = () => {
   const [sessionChecked, setSessionChecked] = useState(false);
   const [session, setSession] = useState<AuthSessionState | null>(null);
@@ -246,7 +249,7 @@ export const App: React.FC = () => {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [draggingPane, setDraggingPane] = useState<'sidebar' | 'details' | null>(null);
   const [isNarrowViewport, setIsNarrowViewport] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth <= 1024 : false
+    typeof window !== 'undefined' ? window.innerWidth <= NARROW_VIEWPORT_PX : false
   );
 
   // Details docks beside the chat only when the window is wide enough for both
@@ -284,7 +287,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const mq = window.matchMedia('(max-width: 1024px)');
+    const mq = window.matchMedia(`(max-width: ${NARROW_VIEWPORT_PX}px)`);
     const sync = () => setIsNarrowViewport(mq.matches);
     sync();
     mq.addEventListener('change', sync);
@@ -1729,16 +1732,14 @@ export const App: React.FC = () => {
           ? `${spendView.unconfirmedCharges} charge${spendView.unconfirmedCharges === 1 ? '' : 's'} not yet confirmed by the provider.`
           : 'All charges reconciled.',
         spendView.balanceMicro != null
-          ? `Provider balance ${formatUsd(spendView.balanceMicro, { precise: true })} (checked ${formatSnapshotAge(spendView.balance?.observed_at_utc)}).`
+          ? `Money left in your provider account: ${formatUsd(spendView.balanceMicro, { precise: true })} (checked ${formatSnapshotAge(spendView.balance?.observed_at_utc)}).`
           : 'Provider balance not reported.',
         SPENDING_POLICY_NOTE,
       ].join('\n')}
       data-testid="header-spend-pill"
     >
+      {/* The provider's balance is not a Deciplain limit: it is named in the tooltip and in Details, not here. */}
       <span>{formatUsd(spendView.projectMicro)} spent</span>
-      {spendView.balanceMicro != null && (
-        <span className="ls-header-spend-secondary">· {formatUsd(spendView.balanceMicro)} left</span>
-      )}
       {spendView.unconfirmedCharges > 0 && (
         <span className="ls-header-spend-flag" aria-label={`${spendView.unconfirmedCharges} unconfirmed charges`}>
           ●
@@ -2043,6 +2044,11 @@ export const App: React.FC = () => {
                   <PanelLeft size={16} aria-hidden="true" />
                 </button>
               )}
+              {(!sidebarOpen || isNarrowViewport) && (
+                <span className="ls-header-mark" aria-hidden="true">
+                  <DeciplainMark size={24} />
+                </span>
+              )}
 
               {activeTab !== 'workspace' && selectedProject && (
                 <button
@@ -2205,6 +2211,13 @@ export const App: React.FC = () => {
                 holds={holds}
                 selectedConversationId={selectedConversationId}
                 onSelectConversation={chooseConversation}
+                recentConversations={
+                  statusInSidebar
+                    ? []
+                    : conversations
+                        .filter((c) => c.conversation_id !== selectedConversationId && conversationLabel(c) !== PLACEHOLDER_TITLE)
+                        .slice(0, 3)
+                }
                 onConversationCreated={handleConversationCreated}
                 messages={messages}
                 streamCheckpoints={streamCheckpoints}

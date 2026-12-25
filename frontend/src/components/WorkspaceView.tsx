@@ -50,7 +50,7 @@ import { OnboardingModalMode } from './ProjectOnboardingModal';
 import { findNotionLink, NotionApprovalDialog } from './NotionApprovalDialog';
 import { addressesSolExplicitly, describeAiAccess, describeMessageRoute, ROLE_COPY } from '../projectState';
 import './WorkspaceDesk.css';
-import { deriveTitleFromPrompt, prepareOwnerMarkdown } from '../conversationTitles';
+import { conversationLabel, deriveTitleFromPrompt, prepareOwnerMarkdown, shortRelativeTime } from '../conversationTitles';
 import { Orb } from './Identity';
 import { ARCHITECT, GUIDE } from '../roleNames';
 import { keyringIsSecretService, keyringName, keyringPhrase, keyringRetryLabel, keyringSubject } from '../keyringWording';
@@ -81,6 +81,8 @@ interface WorkspaceViewProps {
   selectedConversationId: string | null;
   initialObjective?: string;
   onSelectConversation: (conversationId: string | null) => void;
+  /** Offered on the empty page when the sidebar, which lists them all, is not in view. */
+  recentConversations?: ConversationRecord[];
   onConversationCreated: (conv: ConversationRecord) => void;
   messages: ConversationMessageRecord[];
   streamCheckpoints: StreamCheckpointRecord[];
@@ -321,6 +323,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   selectedConversationId,
   initialObjective,
   onSelectConversation,
+  recentConversations = [],
   onConversationCreated,
   messages,
   streamCheckpoints,
@@ -2237,7 +2240,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                     ? 'AI access is suspended — messages are saved locally only'
                     : askSolMode
                     ? `Ask ${ARCHITECT} about ${selectedProject?.label || 'this project'}…`
-                    : `Message ${GUIDE} and ${ARCHITECT} about ${selectedProject?.label || 'this project'}…`
+                    : `Ask ${GUIDE} about ${selectedProject?.label || 'this project'}…`
                 }
                 value={composerText}
                 onChange={(e) => setComposerText(e.target.value)}
@@ -2259,15 +2262,15 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                         type="button"
                         className={`composer-route-btn composer-route-auto${askSolMode ? '' : ' is-on'}`}
                         aria-pressed={!askSolMode}
-                        aria-label={`Let ${GUIDE} decide`}
-                        title={`${GUIDE} answers, or hands over to ${ARCHITECT} when it needs deep engineering.`}
+                        aria-label={`Ask ${GUIDE}`}
+                        title={`${GUIDE} answers you first, and asks ${ARCHITECT} when the question needs it.`}
                         onClick={() => {
                           setAskSolMode(false);
                           composerInputRef.current?.focus();
                         }}
                       >
                         <Orb kind="luna" size={16} />
-                        <span>Auto</span>
+                        <span>{GUIDE}</span>
                       </button>
                       <button
                         type="button"
@@ -2276,7 +2279,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                         aria-label={`Ask ${ARCHITECT} directly`}
                         title={
                           askSolMode
-                            ? `Your messages go straight to ${ARCHITECT}. Click to let ${GUIDE} decide again.`
+                            ? `Your messages go straight to ${ARCHITECT}. Click to talk to ${GUIDE} again.`
                             : `Send your next messages straight to ${ARCHITECT} (adds “${ARCHITECT},” to the start).`
                         }
                         onClick={() => {
@@ -2325,8 +2328,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                         : setupNeeded === 'provider'
                         ? 'A provider key is missing'
                         : askSolMode
-                        ? `Goes straight to ${ARCHITECT}`
-                        : `${GUIDE} answers or hands over to ${ARCHITECT}`}
+                        ? `${ARCHITECT} answers you directly`
+                        : `${GUIDE} answers first and asks ${ARCHITECT} when needed`}
                     </span>
                   </span>
                   {selectedProjectId && keyringLocked && (
@@ -2391,6 +2394,17 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
               </div>
             </div>
           </div>
+          {showEmptyStage && recentConversations.length > 0 && (
+            <nav className="desk-recent" aria-label="Recent conversations" data-testid="empty-recent-conversations">
+              <h3>Continue a conversation</h3>
+              {recentConversations.map((conv) => (
+                <button key={conv.conversation_id} type="button" onClick={() => onSelectConversation(conv.conversation_id)}>
+                  <span>{conversationLabel(conv)}</span>
+                  <time dateTime={conv.updated_at_utc}>{shortRelativeTime(conv.updated_at_utc)}</time>
+                </button>
+              ))}
+            </nav>
+          )}
         </form>
       </section>
 

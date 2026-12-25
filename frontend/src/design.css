@@ -52,8 +52,8 @@
 
   --text-primary: #e3e4e8;
   --text-secondary: #b9bdc6;
-  --text-muted: #949aa5;
-  --text-faint: #868c98;
+  --text-muted: #a3a9b4;
+  --text-faint: #989eaa;
 
   --border-color: #2f333b;
   --border-subtle: #282b32;
@@ -99,8 +99,8 @@
 
   --text-primary: #23252b;
   --text-secondary: #454952;
-  --text-muted: #5c606a;
-  --text-faint: #666a74;
+  --text-muted: #555963;
+  --text-faint: #5d616b;
 
   --border-color: #d9d9d4;
   --border-subtle: #e3e3df;
@@ -335,6 +335,7 @@ body,
 }
 .desk-roles-line {
   margin-top: 6px;
+  font-size: var(--fs-body);
   color: var(--text-muted);
 }
 .desk-roles-line b {
@@ -375,6 +376,105 @@ body,
 }
 .conversation-desk .desk-starter-label {
   font-weight: 500;
+  color: var(--text-secondary);
+}
+
+/* Past conversations on the empty page, when the sidebar is not in view. */
+.desk-recent {
+  width: 100%;
+  max-width: 560px;
+  margin: 26px auto 0;
+}
+.desk-recent h3 {
+  margin: 0 0 4px;
+  padding: 0 12px;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.desk-recent button {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.desk-recent button:hover,
+.desk-recent button:focus-visible {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.desk-recent button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.desk-recent time {
+  flex: none;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+@media (max-height: 620px) {
+  .desk-recent {
+    display: none;
+  }
+}
+
+/* The logo stays in view when the sidebar is closed. */
+.ls-header-mark {
+  display: inline-flex;
+  flex: none;
+}
+@media (max-width: 720px) {
+  .ls-header-mark {
+    display: none;
+  }
+}
+/* On a phone-sized window the notices shorten; they never cover the menu button. */
+@media (max-width: 520px) {
+  .ls-chat-topbar .ls-center-header-left {
+    flex: 1 1 34px;
+    min-width: 34px;
+    overflow: hidden;
+  }
+  /* The button keeps its icon and its spoken name. */
+  .ls-chat-topbar [data-testid='toggle-project-details-btn'] > span {
+    display: none;
+  }
+  .ls-chat-topbar .ls-center-header-right,
+  .ls-chat-topbar .ls-status-capsule,
+  .ls-chat-topbar .ls-status-capsule .ls-header-pill {
+    min-width: 0;
+  }
+  .ls-chat-topbar .ls-status-capsule .ls-header-pill {
+    flex: 0 1 auto;
+    padding: 0 8px;
+  }
+  .ls-chat-topbar .ls-status-capsule .ls-header-pill > span:not(.status-dot) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ls-chat-topbar .ls-status-capsule .ls-header-pill > :is(svg, .status-dot) {
+    flex: none;
+  }
+}
+
+/* Status, spending and the line under the message box are read often: never the smallest size. */
+.ls-app .ls-header-pill,
+.conversation-desk .composer-route-btn,
+.conversation-desk .composer-status-hint {
+  font-size: var(--fs-sm);
+}
+.ls-app .ls-header-pill-subtle,
+.conversation-desk .composer-status-hint {
   color: var(--text-secondary);
 }
 

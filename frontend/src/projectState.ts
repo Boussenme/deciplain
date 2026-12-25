@@ -100,7 +100,7 @@ export function describeBackgroundWork(worker: WorkerLike, activeHold: GlobalHol
     if (runState === 'STOPPED') {
       return { ...base, state: 'stopped', label: 'Stopped', detail: `Background work is stopped. Chat with ${GUIDE} and ${ARCHITECT} stays available.`, tone: 'idle' };
     }
-    return { ...base, state: 'idle', label: 'Ready', detail: 'Ready for your messages. No background work is running.', tone: 'idle' };
+    return { ...base, state: 'idle', label: 'No work running', detail: 'Nothing is running in the background. You can chat at any time.', tone: 'idle' };
   }
   if (runState === 'PAUSED' || latest === 'PAUSED') {
     return {
@@ -365,8 +365,8 @@ export function describeMessageRoute(
 export function addressesSolExplicitly(text: string): boolean {
   // Mirrors integration/conversation_context.py `_EXPLICIT_SOL_DIRECTIVE_RE` so the UI can predict routing.
   return (
-    /^\s*sol\s*[,:!—–-]/i.test(text) ||
-    /\b(?:ask|have|let|tell|get|consult|escalate(?:\s+this|\s+it)?\s+to|hand(?:\s+this|\s+it)?\s+(?:off\s+)?to|route(?:\s+this|\s+it)?\s+to)\s+sol\b/i.test(
+    /^\s*(?:sol\s*[,:!—–-]|architect\s*(?:[,:!—–]|-\s))/i.test(text) ||
+    /\b(?:ask|have|let|tell|get|consult|escalate(?:\s+this|\s+it)?\s+to|hand(?:\s+this|\s+it)?\s+(?:off\s+)?to|route(?:\s+this|\s+it)?\s+to)\s+(?:the\s+)?(?:sol|architect)\b/i.test(
       text
     )
   );

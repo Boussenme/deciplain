@@ -70,6 +70,8 @@ from backend.platform_support.file_security import ensure_private_dir
 CHROME_APP_CLASS = "luna-sol-orchestrator"
 DESKTOP_ENTRY_FILENAME = "luna-sol-orchestrator.desktop"
 DESKTOP_ICON_NAME = "deciplain"
+DESKTOP_TAGLINE = "Plan and build projects with AI"
+WINDOW_ENTRY_MARK = "X-Deciplain-Window=true"  # on the hidden entry that gives the window its icon
 DESKTOP_ICON_SIZES = (16, 24, 32, 48, 64, 128, 256, 512)
 BROWSER_PROFILE_DIRNAME = "browser_profile"
 
@@ -478,6 +480,21 @@ def find_app_window_browser() -> Optional[str]:
         if found:
             return found
     return None
+
+
+# Under Wayland these browsers ignore `--class` and name an `--app` window after the browser, the address and the profile.
+# Desktops look for an application with that name to find the window's icon and its place in the taskbar.
+WAYLAND_WINDOW_NAMES: Dict[str, str] = {
+    "google-chrome": "chrome", "google-chrome-stable": "chrome", "chromium": "chrome", "chromium-browser": "chrome",
+    "brave-browser": "brave", "brave": "brave", "microsoft-edge": "msedge", "microsoft-edge-stable": "msedge",
+    "vivaldi": "vivaldi", "vivaldi-stable": "vivaldi",
+}
+
+
+def wayland_window_name(browser: Optional[str], host: str = DEFAULT_ORCHESTRATOR_HOST) -> Optional[str]:
+    """The Wayland application id of Deciplain's `--app` window, or None when it is not known (Firefox, other hosts)."""
+    prefix = WAYLAND_WINDOW_NAMES.get(Path(browser).name) if browser else None
+    return f"{prefix}-127.0.0.1__-Default" if prefix and host == "127.0.0.1" else None
 
 
 def find_separate_profile_browser() -> Optional[str]:
@@ -986,20 +1003,22 @@ def render_kde_desktop_entry(
     resolved_root = state_root.expanduser().resolve()
     cwd = (repo_root or Path(__file__).resolve().parent.parent).resolve()
     py_bin = python_executable or sys.executable
+    # X11 windows carry CHROME_APP_CLASS, which is also this file's name; Wayland windows carry the browser's own name.
+    window_name = wayland_window_name(find_app_window_browser(), bind_host) or CHROME_APP_CLASS
     return "\n".join(
         [
             "[Desktop Entry]",
             "Version=1.0",
             "Type=Application",
             "Name=Deciplain",
-            "GenericName=Local AI Engineering Orchestrator",
-            "Comment=Launch the local, loopback-only Deciplain AI engineering orchestrator",
+            f"GenericName={DESKTOP_TAGLINE}",
+            "Comment=Talk about your project, plan the work and check every change",
             f"Icon={DESKTOP_ICON_NAME}",
             f"Exec={py_bin} -m backend.orchestrator_launcher --state-root {resolved_root} --host {bind_host} --port {bind_port}",
             f"Path={cwd}",
             "Terminal=false",
             "Categories=Development;Utility;",
-            f"StartupWMClass={CHROME_APP_CLASS}",
+            f"StartupWMClass={window_name}",
             "StartupNotify=true",
             "",
         ]
@@ -1023,7 +1042,54 @@ def _install_desktop_icons(hicolor_dir: Path, *, repo_root: Optional[Path] = Non
         dest.write_bytes(src.read_bytes())
         os.chmod(dest, 0o644)
         installed.append(str(dest))
+    _refresh_desktop_icons(hicolor_dir)
     return installed
+
+
+def _refresh_desktop_icons(hicolor_dir: Path) -> None:
+    """Desktops keep icons in memory. After a new icon is written, says so in the two ways they listen for: a newer
+    date on the icon folder, and KDE's own "icons changed" signal. Best effort: a new login refreshes them too."""
+    try:
+        os.utime(hicolor_dir)
+    except OSError:
+        pass
+    sender = shutil.which("dbus-send")
+    if host_platform() != LINUX or not sender or not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+        return
+    for group in range(6):  # desktop, toolbar, main toolbar, small, panel, dialog
+        try:
+            subprocess.run([sender, "--session", "--type=signal", "/KIconLoader", "org.kde.KIconLoader.iconChanged", f"int32:{group}"],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
+        except (OSError, subprocess.SubprocessError):
+            return
+
+
+def _remove_window_entries(app_dir: Path) -> None:
+    """Removes the hidden window entries this launcher wrote, and no other file."""
+    for prefix in sorted(set(WAYLAND_WINDOW_NAMES.values())):
+        entry = app_dir / f"{prefix}-127.0.0.1__-Default.desktop"
+        try:
+            if entry.is_file() and not entry.is_symlink() and WINDOW_ENTRY_MARK in entry.read_text(encoding="utf-8").splitlines():
+                entry.unlink()
+        except (OSError, UnicodeDecodeError):
+            continue
+
+
+def _install_window_entry(app_dir: Path, *, host: str, content: str) -> Optional[str]:
+    """KDE takes the picture in a window's title bar from the entry whose file name is the window's Wayland name, so a
+    copy of the menu entry is kept under that name, hidden from the menus. The copy has no StartupWMClass: with one, KDE
+    takes the window for this entry and shows it in the taskbar next to the menu entry instead of as one application."""
+    _remove_window_entries(app_dir)
+    name = wayland_window_name(find_app_window_browser(), assert_loopback_bind_host(host)) if host_platform() == LINUX else None
+    if not name:
+        return None
+    entry = app_dir / f"{name}.desktop"
+    if entry.exists() or entry.is_symlink():  # not ours: leave it alone
+        return None
+    shared = "".join(line for line in content.splitlines(keepends=True) if not line.startswith("StartupWMClass="))
+    entry.write_text(shared + f"NoDisplay=true\n{WINDOW_ENTRY_MARK}\n", encoding="utf-8")
+    os.chmod(entry, 0o644)
+    return str(entry)
 
 
 def install_kde_desktop_entry(
@@ -1047,10 +1113,12 @@ def install_kde_desktop_entry(
     )
     target.write_text(content, encoding="utf-8")
     os.chmod(target, 0o644)
+    window_entry = _install_window_entry(app_dir, host=host, content=content)
     icons = _install_desktop_icons(app_dir.parent / "icons" / "hicolor", repo_root=repo_root)
     return {
         "installed": True,
         "desktop_entry_path": str(target),
+        "window_entry_path": window_entry,
         "icons_installed": icons,
         "state_root": str(state_root.expanduser().resolve()),
         "url": f"http://{assert_loopback_bind_host(host)}:{int(port)}",
@@ -1065,6 +1133,7 @@ def remove_kde_desktop_entry(*, applications_dir: Optional[Path] = None) -> Dict
     existed = target.exists()
     if existed:
         target.unlink()
+    _remove_window_entries(app_dir)
     return {"removed": existed, "desktop_entry_path": str(target)}
 
 

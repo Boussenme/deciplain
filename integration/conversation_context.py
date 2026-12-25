@@ -895,12 +895,14 @@ def classify_conversation_intent(
     }
 
 
+# The app shows the roles as the Guide and the Architect; the internal names luna and sol keep working.
+# The interface predicts this choice with the same expression (frontend/src/projectState.ts).
 _EXPLICIT_SOL_DIRECTIVE_RE = re.compile(
-    r"(?i)(?:^\s*sol\s*[,:!—–-]|"
-    r"\b(?:ask|have|let|tell|get|consult|escalate(?:\s+this|\s+it)?\s+to|hand(?:\s+this|\s+it)?\s+(?:off\s+)?to|route(?:\s+this|\s+it)?\s+to)\s+sol\b)"
+    r"(?i)(?:^\s*sol\s*[,:!—–-]|^\s*architect\s*(?:[,:!—–]|-\s)|"
+    r"\b(?:ask|have|let|tell|get|consult|escalate(?:\s+this|\s+it)?\s+to|hand(?:\s+this|\s+it)?\s+(?:off\s+)?to|route(?:\s+this|\s+it)?\s+to)\s+(?:the\s+)?(?:sol|architect)\b)"
 )
 _EXPLICIT_LUNA_DIRECTIVE_RE = re.compile(
-    r"(?i)^\s*luna\s*[,:!—–-]"
+    r"(?i)^\s*(?:luna\s*[,:!—–-]|guide\s*[,:!—–])"
 )
 _LUNA_STATUS_OR_COORDINATION_RE = re.compile(
     r"(?i)\b(?:"

@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import re
 import os
 import tempfile
 import time
@@ -240,7 +241,9 @@ class TestFrontendWiring(unittest.TestCase):
         app = (fe / "App.tsx").read_text(encoding="utf-8")
         api = (fe / "orchestratorApi.ts").read_text(encoding="utf-8")
         self.assertIn("export function deriveTitleFromPrompt", titles)
-        self.assertIn("import { deriveTitleFromPrompt, prepareOwnerMarkdown } from '../conversationTitles'", ws)
+        shared = re.search(r"import \{([^}]*)\} from '\.\./conversationTitles'", ws)
+        self.assertIsNotNone(shared)
+        self.assertLessEqual({"deriveTitleFromPrompt", "prepareOwnerMarkdown"}, {n.strip() for n in shared.group(1).split(",")})
         self.assertNotIn("function deriveTitleFromPrompt", ws)
         self.assertIn("conversationLabel(activeConversation)", app)
         self.assertIn("renameConversation", app)

@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- **Linux: one Deciplain in the taskbar, with the right icon.** On KDE with Wayland the window showed a yellow "W" and
+  stood next to the menu icon as a second application. The menu entry now matches the window's real name.
+- **Linux: a new logo appears at once** after an update. Before, KDE kept showing the old one until the next login.
+- **The Architect button reaches the Architect.** Messages sent with it, or starting with "Architect,", could be answered
+  by the Guide instead.
+- **Clearer words.** "Auto" is now **Guide**, "Ready" is **No work running**, and the menu says "Plan and build projects
+  with AI". The money left in your provider account is shown in **Details** only, because it looked like a limit set by
+  Deciplain.
+- **Easier to read.** Larger and lighter small text. The left menu stays visible in smaller windows, and the start page
+  lists your last conversations when the menu is closed.
+- **Windows: a failed start is no longer silent.** When Deciplain cannot start, it now shows a message and saves the
+  reason in `%LOCALAPPDATA%\Deciplain\start.log`. Before, some errors showed nothing after a click.
+- **Windows and macOS: clearer diagnostics.** They said that support for the system "is in development" and that
+  bubblewrap, a Linux program, was missing. They now say that Deciplain runs there as an experimental version, and name
+  the system's own sandbox.
+
 ## 0.1.0-rc.6 (release candidate)
 
 A new look for the application and a new logo. What Deciplain does is the same as in 0.1.0-rc.5. Windows and macOS builds

@@ -20,8 +20,8 @@ var want = %s;
 var wins = workspace.windowList ? workspace.windowList() : workspace.clientList();
 for (var i = 0; i < wins.length; i++) {
   var cls = String(wins[i].resourceClass).toLowerCase();
-  // Under Wayland Chrome names an --app window after its address instead of the class the launcher asks for.
-  var app = cls.indexOf("chrome-127.0.0.1__") === 0 && String(wins[i].caption).toLowerCase().indexOf("deciplain") !== -1;
+  // Under Wayland the browser names an --app window after its address instead of the class the launcher asks for.
+  var app = cls.indexOf("-127.0.0.1__") > 0 && String(wins[i].caption).toLowerCase().indexOf("deciplain") !== -1;
   if (cls.indexOf(want) !== -1 || app) {
     if (workspace.windowList) { workspace.activeWindow = wins[i]; } else { workspace.activeClient = wins[i]; }
     break;

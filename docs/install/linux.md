@@ -93,6 +93,7 @@ The installer writes only these paths:
 | `~/.local/share/deciplain/current`, `previous` | The version in use, and the one before it |
 | `~/.local/bin/deciplain` | The command |
 | `~/.local/share/applications/luna-sol-orchestrator.desktop`, `~/.local/share/icons/hicolor/*/apps/deciplain.*` | Menu entry and icons |
+| `~/.local/share/applications/*-127.0.0.1__-Default.desktop` | A hidden entry that gives the window its icon (since 0.1.0-rc.7) |
 
 ## Where Deciplain keeps things
 

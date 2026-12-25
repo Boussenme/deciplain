@@ -547,10 +547,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.ls-header-spend-secondary {
-  color: var(--text-muted);
-}
-
 .ls-header-spend-flag {
   color: var(--accent-amber-ink);
   font-size: 0.6rem;
@@ -1482,12 +1478,15 @@
   flex-direction: column;
 }
 
-@media (max-width: 1024px) {
+@media (max-width: 860px) {
   .ls-sidebar-desktop,
   .ls-chat-desktop,
   .ls-resizer {
     display: none;
   }
+}
+
+@media (max-width: 1024px) {
   .ls-stat-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1528,12 +1527,6 @@
   .ls-statusbar {
     padding: 0 8px;
     gap: 6px;
-  }
-}
-
-@media (max-width: 900px) {
-  .ls-header-spend-secondary {
-    display: none;
   }
 }
 
@@ -2196,7 +2189,7 @@
   color: var(--text-muted);
 }
 
-@media (max-width: 1024px) {
+@media (max-width: 860px) {
   .ls-center,
   .ls-body > .ls-center:first-child {
     margin: 0;

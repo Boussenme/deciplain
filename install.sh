@@ -9,7 +9,8 @@
 #   ~/.local/share/deciplain/versions/<version>/   the application and its private Python environment
 #   ~/.local/share/deciplain/current               link to the release in use (previous: the one before)
 #   ~/.local/bin/deciplain                         the command
-#   ~/.local/share/applications/luna-sol-orchestrator.desktop and ~/.local/share/icons/hicolor/*/apps/deciplain.*
+#   ~/.local/share/applications/luna-sol-orchestrator.desktop, a hidden *-127.0.0.1__-Default.desktop next to it (the
+#   window's icon) and ~/.local/share/icons/hicolor/*/apps/deciplain.*
 #
 # Your data is never touched: projects, settings and the browser profile stay in ~/.local/state/deciplain (or
 # $XDG_STATE_HOME/deciplain), and keys stay in your system keyring. Uninstall with: deciplain uninstall

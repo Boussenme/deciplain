@@ -738,8 +738,8 @@ export const ProjectDetailsPanel: React.FC<ProjectDetailsPanelProps> = ({
                   </strong>
                   <span>
                     {spendView.balanceMicro != null
-                      ? `Provider balance · ${formatSnapshotAge(spendView.balance?.observed_at_utc)}`
-                      : 'Provider balance not reported'}
+                      ? `left in your provider account · ${formatSnapshotAge(spendView.balance?.observed_at_utc)}`
+                      : 'Provider account balance not reported'}
                   </span>
                 </div>
               </div>

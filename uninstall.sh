@@ -49,6 +49,9 @@ if [ -n "$cur" ] && [ -x "$cur/.venv/bin/python" ]; then
 	(cd "$cur" && "$cur/.venv/bin/python" -m backend.orchestrator_launcher --remove-desktop-entry >/dev/null 2>&1) || true
 fi
 rm -f "$DATA_HOME/applications/luna-sol-orchestrator.desktop"
+for f in "$DATA_HOME"/applications/*-127.0.0.1__-Default.desktop; do # the hidden entry with the window's icon
+	[ -f "$f" ] && grep -qx 'X-Deciplain-Window=true' "$f" && rm -f "$f"
+done
 for f in "$DATA_HOME"/icons/hicolor/*/apps/deciplain.png "$DATA_HOME"/icons/hicolor/scalable/apps/deciplain.svg; do
 	[ -f "$f" ] && rm -f "$f"
 done
