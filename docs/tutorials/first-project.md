@@ -1,7 +1,7 @@
 # Tutorial: your first project
 
-This walk-through takes about ten minutes. It uses a small folder of your own, a model for each role, and only
-read-only permissions. Nothing in your folder changes.
+This walk-through takes about ten minutes. It uses a small folder of your own and a model for each role. Nothing in your
+folder changes until step 6, which is optional.
 
 ## Before you start
 
@@ -44,13 +44,15 @@ Open **Settings → Project Controls**:
 - **Pause**, **Stop**, **Suspend AI access** and **Revoke** are explained in
   [Projects and permissions](../guide/projects.md#pause-stop-suspend-and-revoke).
 
-## 6. Going further (Linux)
+## 6. Let the Architect build it (optional)
 
-On Linux, you can let a coding agent carry out the plan:
+1. Press **Build this** under the Architect's plan.
+2. Read the window: what is built, which folders may change, and how the work is checked.
+3. Choose **Allow and start building**.
 
-1. Sign in to an agent in [Connected accounts](../guide/connected-accounts.md).
-2. In **Permissions & Approvals**, allow scoped writes for the paths the plan needs, and **Save permissions**.
-3. Choose **Start background work**.
+The chat shows how many tasks are done. **See the tasks** opens every step with its changes and tests. Each change is
+tried in a sandbox first and is applied only after the tests pass. You can stop at any time in **Settings → Project
+Controls**.
 
-Each change runs in a sandbox and is applied only after your project's tests pass in isolation. You can follow every
-step in **Tasks & Evidence**, approve or reject gated steps, and use **Stop & Hold** at any time.
+You need no coding tool for this. If you use Codex, Claude Code or Antigravity on Linux, sign in under
+[Connected accounts](../guide/connected-accounts.md) first; the window then offers them.

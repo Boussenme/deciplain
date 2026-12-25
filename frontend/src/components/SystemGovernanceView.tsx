@@ -1637,7 +1637,7 @@ export const SystemGovernanceView: React.FC<SystemGovernanceViewProps> = ({
                 <div key={`${rs.role}:${rs.model_id}`} style={{ padding: '8px 10px', background: 'var(--bg-inset)', borderRadius: '6px', display: 'flex', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
                   <span className="mono">{rs.role}: {rs.model_id}</span>
                   <span>
-                    <span className={`badge ${rs.availability_status === 'AVAILABLE' ? 'badge-green' : 'badge-amber'}`}>
+                    <span className={`badge ${['AVAILABLE', 'VERIFIED', 'REACHABLE'].includes(rs.availability_status) ? 'badge-green' : 'badge-amber'}`}>
                       {rs.availability_status}
                     </span>{' '}
                     ({rs.consecutive_recoverable_failures}/3)

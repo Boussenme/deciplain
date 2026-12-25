@@ -68,6 +68,7 @@ from integration.workflow_engine import WorkflowTransportResponse, redact_incide
 
 JSON_TURN_TYPES = ("plan", "plan_correction", "sol_review", "post_execution_eval", "replan_after_global_rejection",
                    "state_update", "luna_relay", "recovery_probe")
+UNREADABLE_PLAN = ("INVALID_JSON_OUTPUT", "NON_OBJECT_JSON_OUTPUT")
 ZERO_COST_HTTP_STATUSES = (400, 401, 403, 404)
 
 
@@ -120,6 +121,7 @@ def cost_record(*, profile: Mapping[str, Any], extras: Mapping[str, Any], result
     if pricing and "input_tokens" in usage and "output_tokens" in usage:
         est = (Decimal(usage["input_tokens"]) * Decimal(pricing["input_per_mtok"])
                + Decimal(usage["output_tokens"]) * Decimal(pricing["output_per_mtok"])) / Decimal(1_000_000)
+        est += Decimal(pricing.get("per_request") or 0)
         src = "the provider's own price list" if pricing.get("source") == "provider_listed" else "the prices you entered"
         out.update(status="estimated", amount=format(est.normalize(), "f"), currency="USD",
                    basis=f"Estimated from the token counts the provider reported and {src}; not a bill.")
@@ -388,6 +390,8 @@ class ProviderWorkflowTransport:
         if completed_ok:
             ok, why = validate_live_model_output(role=role, turn_type=turn_type, response_text=result.text,
                                                  review_mode=bool(prompt_payload.get("review_mode")))
+            if not ok and turn_type in ("plan", "plan_correction") and why.startswith(UNREADABLE_PLAN):
+                ok = True  # the provider works; the planner says what is wrong and asks again, a limited number of times
             if not ok:
                 completed_ok, err_msg = False, f"LIVE_OUTPUT_VALIDATION_REJECTED:{why}"
         result_info = result.to_dict()

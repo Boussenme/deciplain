@@ -83,7 +83,7 @@ from runner.r3_policy import (
     classify_provider_attempt_outcome,
     evaluate_availability_state,
 )
-from integration.role_names import ARCHITECT, GUIDE
+from integration.role_names import ARCHITECT, GUIDE, with_public_names
 
 DEFAULT_HUMAN_DECISION_TIMEOUT_SECONDS: float = 300.0  # 5 minutes
 DEFAULT_LUNA_CONTEXT_BUDGET_BYTES: int = 30_000
@@ -240,14 +240,14 @@ def validate_sol_plan(
     """Deterministic validation of Sol's task plan (schema, DAG, scope, role separation, auth gates)."""
     errors: List[str] = []
     cleaned = (raw_plan_text or "").strip()
-    if cleaned.startswith("```"):
-        cleaned = cleaned.split("\n", 1)[-1]
-        if cleaned.endswith("```"):
-            cleaned = cleaned[:-3].strip()
     try:
         doc = json.loads(cleaned)
-    except Exception as exc:
-        return False, None, [f"PLAN_JSON_INVALID:{exc}"]
+    except ValueError:
+        # Smaller models often put a sentence or a code fence around the plan. The plan inside is checked all the same.
+        try:
+            doc = json.loads(cleaned[cleaned.index("{"):cleaned.rindex("}") + 1])
+        except ValueError as exc:
+            return False, None, [f"PLAN_JSON_INVALID:{exc}. Reply with the JSON object only, without any other text"]
 
     if not isinstance(doc, dict) or not isinstance(doc.get("tasks"), list) or not doc["tasks"]:
         return False, None, ["PLAN_SCHEMA_INVALID:top-level 'tasks' must be a non-empty list"]
@@ -4255,7 +4255,7 @@ class LunaSolWorkflowEngine:
                         details={"turn_type": "conversation", "stage": "luna_escalation_triage", "http_status": resp.http_status},
                     )
                 handoff_brief = (
-                    (esc_match.group(1) or "").strip()
+                    with_public_names((esc_match.group(1) or "").strip())
                     or f"{GUIDE} determined this request requires {ARCHITECT}'s Principal Intelligence."
                 )
                 routing_path = "luna_escalated_to_sol"
@@ -5597,6 +5597,11 @@ class LunaSolWorkflowEngine:
             # objective (that would invent and execute work nobody approved). Wait for owner-approved intake.
             return False, [], NO_QUEUED_WORK_MARKER
 
+        if proj["status"] == "HALTED_ESCALATED":
+            # Planning this objective already failed after its bounded corrections. Asking again on every cycle would cost
+            # money without end; the owner starts a new try (a new request, or a new start of the background work).
+            return False, [], None
+
         outcome = self._run_sol_planning(
             project_id=project_id,
             contract=contract,
@@ -6509,7 +6514,7 @@ class LunaSolWorkflowEngine:
             turn_type=direct_turn_type,
             response_origin=resp0.response_origin,
             source_reference=resp0.source_reference,
-            decision_summary=f"{assigned_role.upper()} {direct_turn_type} proposal for {tid}",
+            decision_summary=f"{ARCHITECT if assigned_role == 'sol' else GUIDE} {direct_turn_type} proposal for {tid}",
             payload_text=resp0.response_text,
         )
         # Race guard: if GLOBAL_HUMAN_REJECTION_HOLD was triggered while dispatch was in flight,
@@ -6618,7 +6623,7 @@ class LunaSolWorkflowEngine:
                 turn_type=corr_turn_type,
                 response_origin=resp_c.response_origin,
                 source_reference=resp_c.source_reference,
-                decision_summary=f"{assigned_role.upper()} bounded {corr_turn_type} (turn {persisted_corr_used + 1}) for {tid}",
+                decision_summary=f"{ARCHITECT if assigned_role == 'sol' else GUIDE} bounded {corr_turn_type} (turn {persisted_corr_used + 1}) for {tid}",
                 payload_text=resp_c.response_text,
             )
             ver_c, art_c_sha = self._verify_task_artifact(

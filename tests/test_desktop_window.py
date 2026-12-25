@@ -56,6 +56,14 @@ class AddressPolicyTests(unittest.TestCase):
                 self.assertEqual(decision, dw.ALLOW if bad == "about:blank" and not new else dw.BLOCK, bad)
         self.assertEqual(dw.external_url("https://example.com/a?b=c#d"), "https://example.com/a?b=c#d")
 
+    def test_only_deciplains_own_contact_address_opens_the_mail_program(self):
+        go = lambda uri, user=True, new=False: dw.navigation_decision(uri, ORIGIN, user_initiated=user, new_window=new)
+        self.assertEqual(go("mailto:contact@boussen.me"), dw.EXTERNAL)
+        self.assertEqual(go("mailto:contact@boussen.me", user=False), dw.BLOCK)
+        for uri in ("mailto:other@example.com", "mailto:contact@boussen.me?body=x", "mailto:contact@boussen.me,b@example.com",
+                    "MAILTO:contact@boussen.me", "mailto:"):
+            self.assertEqual(go(uri), dw.BLOCK, uri)
+
     def test_runtime_environment_overrides_are_dropped(self):
         env = {"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": "--remote-debugging-port=1", "webview2_user_data_folder": "x", "PATH": "p"}
         self.assertEqual(len(ww.drop_webview_environment(env)), 2)

@@ -65,6 +65,7 @@ import {
   TrustedDevicesListResponse,
   VerificationsResponse,
   WorkerStatusResponse,
+  BuildSetup,
   WorkspaceAccessPayload,
   WorkspaceAccessResponse,
 } from './orchestratorTypes';
@@ -885,6 +886,22 @@ export const orchestratorApi = {
         body: payload,
       }
     );
+  },
+
+  getBuildSetup(projectId: string): Promise<BuildSetup> {
+    return requestJson<BuildSetup>(`/projects/${encodeURIComponent(projectId)}/build-setup`);
+  },
+
+  /** Records exactly this text as confirmed work. The signed confirmation names its hash. */
+  async requestBuild(projectId: string, text: string): Promise<{ recorded_as: 'objective' | 'queued' | 'already_queued' }> {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    const sha = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+    const stepUp = await this.createSignedStepUpAssertion('approve_build_request', `${projectId}:${sha}`);
+    return requestJson(`/projects/${encodeURIComponent(projectId)}/build-requests`, {
+      method: 'POST',
+      requireCsrf: true,
+      body: { text, step_up: stepUp },
+    });
   },
 
   startProjectWorker(

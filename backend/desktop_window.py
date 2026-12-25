@@ -62,6 +62,9 @@ def external_url(uri: str) -> Optional[str]:
     return uri
 
 
+CONTACT_LINK = "mailto:contact@boussen.me"  # the one mail link in the app (frontend ContactLink.tsx)
+
+
 def navigation_decision(uri: str, origin: str, *, user_initiated: bool, new_window: bool = False) -> str:
     """What happens to an address the page wants to open. In this window: Deciplain's own origin only. Web links the
     person clicked go to the default browser. Everything else is blocked."""
@@ -76,7 +79,7 @@ def navigation_decision(uri: str, origin: str, *, user_initiated: bool, new_wind
         return BLOCK if new_window else ALLOW
     if uri == "about:blank" and not new_window:
         return ALLOW
-    return EXTERNAL if user_initiated and external_url(uri) else BLOCK
+    return EXTERNAL if user_initiated and (uri == CONTACT_LINK or external_url(uri)) else BLOCK
 
 
 # ------------------------------------------------------------------------------------------------ files

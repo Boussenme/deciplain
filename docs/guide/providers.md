@@ -72,6 +72,10 @@ Architect: each has its own list, and the Architect can use a different provider
 **Use the same model for the Guide and the Architect**. If a provider publishes no list, choose **Enter a model ID instead** and type the ID
 exactly as the provider's documentation names it.
 
+When the provider lists models at no cost, the list opens on **Free**. **All** shows every model with its price: `$2 in /
+$8 out` means US dollars per million tokens read and written. A model that costs nothing per token but has a price for
+each request is not free, and is not shown as free.
+
 Listing models does not prove that a model answers. Your first message is the real test, and Deciplain reports what
 actually happened.
 

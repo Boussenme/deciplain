@@ -688,6 +688,9 @@ class OpenAIChatAdapter(ProtocolAdapter):
                     pricing = {"input_per_mtok": format((Decimal(prompt) * 1_000_000).normalize(), "f"),
                                "output_per_mtok": format((Decimal(completion) * 1_000_000).normalize(), "f"),
                                "source": "provider_listed"}
+                    per_request = _decimal_string(p.get("request"))  # some models cost money per request, not per token
+                    if per_request not in (None, "0"):
+                        pricing["per_request"] = per_request
             ctx = _int_or_none(it.get("context_length"))
             group.append(DiscoveredModel(model_id=it["id"].strip()[:200], display_name=str(it.get("name") or "")[:120],
                                          context_length=ctx, pricing=pricing))

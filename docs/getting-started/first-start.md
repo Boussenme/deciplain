@@ -53,7 +53,19 @@ Never share your key with anyone. Deciplain keeps it in your computer's password
 Click one model for the Guide and one for the Architect. (The names in this picture are only examples.) To keep it simple, tick **Use the same model for the Guide and
 the Architect**. Then choose **Use these models**.
 
-## 5. Open a folder and say hello
+**Want to pay nothing?** Keep **Free** selected above the list. It shows only the models that your service lists at no
+cost. **All** shows the others too, each with its price.
+
+## 5. Coding tools: you can skip this
+
+Deciplain now shows three programs that can help with writing code: **Codex**, **Claude Code** and **Antigravity**. If
+you do not use them, choose **Continue without them**: the Architect writes the code itself.
+
+On Windows these programs do not work with Deciplain yet, and you do not need them.
+
+Do you use another coding tool? Write to us at [contact@boussen.me](mailto:contact@boussen.me).
+
+## 6. Open a folder and say hello
 
 1. Choose **Open a folder**, pick the folder of your project, then choose **Open Project**. If you have no folder yet,
    choose **Start a project**, type a name and choose **Create Project**.
@@ -63,7 +75,8 @@ the Architect**. Then choose **Use these models**.
 ![A conversation; the replies in this picture are test answers](../screenshots/conversation.png){ .dp-shot }
 
 **Your files are safe.** Every project starts **read-only**: the helpers can read it and talk about it, but they cannot
-change anything until you allow it.
+change anything until you allow it. To let the Architect build something, press **Build this** under its plan. See
+[Your first project](../tutorials/first-project.md).
 
 That is everything you need. Next, try [Your first project](../tutorials/first-project.md).
 

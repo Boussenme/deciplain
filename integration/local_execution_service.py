@@ -862,6 +862,7 @@ class LocalExecutionService:
         recovery = self.store.recover_on_restart(
             self.config.project_id, workspace_dir=self.config.workspace_dir
         )
+        self.store.retry_failed_plan(self.config.project_id)
         self.engine.reconcile_work_items(self.config.project_id)
 
         self.store.register_service_worker(

@@ -1,5 +1,11 @@
 # Connected coding accounts
 
+!!! tip "You can use Deciplain without these tools"
+    They are optional. Without them, the Architect writes the code itself with the model you chose. This is also how it
+    works on Windows.
+
+    Do you need another coding tool? Write to us at [contact@boussen.me](mailto:contact@boussen.me).
+
 Deciplain can hand bounded coding tasks to coding agents you already use: **Codex**, **Claude Code** and
 **Antigravity**. They run with your own accounts. **Connected accounts** (in the sidebar) shows which accounts
 Deciplain uses for them.

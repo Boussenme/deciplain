@@ -199,11 +199,32 @@ export interface CreateProjectPolicyPayload {
   operator_proof?: OperatorProofPayload | null;
 }
 
+/** What "Build this" would need in a project. Reading it changes nothing. */
+export interface BuildSetup {
+  project_id: string;
+  workspace_path: string;
+  read_only_workspace: boolean;
+  folder: {
+    folder_empty: boolean;
+    has_code: boolean;
+    has_python_tests: boolean;
+    has_javascript_project: boolean;
+    suggested_write_paths: string[];
+    new_tests_dir: string;
+  };
+  contract: { valid: boolean; allowed_write_paths: string[]; test_commands: string[] } | null;
+  permission: { mode: 'EXISTING' | 'GRANT' | 'PAUSED' | 'READ_ONLY'; actions: string[]; external_agents: string[]; replaces_revoked?: boolean };
+  worker_running: boolean;
+  on_hold: boolean;
+  models_configured: boolean;
+}
+
 export interface WorkspaceAccessPayload {
   read_only_workspace: boolean;
   create_default_contract?: boolean;
   allowed_write_paths?: string[];
   test_command?: string[];
+  architect_writes_tests?: boolean;
   step_up?: StepUpAssertionPayload | null;
   operator_proof?: OperatorProofPayload | null;
 }
@@ -1020,6 +1041,7 @@ export interface AccountKindOverview {
   display_name: string;
   cli_installed: boolean;
   cli_command: string;
+  install_url: string;
   capabilities: { identity: boolean; models: boolean; quota: boolean; note: string };
   active_profile_id: string | null;
   profiles: AccountProfile[];
@@ -1030,6 +1052,9 @@ export interface AccountsOverview {
   kinds: AccountKindOverview[];
   active_execution: { project_id: string; label: string; reasons: string[] }[];
   changes_allowed: boolean;
+  /** Why no coding tool can run on this system at all (Windows today), else null. */
+  agents_unavailable_here: string | null;
+  agents_experimental_here: boolean;
   recent_events: { at: string; action: string; kind: AccountKind; profile_id: string; outcome?: string }[];
 }
 
@@ -1049,6 +1074,8 @@ export type CostClass = 'free' | 'paid' | 'unknown';
 export interface ModelPricing {
   input_per_mtok: string;
   output_per_mtok: string;
+  /** USD for each request, for the few models that charge that way. Absent when zero. */
+  per_request?: string;
   source: 'user_entered' | 'provider_listed';
   currency?: string;
 }

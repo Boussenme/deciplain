@@ -81,6 +81,9 @@ VALID_RESPONSE_ORIGINS = frozenset({
     "EXTERNAL_AGENT_GENERATED",
 })
 
+# A first plan that failed is tried again only when the owner asks again (new objective, or a new start of the work).
+_RETRY_FAILED_PLAN = "CASE WHEN status = 'HALTED_ESCALATED' AND plan_revision = 0 THEN 'INITIALIZED' ELSE status END"
+
 VALID_TASK_STATUSES = frozenset({
     "PENDING",
     "IN_PROGRESS",
@@ -1341,7 +1344,7 @@ class ProjectStateStore:
                 conn.execute("COMMIT;")
                 return self._decode_project(dict(row))
             conn.execute(
-                "UPDATE projects SET objective = ?, updated_at_utc = ? WHERE project_id = ?",
+                "UPDATE projects SET objective = ?, status = " + _RETRY_FAILED_PLAN + ", updated_at_utc = ? WHERE project_id = ?",
                 (clean_obj, now, project_id),
             )
             updated = conn.execute("SELECT * FROM projects WHERE project_id = ?", (project_id,)).fetchone()
@@ -1351,6 +1354,15 @@ class ProjectStateStore:
             if conn.in_transaction:
                 conn.execute("ROLLBACK;")
             raise
+        finally:
+            conn.close()
+
+    def retry_failed_plan(self, project_id: str) -> None:
+        """A new start of the background work is the owner's word to try a failed first plan once more."""
+        conn = self._connect()
+        try:
+            conn.execute(f"UPDATE projects SET status = {_RETRY_FAILED_PLAN} WHERE project_id = ?", (project_id,))
+            conn.commit()
         finally:
             conn.close()
 

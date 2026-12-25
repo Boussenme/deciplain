@@ -2,15 +2,19 @@ import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } f
 import { ArrowLeft, Check, Cloud, Cpu, ExternalLink, FolderOpen, PlayCircle, Plug, Server, Settings2, Sparkles } from 'lucide-react';
 import { orchestratorApi } from '../orchestratorApi';
 import type {
+  AccountsOverview,
   DiscoveredModel,
   IntelligenceProvider,
   IntelligenceSettings,
-  ModelPricing,
   ProviderPreset,
 } from '../orchestratorTypes';
 import { DeciplainMark, Orb } from './Identity';
+import { CodingToolList, NO_TOOLS_NEEDED, readyTools } from './CodingTools';
+import { ContactLink } from './ContactLink';
 import { DemoWalkthrough } from './DemoWalkthrough';
+import { ModelFilter } from './ModelFilter';
 import './FirstRunGuide.css';
+import { filterModels, hasFreeModels, isFreePrice, modelLabel, priceSentence } from '../modelPricing';
 import { ARCHITECT, GUIDE } from '../roleNames';
 import { LOCAL_PRESETS, ONLINE_HINT, ONLINE_PRESETS, PRESET_HELP } from '../providerCatalog';
 
@@ -21,7 +25,7 @@ import { LOCAL_PRESETS, ONLINE_HINT, ONLINE_PRESETS, PRESET_HELP } from '../prov
 
 export const FIRST_RUN_GUIDE_KEY = 'deciplain.firstRunGuide';
 
-type Step = 'welcome' | 'source' | 'connect' | 'models' | 'ready' | 'later' | 'demo';
+type Step = 'welcome' | 'source' | 'connect' | 'models' | 'tools' | 'ready' | 'later' | 'demo';
 type Source = 'local' | 'online' | 'custom' | 'existing';
 // 'both': choosing for both roles (one model, or one per role from this provider). 'sol': the Guide is saved and the
 // Architect gets its own provider.
@@ -46,22 +50,9 @@ function errorText(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
 }
 
-function isFreeListing(p: ModelPricing | null): boolean {
-  return Boolean(p && Number(p.input_per_mtok) === 0 && Number(p.output_per_mtok) === 0);
-}
-
 function costLabel(provider: IntelligenceProvider | undefined, m: DiscoveredModel | undefined): string {
   if (provider?.billing === 'none') return 'Free · runs on your computer';
-  if (!m?.pricing) return 'Cost not stated by the provider';
-  if (isFreeListing(m.pricing)) return 'Free · as listed by the provider';
-  return `${m.pricing.input_per_mtok} / ${m.pricing.output_per_mtok} USD per million tokens in / out · listed by the provider`;
-}
-
-function modelText(m: DiscoveredModel, provider: IntelligenceProvider | undefined): string {
-  const name = m.display_name && m.display_name !== m.model_id ? `${m.display_name} (${m.model_id})` : m.model_id;
-  if (provider?.billing === 'none') return name;
-  if (isFreeListing(m.pricing)) return `${name} · free`;
-  return name;
+  return priceSentence(m?.pricing) || 'Cost not stated by the provider';
 }
 
 interface FirstRunGuideProps {
@@ -120,6 +111,8 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
   const checkRun = useRef(0); // a check that was stopped, or replaced by a newer one, must not change the screen
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [accounts, setAccounts] = useState<AccountsOverview | null>(null);
+  const [accountsProblem, setAccountsProblem] = useState(false);
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
@@ -167,6 +160,15 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
     const timer = window.setTimeout(() => setSlow(true), 6000);
     return () => window.clearTimeout(timer);
   }, [phase]);
+
+  const loadAccounts = () => {
+    setAccountsProblem(false);
+    orchestratorApi.getAccounts().then(setAccounts, () => setAccountsProblem(true));
+  };
+
+  useEffect(() => {
+    if (open && step === 'tools') loadAccounts();
+  }, [open, step]);
 
   const presets = useMemo(() => {
     const m: Record<string, ProviderPreset> = {};
@@ -222,13 +224,13 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
       const why = res.http_status ? `HTTP ${res.http_status}` : String(reason).slice(0, 160);
       throw new Error(`${prov?.label || 'The provider'} did not list its models (${why}).`);
     }
-    const sorted = [...res.models].sort((a, b) => Number(isFreeListing(b.pricing)) - Number(isFreeListing(a.pricing)));
+    const sorted = [...res.models].sort((a, b) => Number(isFreePrice(b.pricing)) - Number(isFreePrice(a.pricing)));
     setModels(sorted);
     setListUnavailable(false);
     setLunaModel('');
     setSolModel('');
     setFilter('');
-    setFreeOnly(false);
+    setFreeOnly(hasFreeModels(sorted, prov));
     setStep('models');
   };
 
@@ -314,12 +316,7 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
     setProblem('Stopped. Nothing was sent to a model. You can check again at any time.');
   };
 
-  const visibleModels = models.filter(
-    (m) =>
-      (!freeOnly || isFreeListing(m.pricing)) &&
-      (!filter.trim() || `${m.model_id} ${m.display_name || ''}`.toLowerCase().includes(filter.trim().toLowerCase()))
-  );
-  const hasFreeListings = provider?.billing !== 'none' && models.some((m) => isFreeListing(m.pricing));
+  const visibleModels = filterModels(models, freeOnly, filter);
   // For target 'sol' the single picker holds the Architect's model.
   const pickedLuna = target === 'both' ? lunaModel.trim() : '';
   const pickedSol = (target === 'sol' ? lunaModel : sameModel ? lunaModel : solModel).trim();
@@ -339,7 +336,7 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
       if (target === 'sol') {
         const res = await orchestratorApi.assignRole('sol', providerId, payload(pickedSol));
         setSettings(res.settings);
-        setStep('ready');
+        setStep('tools');
         return;
       }
       let res = await orchestratorApi.assignRole('luna', providerId, payload(pickedLuna));
@@ -359,7 +356,7 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
       }
       res = await orchestratorApi.assignRole('sol', providerId, payload(pickedSol));
       setSettings(res.settings);
-      setStep('ready');
+      setStep('tools');
     } catch (err) {
       setProblem(errorText(err, 'The models could not be saved.'));
     } finally {
@@ -377,7 +374,7 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
     if (then) then();
   };
 
-  const stepIndex = { welcome: 0, source: 1, connect: 2, models: 3, ready: 4, later: 0, demo: 0 }[step];
+  const stepIndex = { welcome: 0, source: 1, connect: 2, models: 3, tools: 4, ready: 5, later: 0, demo: 0 }[step];
   const back: Partial<Record<Step, Step>> = {
     source: target === 'sol' ? undefined : 'welcome',
     connect: 'source',
@@ -452,9 +449,12 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
               value={value}
               onChange={(e) => onChange(e.target.value)}
             >
+              {/* A chosen model that the filter hides stays in the list, so the choice never looks lost. */}
+              {picked && !visibleModels.includes(picked) && <option value={picked.model_id}>{modelLabel(picked, provider)}</option>}
+              {visibleModels.length === 0 && !picked && <option disabled>No model matches your search</option>}
               {visibleModels.map((m) => (
                 <option key={m.model_id} value={m.model_id}>
-                  {modelText(m, provider)}
+                  {modelLabel(m, provider)}
                 </option>
               ))}
             </select>
@@ -488,15 +488,15 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
             <span />
           )}
           {stepIndex > 0 ? (
-            <ol className="frg-steps" aria-label={`Step ${stepIndex} of 4`}>
-              {[1, 2, 3, 4].map((n) => (
+            <ol className="frg-steps" aria-label={`Step ${stepIndex} of 5`}>
+              {[1, 2, 3, 4, 5].map((n) => (
                 <li key={n} className={n < stepIndex ? 'done' : n === stepIndex ? 'current' : ''} aria-hidden="true" />
               ))}
             </ol>
           ) : (
             <span />
           )}
-          {step !== 'ready' && step !== 'later' && step !== 'demo' ? (
+          {step !== 'tools' && step !== 'ready' && step !== 'later' && step !== 'demo' ? (
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setStep('later')} disabled={busy !== null}>
               Skip for now
             </button>
@@ -799,14 +799,9 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
                 ? `${provider?.label || 'This provider'} did not list its models. Type the model ID exactly as the provider's documentation names it.`
                 : `${models.length} model${models.length === 1 ? '' : 's'} available from ${provider?.label || 'the provider'}.`}
             </p>
-            {!listUnavailable && models.length > 8 && (
+            {!listUnavailable && (models.length > 8 || hasFreeModels(models, provider)) && (
               <div className="frg-filter">
-                <input type="search" aria-label="Filter models" placeholder="Filter models" value={filter} onChange={(e) => setFilter(e.target.value)} />
-                {hasFreeListings && (
-                  <label className="frg-check">
-                    <input type="checkbox" checked={freeOnly} onChange={(e) => setFreeOnly(e.target.checked)} /> Free only
-                  </label>
-                )}
+                <ModelFilter models={models} provider={provider} freeOnly={freeOnly} onFreeOnly={setFreeOnly} text={filter} onText={setFilter} />
               </div>
             )}
             <div className="frg-pickers">
@@ -864,6 +859,39 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
           </section>
         )}
 
+        {step === 'tools' && (
+          <section className="frg-body">
+            <h2 id={titleId} ref={headingRef} tabIndex={-1}>
+              Coding tools (optional)
+            </h2>
+            {accounts?.agents_unavailable_here ? (
+              <p className="frg-lead">
+                Codex, Claude Code and Antigravity do not work with Deciplain on this system yet. You do not need them: the {ARCHITECT} writes the
+                code itself with the model you chose.
+              </p>
+            ) : (
+              <>
+                <p className="frg-lead">If you already use one of these, Deciplain can give it coding work. {NO_TOOLS_NEEDED}</p>
+                {accounts && <CodingToolList accounts={accounts} onOpenAccounts={() => finish(onOpenAccounts)} />}
+                {!accounts && !accountsProblem && <p className="frg-foot">Looking for them on this computer…</p>}
+                {accountsProblem && <p className="frg-foot">Deciplain could not check for them now. You can look later in Connected accounts.</p>}
+                {accounts?.agents_experimental_here && <p className="frg-foot">On a Mac this is still experimental.</p>}
+              </>
+            )}
+            <ContactLink>Need another coding tool? Tell us:</ContactLink>
+            <div className="frg-actions">
+              {accounts && !accounts.agents_unavailable_here && (
+                <button type="button" className="btn btn-secondary" onClick={loadAccounts}>
+                  Check again
+                </button>
+              )}
+              <button type="button" className="btn btn-primary" onClick={() => setStep('ready')}>
+                {accounts?.agents_unavailable_here || readyTools(accounts).length > 0 ? 'Continue' : 'Continue without them'}
+              </button>
+            </div>
+          </section>
+        )}
+
         {step === 'ready' && (
           <section className="frg-body frg-welcome">
             <span className="frg-done" aria-hidden="true">
@@ -900,7 +928,7 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
               </button>
             </div>
             <p className="frg-foot">
-              Optional: {ARCHITECT} can hand file changes to Codex, Claude Code or Antigravity through your own signed-in accounts.{' '}
+              Tell the {GUIDE} what you want. When the {ARCHITECT} answers with a plan, press “Build this” under it. You can change these choices later:{' '}
               <button type="button" className="frg-link" onClick={() => finish(onOpenAccounts)}>
                 Connected accounts
               </button>

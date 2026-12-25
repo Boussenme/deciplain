@@ -679,7 +679,7 @@ class AppWindow:  # pragma: no cover - Windows only
 
     def _open_outside(self, uri: str) -> None:
         self.log("web link opened in the default browser")
-        os.startfile(uri)  # only addresses external_url() accepted (http and https)
+        os.startfile(uri)  # only what navigation_decision() accepted: http, https and the contact address
 
     def _on_navigation(self, _sender: int, args_ptr: int) -> None:
         self._navigation(args_ptr, frame=False)

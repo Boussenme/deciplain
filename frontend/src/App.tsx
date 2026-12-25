@@ -2233,6 +2233,8 @@ export const App: React.FC = () => {
                 }}
                 onOpenModelSetup={() => setFirstRunOpen(true)}
                 onOpenProviders={() => navigate('providers')}
+                onOpenAccounts={() => navigate('accounts')}
+                onOpenDecisions={() => navigate('decisions')}
                 stopHoldTriggerNonce={stopHoldTriggerNonce}
                 loadingProject={loadingProject}
                 loadingMessages={loadingMessages}
@@ -2282,6 +2284,8 @@ export const App: React.FC = () => {
                 grants={grants}
                 activePolicyExternalAgents={overview?.active_policy?.approved_external_agents}
                 liveConversationEnabled={liveEnabled}
+                architectModel={(overview?.routing ?? routing)?.frozen_routing?.sol?.primary?.model_id}
+                guideModel={(overview?.routing ?? routing)?.frozen_routing?.luna?.primary?.model_id}
                 hasVerificationContract={overview?.has_verification_contract}
                 onReturnToChat={() => navigate('workspace')}
                 onOpenControls={() => openControls('execution')}

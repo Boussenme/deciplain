@@ -325,6 +325,15 @@ def _model_extras(doc: Mapping[str, Any], profile: Mapping[str, Any]) -> Dict[st
             if not d.is_finite() or d < 0:
                 raise RuntimeConfigError(f"INVALID_PRICING: model {mid!r} {k} must be zero or more.")
             clean[k] = format(d.normalize(), "f")
+        if pricing.get("per_request") is not None:
+            try:
+                d = Decimal(str(pricing["per_request"]))
+            except (InvalidOperation, ValueError):
+                raise RuntimeConfigError(f"INVALID_PRICING: model {mid!r} needs per_request as a number.") from None
+            if not d.is_finite() or d < 0:
+                raise RuntimeConfigError(f"INVALID_PRICING: model {mid!r} per_request must be zero or more.")
+            if d > 0:
+                clean["per_request"] = format(d.normalize(), "f")
         src = str(pricing.get("source") or "user_entered")
         if src not in PRICE_SOURCES:
             raise RuntimeConfigError(f"INVALID_PRICING_SOURCE: model {mid!r}.")
@@ -336,10 +345,13 @@ def _model_extras(doc: Mapping[str, Any], profile: Mapping[str, Any]) -> Dict[st
     cost_class = str(doc.get("cost_class") or "")
     if cost_class and cost_class not in COST_CLASSES:
         raise RuntimeConfigError(f"INVALID_COST_CLASS: model {mid!r}.")
+    no_price = pricing is not None and pricing["input_per_mtok"] == "0" and pricing["output_per_mtok"] == "0" and "per_request" not in pricing
     if profile.get("billing") == "none":
         cost_class = "free"
+    elif cost_class == "free" and pricing is not None and pricing["source"] == "provider_listed" and not no_price:
+        cost_class = "paid"  # the provider's own price list wins: a model it charges for is never shown as free
     elif not cost_class:
-        if pricing is not None and pricing["input_per_mtok"] == "0" and pricing["output_per_mtok"] == "0":
+        if no_price:
             cost_class = "free"
         elif pricing is not None:
             cost_class = "paid"

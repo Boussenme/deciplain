@@ -6,6 +6,13 @@ export const ARCHITECT = 'Architect';
 
 export const ROLE_NAMES: Record<'luna' | 'sol', string> = { luna: GUIDE, sol: ARCHITECT };
 
+/** A handoff note one role wrote about the other, with the names the owner knows (notes saved before this used the ids). */
+export function withPublicNames(text: string): string {
+  return text
+    .replace(/\bArchitect\s*\(Sol\)|\bSol\s*\(Architect\)|\bSol\b/g, ARCHITECT)
+    .replace(/\bGuide\s*\(Luna\)|\bLuna\s*\(Guide\)|\bLuna\b/g, GUIDE);
+}
+
 /** Display name for a role id; unknown ids are shown as they are. */
 export function roleName(role: string | null | undefined): string {
   if (role === 'luna') return GUIDE;

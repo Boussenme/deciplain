@@ -40,3 +40,8 @@
   max-height: 120px;
   overflow: auto;
 }
+
+.notion-approval textarea { width: 100%; resize: vertical; font: inherit; font-weight: 400; line-height: 1.5; }
+.notion-approval label.build-check { display: flex; align-items: flex-start; gap: 8px; font-weight: 400; line-height: 1.5; cursor: pointer; }
+.notion-approval label.build-check input { flex: none; width: auto; margin: 3px 0 0; }
+.notion-approval section > label.build-check + label.build-check { margin-top: 4px; }

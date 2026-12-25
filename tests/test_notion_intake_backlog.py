@@ -7,6 +7,7 @@ offline stub. No network, no paid model call, no external agent, no real Notion 
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from pathlib import Path
 import sqlite3
@@ -786,6 +787,29 @@ class NotionIntakeBacklogTests(unittest.TestCase):
         self.assertEqual([c["turn_type"] for c in t.calls][0], "plan")
         self.assertIn("Do X", json.dumps(t.calls[0]["payload"]))
         self.assertNotEqual(res["action"], "IDLE_NO_QUEUED_WORK")
+
+    def test_20_a_plan_that_failed_is_asked_again_only_when_the_owner_asks(self) -> None:
+        class NoPlan(_ScriptedSol):
+            def invoke(self, **kw: Any) -> WorkflowTransportResponse:
+                return dataclasses.replace(super().invoke(**kw), response_text="Sure! First write the code, then test it.")
+
+        t = NoPlan()
+        eng = self._engine(t)
+        self.store.update_project_objective("pn", "Change a() to return 2.")
+        step = lambda: eng.execute_single_step(project_id="pn", workspace_dir=self.ws, contract=self.contract)
+        self.assertEqual(step()["status"], "HALTED_ESCALATED")
+        asked = len(t.calls)
+        self.assertEqual(asked, self.cfg.max_correction_turns + 1)
+        self.assertIn("JSON object only", t.calls[-1]["payload"]["sanitized_feedback"])
+        for _ in range(3):
+            self.assertEqual(step()["status"], "HALTED_ESCALATED")
+        self.assertEqual(len(t.calls), asked)  # waiting costs nothing
+        self.store.update_project_objective("pn", "Change a() to return 2.")  # "Build this" pressed again
+        step()
+        self.assertEqual(len(t.calls), 2 * asked)
+        self.store.retry_failed_plan("pn")  # background work started again
+        step()
+        self.assertEqual(len(t.calls), 3 * asked)
 
 
 if __name__ == "__main__":

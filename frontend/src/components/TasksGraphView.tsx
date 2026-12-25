@@ -43,6 +43,9 @@ interface TasksGraphViewProps {
   grants?: GrantsResponse | null;
   activePolicyExternalAgents?: string[];
   liveConversationEnabled?: boolean;
+  /** The models chosen in AI providers, as they are now. */
+  architectModel?: string | null;
+  guideModel?: string | null;
   hasVerificationContract?: boolean;
   onReturnToChat?: () => void;
   onOpenControls?: () => void;
@@ -178,6 +181,8 @@ export const TasksGraphView: React.FC<TasksGraphViewProps> = ({
   grants = null,
   activePolicyExternalAgents = [],
   liveConversationEnabled = false,
+  architectModel,
+  guideModel,
   hasVerificationContract,
   onReturnToChat,
   onOpenControls,
@@ -442,9 +447,9 @@ export const TasksGraphView: React.FC<TasksGraphViewProps> = ({
         : solTasks.length > 0
         ? `${solDone}/${solTasks.length} tasks completed · ${reviews?.sol_reviews.length ?? 0} reviews`
         : !hasScopedContract
-        ? 'Read-only analysis & planning (no verification_contract.json)'
+        ? 'Answers and plans. File changes are off in this project'
         : 'Owns analysis, planning, review & next-step decisions',
-      detail: 'glm-5.4 (provisional · no enabled fallback)',
+      detail: architectModel || 'No model chosen',
     },
     {
       name: GUIDE,
@@ -464,7 +469,7 @@ export const TasksGraphView: React.FC<TasksGraphViewProps> = ({
       summary: lunaTesting || lunaActive || workerPlanning || codexRunning || claudeRunning || agyRunning
         ? `${GUIDE} is passing information`
         : `Talks with you and hands engineering work to ${ARCHITECT}`,
-      detail: 'deepseek-v4.1-flash (fallback: glm-5.3-flash)',
+      detail: guideModel || 'No model chosen',
     },
     {
       name: 'Codex',

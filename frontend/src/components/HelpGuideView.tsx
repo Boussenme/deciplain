@@ -17,6 +17,8 @@ import {
   WorkerStatusResponse,
 } from '../orchestratorTypes';
 import { ARCHITECT, GUIDE } from '../roleNames';
+import { ContactLink } from './ContactLink';
+import './CodingTools.css';
 import { DemoWalkthrough } from './DemoWalkthrough';
 
 export type GuideNavigateTarget = 'workspace' | 'projects' | 'tasks' | 'governance' | 'archive';
@@ -344,6 +346,13 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({
         </div>
       </section>
 
+      <section aria-labelledby="guide-contact-heading" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+        <h2 id="guide-contact-heading" className="section-heading">
+          <span>Questions, or need another coding tool?</span>
+        </h2>
+        <ContactLink>Write to us. Your own email program opens; Deciplain sends nothing itself.</ContactLink>
+      </section>
+
       {/* 2. Interactive 5-Step Daily Workflow — Clean Structured List */}
       <section aria-labelledby="guide-workflow-heading" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
@@ -369,7 +378,7 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({
               num: 2,
               done: hasLivePolicy,
               title: 'Review workspace access & optional coding agents',
-              desc: 'Chat and planning work immediately under standing owner permissions with no budget setup. For code edits on non-canonical projects, optionally enable Scoped Writes and Codex/Claude Code.',
+              desc: `Chat and planning work right away. Coding tools such as Codex or Claude Code are optional: without them, the ${ARCHITECT} writes the code itself.`,
               cta: 'Project Controls',
               onClick: () => onNavigate('governance'),
             },
@@ -377,7 +386,7 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({
               num: 3,
               done: hasPlan,
               title: `Explain your goal naturally to ${ARCHITECT} in Chat`,
-              desc: `Describe what you want built, fixed, or analyzed. ${GUIDE} hands it to ${ARCHITECT}, who inspects the workspace and breaks the work into a verified task plan.`,
+              desc: `Describe what you want built, fixed, or analyzed. ${GUIDE} hands it to ${ARCHITECT}, who answers with a plan. Press “Build this” under the plan to start the work.`,
               cta: 'Open Chat',
               onClick: () => onNavigate('workspace'),
             },

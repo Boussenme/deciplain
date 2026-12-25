@@ -1158,7 +1158,17 @@ def compute_conservative_worst_case_micro_usd(
 # role names, and this note tells the model which names to use in anything written for the owner.
 DISPLAY_NAME_NOTE = (
     f"Names shown to the owner: the coordinating role (Luna) is called \"{GUIDE}\" and the engineering role (Sol) is "
-    f"called \"{ARCHITECT}\". Use \"{GUIDE}\" and \"{ARCHITECT}\" in any text meant for the owner.\n\n"
+    f"called \"{ARCHITECT}\". Use \"{GUIDE}\" and \"{ARCHITECT}\" in any text meant for the owner, "
+    "and never write the names in parentheses there. Say project states in plain words, for example \"nothing has been built "
+    "yet\", not as codes such as INITIALIZED.\n\n"
+)
+
+# A conversation turn is read-only. Without this note the model tells the owner that it "cannot build anything" and leaves
+# them without a next step.
+BUILD_BUTTON_NOTE = (
+    f" WHEN THE OWNER ASKS YOU TO BUILD OR CHANGE SOMETHING: do not answer that you cannot build. Give a short plan, then say "
+    f"that the \"Build this\" button under {ARCHITECT}'s reply starts the work after they confirm it. Never claim that work has "
+    "started. Ask only the questions whose answer changes the plan."
 )
 
 
@@ -1167,6 +1177,8 @@ def build_workflow_prompts(*args: Any, **kwargs: Any) -> Tuple[str, str]:
 
     The note comes first and never changes, so every addition to a prompt stays a pure extension of it."""
     sys_p, usr_p = _build_workflow_prompts_core(*args, **kwargs)
+    if kwargs.get("role") == "sol" and kwargs.get("turn_type") == "conversation":
+        sys_p += BUILD_BUTTON_NOTE
     return DISPLAY_NAME_NOTE + sys_p, usr_p
 
 

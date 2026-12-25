@@ -14,6 +14,7 @@ import {
   Copy,
   FolderOpen,
   FolderPlus,
+  Hammer,
   History,
   Info,
   KeyRound,
@@ -47,12 +48,14 @@ import { SafeContentRenderer } from './SafeContentRenderer';
 import { AccessibleModal } from './AccessibleModal';
 import { CopyableCommandBlock } from './CopyableCommandBlock';
 import { OnboardingModalMode } from './ProjectOnboardingModal';
+import { BuildDialog } from './BuildDialog';
+import { BuildProgress, StartedBuild } from './BuildProgress';
 import { findNotionLink, NotionApprovalDialog } from './NotionApprovalDialog';
 import { addressesSolExplicitly, describeAiAccess, describeMessageRoute, ROLE_COPY } from '../projectState';
 import './WorkspaceDesk.css';
 import { conversationLabel, deriveTitleFromPrompt, prepareOwnerMarkdown, shortRelativeTime } from '../conversationTitles';
 import { Orb } from './Identity';
-import { ARCHITECT, GUIDE } from '../roleNames';
+import { ARCHITECT, GUIDE, withPublicNames } from '../roleNames';
 import { keyringIsSecretService, keyringName, keyringPhrase, keyringRetryLabel, keyringSubject } from '../keyringWording';
 
 export interface ActiveGenerationState {
@@ -110,6 +113,8 @@ interface WorkspaceViewProps {
   onNavigateTab: (tab: 'workspace' | 'projects' | 'tasks' | 'governance' | 'guide' | 'archive') => void;
   onOpenModelSetup?: () => void;
   onOpenProviders?: () => void;
+  onOpenAccounts?: () => void;
+  onOpenDecisions?: () => void;
   stopHoldTriggerNonce: number;
   loadingProject: boolean;
   loadingMessages: boolean;
@@ -336,6 +341,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   onNavigateTab,
   onOpenModelSetup,
   onOpenProviders,
+  onOpenAccounts,
+  onOpenDecisions,
   stopHoldTriggerNonce,
   loadingMessages,
   errorBanner,
@@ -481,6 +488,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   const timelineRef = useRef<HTMLDivElement | null>(null);
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
   const [notionApprovalOpen, setNotionApprovalOpen] = useState(false);
+  const [startedBuild, setStartedBuild] = useState<StartedBuild | null>(null);
+  const [buildFrom, setBuildFrom] = useState<{ text: string; plan: string } | null>(null);
   const isNearBottomRef = useRef<boolean>(true);
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
 
@@ -1420,6 +1429,15 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
               </div>
             )}
 
+            {startedBuild && startedBuild.projectId === selectedProjectId && (
+              <BuildProgress
+                build={startedBuild}
+                onDismiss={() => setStartedBuild(null)}
+                onOpen={(target) => (target === 'providers' ? onOpenProviders?.() : target === 'tasks' ? onNavigateTab('tasks') : onOpenDecisions?.())}
+                onFinished={() => void onRefreshAll()}
+              />
+            )}
+
             {actionSuccess && (
               <div className="banner banner-success" role="status">
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
@@ -1816,7 +1834,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                     .join('\n');
                   const handoffBrief =
                     isLunaSolCollab && typeof handoffEvidence?.handoff_brief === 'string' && handoffEvidence.handoff_brief.trim()
-                      ? handoffEvidence.handoff_brief.trim()
+                      ? withPublicNames(handoffEvidence.handoff_brief.trim())
                       : null;
                   const canAskSol =
                     isLuna &&
@@ -1940,6 +1958,26 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                           </div>
                         )}
 
+                        {isSol && !isStreamingMsg && m.message_id === latestAssistantId && m.status === 'COMPLETED' && m.content_text.trim() && (
+                          <div style={{ margin: '4px 0 6px' }}>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              disabled={isGenerating}
+                              onClick={() =>
+                                setBuildFrom({
+                                  text: [...visibleMessages].reverse().find((x) => x.sender_role.toLowerCase() === 'owner' && x.seq < m.seq)?.content_text.trim() || '',
+                                  plan: m.content_text,
+                                })
+                              }
+                              data-testid="build-this-btn"
+                            >
+                              <Hammer size={13} aria-hidden="true" />
+                              <span>Build this</span>
+                            </button>
+                          </div>
+                        )}
+
                         {!isStreamingMsg && (
                           <div className="msg-actions-row">
                             {m.content_text.trim() && (
@@ -2008,7 +2046,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                               ['Outcome', m.external_outcome_id],
                               ['Request', msgDiag?.provider_request_id ?? null],
                               ['HTTP', msgDiag?.http_status != null ? `HTTP ${msgDiag.http_status}` : null],
-                              ['Handoff', handoffEvidence?.handoff_brief ? String(handoffEvidence.handoff_brief) : null],
+                              ['Handoff', handoffEvidence?.handoff_brief ? withPublicNames(String(handoffEvidence.handoff_brief)) : null],
                               ['Routing reason', routingReason || null],
                               ['Detail', ckptErr ?? null],
                             ]}
@@ -2484,6 +2522,24 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           </form>
         )}
       </AccessibleModal>
+
+      {selectedProjectId && buildFrom && (
+        <BuildDialog
+          key={`build-${selectedProjectId}`}
+          projectId={selectedProjectId}
+          initialText={buildFrom.text}
+          planText={buildFrom.plan}
+          onClose={() => setBuildFrom(null)}
+          onStarted={(build) => {
+            setActionError(null);
+            setActionSuccess(null);
+            setStartedBuild(build);
+            void onRefreshAll();
+          }}
+          onOpenProviders={() => onOpenProviders?.()}
+          onOpenAccounts={() => onOpenAccounts?.()}
+        />
+      )}
 
       {selectedProjectId && notionApprovalOpen && (
         <NotionApprovalDialog

@@ -44,6 +44,7 @@ from integration.live_project_auth import (
     sync_grants_from_active_project_policy,
 )
 from integration.project_store import ProjectStateStore
+from integration.live_floodgate_transport import validate_live_model_output
 from integration.provider_adapters import AdapterRefused, AnthropicMessagesAdapter, OpenAIChatAdapter, iter_sse_events
 from integration.provider_transport import ProviderTransportError, ProviderWorkflowTransport, RoleRoutedTransport
 
@@ -634,6 +635,17 @@ class ProviderTransportTests(_TransportBase):
         self.assertEqual(len(tel), 1)
         self.assertEqual(len(self.paid.posts()), 1)
         self.assertEqual(self.paid.posts()[0]["headers"]["authorization"], f"Bearer {KEY}")
+
+    def test_a_plan_in_ordinary_words_is_an_answer_but_a_review_is_not(self) -> None:
+        """The provider worked: the planner explains the format and asks again, so the model is not marked unavailable."""
+        op = self.configure()
+        store = self.project(op)
+        t = self.transport(op, store)
+        plan = self.invoke(t, op, turn_type="plan", payload={"objective": "x"})
+        self.assertTrue(plan.completed, plan.error_message)
+        ok, why = validate_live_model_output(role="sol", turn_type="sol_review", response_text=plan.response_text, review_mode=True)
+        self.assertFalse(ok)
+        self.assertIn("INVALID_JSON_OUTPUT", why)
 
     def test_the_key_never_reaches_storage_or_telemetry(self) -> None:
         op = self.configure()

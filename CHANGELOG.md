@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+- **Build this.** A button under the Architect's plan starts the work. One window shows what is built, which folders may
+  change, how it is checked and who writes the code, and asks once. It works in an empty folder and without any coding
+  tool. The chat then shows the progress and says when the work is finished.
+- **Free models are easy to find.** The model lists open on **Free** when the provider lists models at no cost, and every
+  model shows its price. Models with a price per request are no longer called free.
+- **The first setup shows the coding tools** (Codex, Claude Code, Antigravity), whether each is ready, and says that you
+  can continue without them.
+- **A plan with extra words around it is understood.** Smaller models often write a sentence before the plan. When a model
+  gives no usable plan, Deciplain asks again a limited number of times, then says so and offers to choose another model.
+  Before, the work stopped and only "Architect unavailable" was shown.
+- **Fixed: "Architect unavailable" after the Architect had answered.**
+- **Fixed: a first plan that failed its checks was requested again and again** while the background work was running.
+- **Fixed: the Tasks page showed the names of models you had not chosen.** The internal names of the two roles no longer
+  appear in handoff notes.
+- **Contact:** Help and the first setup show contact@boussen.me. The link opens your own email program; Deciplain sends
+  nothing itself.
+
 ## 0.1.0-rc.7 (release candidate)
 
 The right icon on Linux, clearer words, and a message when Windows cannot start Deciplain. Windows and macOS builds

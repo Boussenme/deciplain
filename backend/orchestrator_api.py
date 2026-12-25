@@ -59,6 +59,15 @@ from backend.worker_supervisor import (
     set_project_worker_run_state,
     start_project_worker,
 )
+from integration.build_request import (
+    APPROVE_BUILD_ACTION,
+    BuildRequestError,
+    build_text,
+    contract_summary,
+    inspect_folder,
+    model_written_test_rules,
+    record_build_request,
+)
 from integration.conversation_titles import annotate_display_titles
 from integration.freeze_selection import verify_freeze_manifest
 from integration.runtime_config import OperationalConfig, load_operational_config
@@ -109,6 +118,7 @@ from integration.project_approval import (
     ProjectApprovalError,
     ProjectApprovalStore,
     end_execution_permission,
+    plan_execution_permission,
     prepare_execution_permission,
     admit_brief_task,
 )
@@ -1377,6 +1387,14 @@ class WorkspaceAccessRequest(BaseModel):
     create_default_contract: bool = False
     allowed_write_paths: List[str] = Field(default_factory=list, max_length=25)
     test_command: Optional[List[str]] = Field(default=None, max_length=16)
+    architect_writes_tests: bool = False  # for a folder without tests: the model writes them, in a folder of their own
+    operator_proof: Optional[OperatorProofPayload] = None
+    step_up: Optional[StepUpPayload] = None
+
+
+class BuildRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(..., min_length=1, max_length=20_000)
     operator_proof: Optional[OperatorProofPayload] = None
     step_up: Optional[StepUpPayload] = None
 
@@ -5260,6 +5278,14 @@ def create_orchestrator_router(
                 raw_paths = [str(p).strip().replace("\\", "/") for p in (req.allowed_write_paths or []) if str(p).strip()]
                 if not raw_paths:
                     raw_paths = ["src/"]
+                folder = inspect_folder(entry.workspace_path)
+                if req.architect_writes_tests:
+                    if folder["has_python_tests"]:
+                        raise HTTPException(
+                            status_code=400,
+                            detail="OWNER_TESTS_EXIST: this folder has tests of its own; changes are checked with those.",
+                        )
+                    raw_paths.append(folder["new_tests_dir"])
                 forbidden_write_prefixes = {
                     ".git",
                     "tests",
@@ -5292,6 +5318,8 @@ def create_orchestrator_router(
                         clean_paths.append(norm)
 
                 raw_cmd = [str(a).strip() for a in (req.test_command or []) if str(a).strip()]
+                if req.architect_writes_tests:
+                    raw_cmd = ["python3", "-m", "unittest", "discover", "-s", folder["new_tests_dir"].rstrip("/"), "-v"]
                 if not raw_cmd:
                     raw_cmd = ["python3", "-m", "unittest", "discover", "-s", "tests", "-v"]
                 if len(raw_cmd) == 0 or any("\x00" in a or "\n" in a or "\r" in a for a in raw_cmd):
@@ -5311,6 +5339,7 @@ def create_orchestrator_router(
                     "acceptance_criteria": [
                         "Modify only files inside owner-approved allowed_write_paths.",
                         "All deterministic verification tests must pass with zero regressions.",
+                        *(model_written_test_rules(folder["new_tests_dir"]) if req.architect_writes_tests else []),
                     ],
                     "test_commands": [raw_cmd],
                     "regression_commands": [],
@@ -5387,6 +5416,63 @@ def create_orchestrator_router(
             "revoked_policy_id": revoked_policy_id,
             "registry_entry": updated_entry.to_public_dict(),
         })
+
+    @router.get("/projects/{project_id}/build-setup")
+    def get_build_setup(project_id: str, request: Request):
+        """What "Build this" would need here: folder, contract, permissions and worker state. Reads only; changes nothing."""
+        rt = _require_runtime()
+        rt.session_manager.require_session(request, require_csrf=False, touch_activity=False)
+        entry, store = rt.registry.open_project_store(project_id)
+        permission = plan_execution_permission(
+            store=store, boundary=rt.operator_boundary, project_id=entry.project_id, workspace_dir=entry.workspace_path,
+            read_only_workspace=entry.read_only_workspace,
+        ) if rt.operator_boundary is not None else {"mode": "READ_ONLY", "actions": [], "external_agents": []}
+        worker = inspect_local_service_status(
+            state_dir=entry.state_dir, project_id=entry.project_id, store=store, boundary=rt.operator_boundary
+        )
+        op_cfg = rt.operational_config
+        return _json_sanitized({
+            "project_id": entry.project_id,
+            "workspace_path": str(entry.workspace_path),
+            "read_only_workspace": entry.read_only_workspace,
+            "folder": inspect_folder(entry.workspace_path),
+            "contract": contract_summary(entry.workspace_path),
+            "permission": permission,
+            "worker_running": bool(worker.get("service_running")),
+            "on_hold": store.get_active_global_rejection_hold(entry.project_id) is not None,
+            "models_configured": bool(op_cfg is None or op_cfg.any_role_configured()),
+        })
+
+    @router.post("/projects/{project_id}/build-requests")
+    def create_build_request(project_id: str, req: BuildRequest, request: Request):
+        """Records what the owner confirmed with "Build this". The single-use confirmation names the project and the exact
+        text. It widens nothing: paths, permissions and the worker each keep their own confirmation."""
+        rt = _require_runtime()
+        sess = rt.session_manager.require_session(request, require_csrf=True)
+        entry, store = rt.registry.open_project_store(project_id)
+        try:
+            text, sha = build_text(req.text)
+            proof = rt.session_manager.verify_step_up_or_operator_proof(
+                boundary=rt.operator_boundary,
+                proof_payload=req.operator_proof.model_dump() if req.operator_proof else None,
+                step_up_payload=req.step_up.model_dump() if req.step_up else None,
+                session=sess,
+                request=request,
+                expected_action=APPROVE_BUILD_ACTION,
+                expected_target_id=f"{entry.project_id}:{sha}",
+            )
+            res = record_build_request(store, project_id=entry.project_id, text=text, text_sha256=sha, actor=proof.actor_id)
+        except BuildRequestError as exc:
+            raise HTTPException(status_code=exc.http_status, detail=str(exc)) from exc
+        store.record_orchestrator_event(
+            project_id=entry.project_id, event_type="BUILD_REQUEST_APPROVED_BY_OWNER", severity="INFO",
+            payload={"actor": proof.actor_id, "text_sha256": sha, "text_preview": text[:240], **res},
+        )
+        try:
+            notify_local_service_wakeup(entry.state_dir, reason="build_request")
+        except Exception:
+            pass
+        return _json_sanitized({"project_id": entry.project_id, **res})
 
     @router.post("/projects/{project_id}/worker/start")
     def start_project_worker_route(

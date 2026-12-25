@@ -230,7 +230,7 @@ export function describeProviderHealth(routing: RoutingResponse | null | undefin
   if (!routing) return { tone: 'unknown', label: 'Provider status unknown', detail: 'No routing information loaded yet.' };
   const troubled = (routing.persisted_route_states || []).filter((rs) => {
     const st = String(rs.availability_status || '').toUpperCase();
-    return st !== 'AVAILABLE' && st !== 'VERIFIED';
+    return st !== 'AVAILABLE' && st !== 'VERIFIED' && st !== 'REACHABLE'; // REACHABLE: the model answered
   });
   const solPrimary = routing.frozen_routing.sol.primary.model_id;
   const lunaPrimary = routing.frozen_routing.luna.primary.model_id;

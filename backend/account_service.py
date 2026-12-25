@@ -55,6 +55,11 @@ LOG = logging.getLogger(__name__)
 
 PROFILE_ID_RE = re.compile(r"^(codex|claude_code|antigravity):(computer|deciplain|acc_[0-9a-f]{12})$")
 # What each CLI can report without a model request (found in each CLI's own help; nothing is guessed).
+INSTALL_URL = {  # official pages; Deciplain never installs these tools itself
+    "codex": "https://github.com/openai/codex",
+    "claude_code": "https://code.claude.com/docs/en/setup",
+    "antigravity": "https://antigravity.google/docs",
+}
 CAPABILITIES = {
     "codex": {"identity": False, "models": False, "quota": False,
               "note": "Codex reports whether it is signed in with ChatGPT, but not the account email, models or remaining quota."},
@@ -405,11 +410,12 @@ class AccountService:
             binary = self._binary(kind)
             kinds.append({
                 "kind": kind, "display_name": DISPLAY_NAMES[kind], "cli_installed": bool(binary and Path(binary).exists()),
-                "cli_command": self._cli_name(kind), "capabilities": CAPABILITIES[kind],
+                "cli_command": self._cli_name(kind), "install_url": INSTALL_URL[kind], "capabilities": CAPABILITIES[kind],
                 "active_profile_id": next((r["profile_id"] for r in rows if r["active"]), None),
                 "profiles": rows,
             })
         return {"actor_scoped": True, "kinds": kinds, "active_execution": busy, "changes_allowed": not busy,
+                "agents_unavailable_here": agents_refused_here(), "agents_experimental_here": host_platform() == MACOS,
                 "recent_events": self.store.recent_events(10)}
 
     # ---------------- check (zero inference) ----------------
