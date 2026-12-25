@@ -1,7 +1,7 @@
 """Runs the virtual machine until Windows shuts itself down; keeps a screenshot whenever the screen changes."""
 import hashlib, json, pathlib, socket, subprocess, sys, time
 
-LIMIT = 115 * 60
+LIMIT = 50 * 60
 shots = pathlib.Path("out/screens"); shots.mkdir(parents=True, exist_ok=True)
 run = lambda *a: subprocess.run(a, check=True)
 run("qemu-img", "create", "-q", "-f", "qcow2", "disk.qcow2", "50G")

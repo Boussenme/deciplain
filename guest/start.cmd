@@ -5,6 +5,5 @@ copy /y %1\test.ps1 C:\dptest\ >nul
 copy /y %1\new-setup.exe C:\dptest\ >nul
 powercfg /change monitor-timeout-ac 0
 powercfg /change standby-timeout-ac 0
-schtasks /create /f /tn dptest /sc once /st 00:00 /rl LIMITED /it /tr "powershell -NoProfile -ExecutionPolicy Bypass -File C:\dptest\test.ps1"
-schtasks /change /tn dptest /ri 0 >nul 2>&1
-schtasks /run /tn dptest
+schtasks /create /f /tn dptest /sc once /st 00:00 /rl LIMITED /it /tr "powershell -NoProfile -ExecutionPolicy Bypass -File C:\dptest\test.ps1" <nul
+schtasks /run /tn dptest <nul
