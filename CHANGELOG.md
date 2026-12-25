@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-rc.7 (release candidate)
+
+The right icon on Linux, clearer words, and a message when Windows cannot start Deciplain. Windows and macOS builds
+remain **experimental**. This release passed automated checks on GitHub's hosted machines; **validation on real devices
+is still pending**.
 
 - **Linux: one Deciplain in the taskbar, with the right icon.** On KDE with Wayland the window showed a yellow "W" and
   stood next to the menu icon as a second application. The menu entry now matches the window's real name.
@@ -17,6 +21,8 @@
 - **Windows and macOS: clearer diagnostics.** They said that support for the system "is in development" and that
   bubblewrap, a Linux program, was missing. They now say that Deciplain runs there as an experimental version, and name
   the system's own sandbox.
+- **Unchanged limits.** Coding agents remain unavailable on Windows. The Windows installer is still **unsigned**, and the
+  macOS app is not signed with an Apple Developer ID.
 
 ## 0.1.0-rc.6 (release candidate)
 

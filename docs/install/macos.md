@@ -35,7 +35,7 @@ who want the details.
 - **Nothing else to install.** Deciplain brings its own copy of Python. You do not need Homebrew or Xcode.
 - **What works:** conversation, planning, projects and AI providers. Code written by an AI is checked in a macOS sandbox.
   Coding agents are an experiment: no run with a signed-in agent has been tested yet. See
-  [Platform support](../reference/platform-support.md#known-limitations-in-010-rc6).
+  [Platform support](../reference/platform-support.md#known-limitations-in-010-rc7).
 
 ## Diagnostics
 
