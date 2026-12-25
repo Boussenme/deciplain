@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-rc.8 (release candidate)
+
+Start the work from the chat, find free models easily, and see which coding tools are optional. Windows and macOS builds
+remain **experimental**. This release passed automated checks on GitHub's hosted machines; **validation on real devices
+is still pending**.
 
 - **Build this.** A button under the Architect's plan starts the work. One window shows what is built, which folders may
   change, how it is checked and who writes the code, and asks once. It works in an empty folder and without any coding
@@ -18,6 +22,10 @@
   appear in handoff notes.
 - **Contact:** Help and the first setup show contact@boussen.me. The link opens your own email program; Deciplain sends
   nothing itself.
+- **Tested with simulated models only.** Building from the chat was not tested with a real free model. Small models may
+  not be able to make a usable plan; Deciplain then says so.
+- **Unchanged limits.** Coding agents remain unavailable on Windows. The Windows installer is still **unsigned**, and the
+  macOS app is not signed with an Apple Developer ID.
 
 ## 0.1.0-rc.7 (release candidate)
 

@@ -58,6 +58,8 @@ cost. **All** shows the others too, each with its price.
 
 ## 5. Coding tools: you can skip this
 
+![The coding tools step on Linux](../screenshots/coding-tools.png){ .dp-shot }
+
 Deciplain now shows three programs that can help with writing code: **Codex**, **Claude Code** and **Antigravity**. If
 you do not use them, choose **Continue without them**: the Architect writes the code itself.
 

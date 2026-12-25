@@ -80,7 +80,7 @@ The rest of this page is only for people who want the details.
   Deciplain opens in a browser window (Edge, Chrome, Brave, Chromium, Vivaldi or Firefox) and everything else works the same.
 - **What works:** conversation, planning, projects and AI providers. Code written by an AI is checked in a Windows sandbox.
   Coding agents such as Codex and Claude Code cannot run inside that sandbox, so they stay off. See
-  [Platform support](../reference/platform-support.md#known-limitations-in-010-rc7).
+  [Platform support](../reference/platform-support.md#known-limitations-in-010-rc8).
 
 ## Start menu
 

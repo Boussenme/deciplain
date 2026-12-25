@@ -68,5 +68,5 @@ links to it.
   it with the [GitHub CLI](https://cli.github.com/). It shows that GitHub Actions built the file from this repository. It
   does not replace a signature.
 - **Limits of the Windows and Mac versions:** see
-  [Platform support](../reference/platform-support.md#known-limitations-in-010-rc7).
+  [Platform support](../reference/platform-support.md#known-limitations-in-010-rc8).
 - **Source code:** it is attached to every release. [Contributing](../project/contributing.md) explains how to run it.

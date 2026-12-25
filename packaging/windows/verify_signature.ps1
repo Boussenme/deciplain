@@ -3,7 +3,7 @@
 # the signature is timestamped (so it stays valid after the certificate expires), signtool's own policy check passes,
 # and the file metadata names the product and version. Writes a JSON report; exit code 0 only when all checks pass.
 #
-#   pwsh packaging/windows/verify_signature.ps1 -File signed\Deciplain-...-setup.exe -Version 0.1.0-rc.7 `
+#   pwsh packaging/windows/verify_signature.ps1 -File signed\Deciplain-...-setup.exe -Version 0.1.0-rc.8 `
 #        -NumVersion 0.1.0.2 [-Publisher "SignPath Foundation"] [-Report signature_report.json]
 param(
   [Parameter(Mandatory = $true)][string]$File,
