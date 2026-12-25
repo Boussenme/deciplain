@@ -1,65 +1,78 @@
 # Install on Linux
 
-Linux on x86-64 is Deciplain's release-candidate platform, with the full feature set, including coding agents in a
-bubblewrap sandbox. Deciplain installs for your user only. Administrator rights are needed only for the few system
-packages below. Installing, updating, rolling back and uninstalling never touch your data.
+Three short steps. You need a computer with a 64-bit Intel or AMD processor.
 
-## 1. System packages
+## 1. Install what Deciplain needs
 
-You need:
+Copy the line for your system, paste it into a terminal and press Enter. It asks for your password. Nothing appears
+while you type the password; that is normal.
 
-- Python 3.11 or newer, with its `venv` module;
-- the D-Bus bindings for the keyring;
-- bubblewrap for the sandbox;
-- git (coding agents check a project's git state).
-
-On a desktop these are usually one command:
-
-| Distribution | Command |
-|---|---|
-| Debian 12, 13 / Ubuntu 24.04 and derivatives | `sudo apt install python3 python3-venv python3-dbus bubblewrap git` |
-| Fedora 42 | `sudo dnf install python3 python3-dbus bubblewrap git` |
-| Arch Linux | `sudo pacman -S python python-dbus bubblewrap git` (not tested yet) |
-
-A desktop session normally already has a keyring (KDE Wallet, GNOME Keyring, or KeePassXC with Secret Service) and a
-browser. Deciplain opens its window in a Chromium-family browser (Chrome, Chromium, Brave, Edge, Vivaldi) as an app
-window, or in Firefox with its own clean profile.
-
-Optional, for the coding agents: install Codex, Claude Code or Antigravity and sign in with your own account.
-`deciplain doctor` links to each official install page. Deciplain never installs them for you.
-
-## 2. Install
-
-Download `deciplain-<version>.tar.gz` from the [Download](../download.md) page. Open a terminal in the folder with the
-download and run these lines, with the version you downloaded in place of `<version>`:
+**Debian 12 or newer, Ubuntu 24.04 or newer**, and systems based on them
 
 ```sh
+sudo apt install python3 python3-venv python3-dbus bubblewrap git wget
+```
+
+**Fedora 42 or newer**
+
+```sh
+sudo dnf install python3 python3-dbus bubblewrap git wget
+```
+
+**Arch Linux** (not tested yet)
+
+```sh
+sudo pacman -S python python-dbus bubblewrap git wget
+```
+
+## 2. Install Deciplain
+
+Copy all four lines together, paste them into the terminal and press Enter:
+
+```sh
+wget https://github.com/Boussenme/deciplain/releases/download/v<version>/deciplain-<version>.tar.gz
 tar -xzf deciplain-<version>.tar.gz
 cd deciplain-<version>
 ./install.sh
 ```
 
-??? note "Optional: check the download first"
-    `SHA256SUMS.txt` on the same release page holds a fingerprint of each file. You do not need it to install. To make
-    sure that your download is complete and unchanged, save it in the same folder and run this before the lines above:
+Wait until it says **Deciplain <version> is installed**.
 
-    ```sh
-    sha256sum -c --ignore-missing SHA256SUMS.txt
-    ```
+## 3. Open Deciplain
 
-    It should answer `OK`. If it does not, delete the file and download it again.
+Open **Deciplain** from your applications menu, like any other app. If you do not see it, log out and in again. Then follow [First start](../getting-started/first-start.md).
 
-The installer:
+## If something does not work
 
-- checks your system;
-- creates a private Python environment and installs the Python packages (this needs an internet connection to the
-  Python Package Index);
-- adds **Deciplain** to your applications menu and installs the `deciplain` command in `~/.local/bin`.
+Run this. It lists what is missing and how to fix it, and it changes nothing:
 
-It finishes by running `deciplain doctor`, which lists anything still missing and how to fix it.
+```sh
+~/.local/bin/deciplain doctor
+```
 
-Open Deciplain from the applications menu, or run `deciplain`. Continue with
-[First start](../getting-started/first-start.md).
+See also [Troubleshooting](../troubleshooting.md).
+
+That is everything you need. The rest of this page is only for people who want the details.
+
+## Good to know
+
+- **Download with a browser instead:** get
+  [`deciplain-<version>.tar.gz`](https://github.com/Boussenme/deciplain/releases/download/v<version>/deciplain-<version>.tar.gz),
+  open a terminal in your downloads folder and run the last three lines of step 2.
+- **Check the file:** you do not have to, but you can
+  [make sure the download is the file we published](../download.md#check-the-download).
+- **What step 1 installs:** Python 3.11 or newer, access to your system's password store, bubblewrap (the sandbox that
+  keeps AI-written code away from your files), git and wget.
+- **Browser:** Deciplain opens its window with Chrome, Chromium, Brave, Edge, Vivaldi or Firefox.
+- **Password store:** your keys are kept in KDE Wallet, GNOME Keyring or KeePassXC. Most desktops already have one.
+- **Coding agents** are optional: install Codex, Claude Code or Antigravity yourself and sign in with your own account.
+- Deciplain is installed for your user only. Installing, updating and uninstalling never touch your projects or
+  settings.
+
+## What the installer does
+
+It checks your system, downloads the Python packages Deciplain uses (this needs the internet), adds Deciplain to your
+applications menu and installs the `deciplain` command.
 
 The installer writes only these paths:
 

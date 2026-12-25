@@ -295,3 +295,10 @@ body:has(.dp-home) .md-footer__inner { display: none; }
   .md-nav--primary[data-md-level="0"] .md-nav__item--nested .md-nav__list a.md-nav__link--active { color: var(--ink); font-weight: 600; background: color-mix(in srgb, var(--a1) 14%, transparent); }
   .md-nav--primary[data-md-level="0"] .md-nav__item--nested .md-nav__list a.md-nav__link--active::before { content: ""; position: absolute; left: -11px; top: 7px; bottom: 7px; width: 2px; border-radius: 2px; background: var(--a1); }
 }
+
+/* Notes and warnings keep the calm border of every other box. */
+.md-typeset .admonition.warning, .md-typeset .admonition.note, .md-typeset .admonition.info { border-color: var(--line); }
+
+/* The copy button on commands: always visible, and never on top of the text behind it. */
+.md-typeset .md-code__nav { background: var(--plane); border: 1px solid var(--line); border-radius: 8px; opacity: 1; }
+.md-typeset .md-code__button { color: var(--ink); }

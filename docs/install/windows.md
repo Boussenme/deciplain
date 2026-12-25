@@ -1,35 +1,37 @@
 # Install on Windows
 
 !!! warning "Experimental"
-    The Windows build passes Deciplain's automated checks on GitHub's Windows machines. Its own window, new
-    in 0.1.0-rc.4, has not yet been tried on a real Windows desktop. Conversation, planning, projects and AI
-    providers work, and AI-written code changes are checked in a Windows sandbox. **Coding agents are not available on Windows**: Codex and Claude
-    Code cannot run inside that sandbox, and Deciplain never runs them without one. The installer is **unsigned**. See
-    [Platform support](../reference/platform-support.md#known-limitations-in-010-rc6).
+    The Windows version is new. It passes our automatic checks, but it has had little testing on real computers.
+    **Coding agents do not work on Windows.** If something goes wrong, see [Troubleshooting](../troubleshooting.md#windows).
 
-## What you need
-
-- Windows 10 (version 1809 or later) or Windows 11, 64-bit.
-- The Microsoft Edge WebView2 Runtime, which shows Deciplain's window. It is part of Windows 11, and Windows 10
-  computers that receive updates normally have it. Without it, Deciplain opens in a browser window instead (Edge,
-  Chrome, Brave, Chromium, Vivaldi or Firefox, with a clean profile of its own) and everything else works the same.
-- Nothing else. The installer includes its own private copy of Python. You do not need to install Python, Node.js
-  or any developer tools, and you do not need administrator rights.
+You need **Windows 10 (version 1809 or later) or Windows 11, 64-bit**. Nothing else to install first.
 
 ## Install
 
-1. Open the [Download](../download.md) page and download
-   `Deciplain-<version>-windows-x64-experimental-setup.exe` from GitHub Releases.
-2. Optional, recommended: [check the download](../download.md#check-the-download) against `SHA256SUMS.txt`.
-3. Run the installer. The installer is not code-signed yet, so **Windows SmartScreen** may show "Windows protected
-   your PC". Choose **More info**, check that the file name is the one you downloaded from the official GitHub
-   Releases page, then choose **Run anyway**. This allows only this one file. Never turn off SmartScreen, Microsoft
-   Defender or your antivirus to install Deciplain.
-4. Read the licence and the experimental-build notes, and choose **Install**. Deciplain installs for your user only,
-   in `%LOCALAPPDATA%\Programs\Deciplain`.
-5. Leave **Open Deciplain now** ticked and choose **Finish**.
+1. **Download** the installer:
+   [`Deciplain-<version>-windows-x64-experimental-setup.exe`](https://github.com/Boussenme/deciplain/releases/download/v<version>/Deciplain-<version>-windows-x64-experimental-setup.exe)
+2. **Open** the downloaded file.
+3. Windows may say **"Windows protected your PC"**, because the installer is not signed yet. Choose **More info**, check
+   that the file name is the one above, then choose **Run anyway**.
+4. **Follow the steps** in the installer. Leave **Open Deciplain now** ticked and choose **Finish**.
 
-Deciplain starts its local server and opens its window. Continue with [First start](../getting-started/first-start.md).
+Deciplain opens in its own window. The first time can take up to a minute. Then follow
+[First start](../getting-started/first-start.md).
+
+Never turn off SmartScreen, Microsoft Defender or your antivirus to install Deciplain.
+
+That is everything you need. The rest of this page is only for people who want the details.
+
+## Good to know
+
+- **Check the file:** you do not have to, but you can
+  [make sure the download is the file we published](../download.md#check-the-download).
+- **No administrator rights** are needed. Deciplain is installed for your user only and brings its own copy of Python.
+- **The window** uses Microsoft Edge WebView2, which is part of Windows 11 and normally present on Windows 10. Without it,
+  Deciplain opens in a browser window (Edge, Chrome, Brave, Chromium, Vivaldi or Firefox) and everything else works the same.
+- **What works:** conversation, planning, projects and AI providers. Code written by an AI is checked in a Windows sandbox.
+  Coding agents such as Codex and Claude Code cannot run inside that sandbox, so they stay off. See
+  [Platform support](../reference/platform-support.md#known-limitations-in-010-rc6).
 
 ## Start menu
 

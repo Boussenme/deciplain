@@ -112,7 +112,16 @@ def on_config(config, **kwargs):
     return config
 
 
+def _real_version(markdown: str, version: str) -> str:
+    """Puts the newest version into file names and download links, so that commands can be copied as they are. Without a
+    known release the text keeps <version>. Folder names such as versions/<version>/ stay as written."""
+    if not re.fullmatch(r"[0-9A-Za-z.\-]+", version or ""):
+        return markdown
+    return re.sub(r"(eciplain-|/download/v|\*\*Deciplain )<version>", lambda m: m.group(1) + version, markdown)
+
+
 def on_page_markdown(markdown, page, config, files, **kwargs):
+    markdown = _real_version(markdown, (config.extra.get("dp_release") or {}).get("version", ""))
     if MARKER not in markdown:
         return markdown
     repo = _repo(config)
