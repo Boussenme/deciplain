@@ -66,6 +66,11 @@ you did not set up.
     running, the uninstaller stops, tells you, and removes nothing. Stop the project in Deciplain first, or run
     `deciplain cli run stop --project-id <id> --actor <your name>`.
 
+    **"deciplain: command not found"**: the command exists only when Deciplain was installed with `./install.sh`. If you
+    did that, log out and in again, or run `~/.local/bin/deciplain uninstall`. If you run Deciplain from a source
+    folder, there is nothing to uninstall: in that folder, `python3 -m backend.orchestrator_launcher --stop` stops it and
+    `python3 -m backend.orchestrator_launcher --remove-desktop-entry` removes its menu entry.
+
 ## Removing your data too
 
 Uninstalling keeps your data on purpose, so a later installation finds everything again. To remove it as well, delete

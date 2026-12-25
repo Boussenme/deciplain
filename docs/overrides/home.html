@@ -31,24 +31,21 @@
         </div>
 <pre data-pane="linux"><i># Debian and Ubuntu</i>
 <u>$</u> sudo apt install python3 python3-venv python3-dbus bubblewrap git
-<i># download the archive and SHA256SUMS.txt, then</i>
-<u>$</u> sha256sum -c --ignore-missing SHA256SUMS.txt
+<i># download the archive, then in that folder</i>
 <u>$</u> tar -xzf deciplain-{{ version | e }}.tar.gz
 <u>$</u> cd deciplain-{{ version | e }}
 <u>$</u> ./install.sh</pre>
 <pre data-pane="windows" hidden><i># experimental, Windows 10 and 11</i>
 <u>1</u> Download the setup.exe from GitHub
-<u>2</u> Compare it with SHA256SUMS.txt
-<u>3</u> Run it. It is not signed yet, so
+<u>2</u> Run it. It is not signed yet, so
   Windows warns you: "More info",
   check the file name, "Run anyway"
 
 <i># nothing else to install</i></pre>
 <pre data-pane="mac" hidden><i># experimental, macOS 11 or later</i>
 <u>1</u> Download the .dmg for your chip
-<u>2</u> Compare it with SHA256SUMS.txt
-<u>3</u> Drag Deciplain to Applications
-<u>4</u> First open: System Settings,
+<u>2</u> Drag Deciplain to Applications
+<u>3</u> First open: System Settings,
   Privacy &amp; Security, "Open Anyway"
 
 <i># nothing else to install</i></pre>

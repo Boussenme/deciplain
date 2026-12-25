@@ -30,14 +30,24 @@ Optional, for the coding agents: install Codex, Claude Code or Antigravity and s
 
 ## 2. Install
 
-Download `deciplain-<version>.tar.gz` and `SHA256SUMS.txt` from the [Download](../download.md) page, then run:
+Download `deciplain-<version>.tar.gz` from the [Download](../download.md) page. Open a terminal in the folder with the
+download and run these lines, with the version you downloaded in place of `<version>`:
 
 ```sh
-sha256sum -c --ignore-missing SHA256SUMS.txt
 tar -xzf deciplain-<version>.tar.gz
 cd deciplain-<version>
 ./install.sh
 ```
+
+??? note "Optional: check the download first"
+    `SHA256SUMS.txt` on the same release page holds a fingerprint of each file. You do not need it to install. To make
+    sure that your download is complete and unchanged, save it in the same folder and run this before the lines above:
+
+    ```sh
+    sha256sum -c --ignore-missing SHA256SUMS.txt
+    ```
+
+    It should answer `OK`. If it does not, delete the file and download it again.
 
 The installer:
 

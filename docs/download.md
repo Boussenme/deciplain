@@ -25,7 +25,8 @@ On a Mac, choose **Apple menu → About This Mac**: "Chip: Apple M…" means App
 
 ## Check the download
 
-Each release includes `SHA256SUMS.txt`. Compare the checksum of the file you downloaded with the line for that file:
+This step is optional but recommended, most of all because the installers are not signed yet. It shows that your
+download is complete and is the file we published. Each release includes `SHA256SUMS.txt`. Compare the checksum of the file you downloaded with the line for that file:
 
 === "Windows"
 
