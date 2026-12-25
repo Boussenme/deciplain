@@ -1,0 +1,63 @@
+name: Windows 10 test
+on:
+  push:
+    branches: [win10-test]
+permissions:
+  contents: read
+  actions: read
+env:
+  ISO_URL: https://software-static.download.prss.microsoft.com/dbazure/988969d5-f34g-4e03-ac9d-1f9786c66750/19045.2006.220908-0225.22h2_release_svc_refresh_CLIENTENTERPRISEEVAL_OEMRET_x64FRE_en-us.iso
+  ISO_SIZE: "5550497792"
+  NEW_BUILD_RUN: "51782236516"
+jobs:
+  windows-10:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the scripts before the long part
+        shell: pwsh
+        run: |
+          $errs = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile("$PWD/guest/test.ps1", [ref]$null, [ref]$errs)
+          if ($errs) { $errs | Out-String | Write-Host; exit 1 }
+          [void][xml](Get-Content guest/autounattend.xml -Raw)
+      - name: Tools and space
+        run: |
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+          sudo rm -rf /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-utils genisoimage mtools dosfstools
+          df -h .
+      - name: Windows 10 and the installer built from main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors -o win10.iso "$ISO_URL" &
+          iso=$!
+          mkdir new
+          gh run download "$NEW_BUILD_RUN" -R "$GITHUB_REPOSITORY" -n package-windows -D new
+          cp new/*-setup.exe guest/new-setup.exe
+          wait "$iso"
+          test "$(stat -c %s win10.iso)" = "$ISO_SIZE"
+          genisoimage -quiet -J -r -V DPTEST -o guest.iso guest
+      - name: Install Windows 10 and run the test
+        run: python3 run_vm.py
+      - name: Results
+        if: always()
+        run: |
+          mkdir -p out/results
+          mcopy -s -n -i results.img@@1M '::*' out/results/ || true
+          cat out/results/log.txt || echo "Windows never reached the test; see the screenshots."
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: win10-results
+          path: out
+          retention-days: 14
+      - name: Verdict
+        run: |
+          grep -a "^VERDICT" out/results/log.txt
+          grep -aq "VERDICT released: opened" out/results/log.txt
+          grep -aq "VERDICT new: opened" out/results/log.txt
