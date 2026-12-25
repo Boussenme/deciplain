@@ -45,7 +45,7 @@ while vm.poll() is None and time.time() - start < LIMIT:
             last = h
     except (OSError, ValueError):
         break
-    time.sleep(8)
+    time.sleep(3)
 try:
     vm.wait(60)
 except subprocess.TimeoutExpired:

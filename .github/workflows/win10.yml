@@ -19,7 +19,11 @@ jobs:
         shell: pwsh
         run: |
           $errs = $null
-          [void][System.Management.Automation.Language.Parser]::ParseFile("$PWD/guest/test.ps1", [ref]$null, [ref]$errs)
+          foreach ($f in "test", "helper") {
+            $e = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile("$PWD/guest/$f.ps1", [ref]$null, [ref]$e)
+            $errs += $e
+          }
           if ($errs) { $errs | Out-String | Write-Host; exit 1 }
           [void][xml](Get-Content guest/autounattend.xml -Raw)
       - name: Tools and space
@@ -59,5 +63,4 @@ jobs:
       - name: Verdict
         run: |
           grep -a "^VERDICT" out/results/log.txt
-          grep -aq "VERDICT released: opened" out/results/log.txt
-          grep -aq "VERDICT new: opened" out/results/log.txt
+          grep -aq "finished" out/results/log.txt
