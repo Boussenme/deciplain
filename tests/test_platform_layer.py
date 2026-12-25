@@ -245,8 +245,9 @@ class SimulatedOtherSystemsTests(unittest.TestCase):
                 self.assertTrue(all("real-device" not in f["evidence"] and "ci" not in f["evidence"]
                                     for f in info["features"]), "no real-device or CI evidence yet")
                 st = _platform_status()
-                self.assertEqual(st["status"], "warning")
-                self.assertIn("in development", st["title"])
+                self.assertEqual(st["status"], "info")
+                self.assertIn("Deciplain runs on this system", st["title"])  # never reads as "not supported here"
+                self.assertIn("experimental", st["title"])
                 self.assertIn("never run without one", st["detail"])
             with self._as("win32"), self.assertRaises(ps.PlatformFeatureUnavailable):
                 local_ipc.peer_credentials(mock.Mock())  # Windows identifies peers through the named pipe instead

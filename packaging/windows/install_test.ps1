@@ -51,8 +51,22 @@ function Test-Running() {
   return ($out -match '"running":\s*true')
 }
 
+function Start-FromMenu() {
+  # Exactly what a person does: opens the Start-menu entry itself (pythonw.exe, no console).
+  $lnk = (Get-ChildItem $menu -Recurse -Filter "Deciplain.lnk" | Select-Object -First 1).FullName
+  Start-Process $lnk
+  $deadline = (Get-Date).AddSeconds(120)
+  while ((Get-Date) -lt $deadline) {
+    $starting = Get-CimInstance Win32_Process | Where-Object { $_.Name -eq "pythonw.exe" -and $_.CommandLine -like "*backend.start_guard*" }
+    if (-not $starting -and (Get-WindowProcess) -and (Test-Running)) { return }
+    Start-Sleep -Seconds 1
+  }
+  Show-Diagnostics "$env:LOCALAPPDATA\Deciplain\start.log"
+  throw "the Start-menu entry did not open Deciplain"
+}
+
 # Update over a running copy: the installer must stop the server first, replace every file and keep the data.
-Start-Deciplain
+Start-FromMenu
 if (-not (Test-Running)) { throw "the server did not report running before the update" }
 $marker = "$env:LOCALAPPDATA\Deciplain\state\x5_update_marker.txt"
 Set-Content -Path $marker -Value "kept across update and uninstall"

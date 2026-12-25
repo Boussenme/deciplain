@@ -29,8 +29,10 @@ file name, then **Run anyway**. Download only from the official GitHub Releases 
 not start. Run **Deciplain diagnostics** to see which. The runtime is a free download from Microsoft ("Evergreen
 Bootstrapper"); install it and open Deciplain again.
 
-**Nothing opens after starting Deciplain**: run **Deciplain diagnostics** to see what is missing. The logs are in
-`%LOCALAPPDATA%\Deciplain\state`: `server.log` for the local server, `window.log` for the window.
+**Nothing opens after starting Deciplain**: the first start can take up to a minute. If nothing appears, press
+**Windows + R**, enter `%LOCALAPPDATA%\Deciplain` and look for `start.log` (since 0.1.0-rc.7): it says when each start happened and why it
+failed. The folder `state` next to it holds `server.log` for the local server and `window.log` for the window. Then run
+**Deciplain diagnostics** to see what is missing, and attach these files to your report.
 
 **The installer says Deciplain is still running**: let it close Deciplain, or close it yourself first. Background
 project work stops with it, and you can start it again later from **Settings → Project Controls**.

@@ -33,7 +33,8 @@
   #define ReleasesURL "https://github.com/Boussenme/deciplain/releases"
 #endif
 
-#define Launch "-I -X utf8 -m backend.orchestrator_launcher"
+; start_guard starts the launcher and shows a message when it fails (pythonw.exe has no console to show an error in).
+#define Launch "-I -X utf8 -m backend.start_guard"
 ; The same id as APP_USER_MODEL_ID in window_windows.py: the window and the Start-menu entry share one taskbar button.
 #define AppModelID "me.boussen.Deciplain"
 

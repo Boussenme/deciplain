@@ -61,7 +61,8 @@ class App:
         return env
 
     def cmd(self, *args, windowless=False):
-        return [self.pyw if windowless else self.py, "-I", "-X", "utf8", "-m", "backend.orchestrator_launcher",
+        return [self.pyw if windowless else self.py, "-I", "-X", "utf8", "-m",
+                "backend.start_guard" if windowless else "backend.orchestrator_launcher",  # as the Start-menu entry does
                 "--state-root", str(self.state), "--port", str(self.port), *args]
 
     def run(self, *args, **extra):

@@ -116,6 +116,18 @@ def _git_status() -> Dict[str, str]:
 
 
 def _sandbox_status() -> Dict[str, str]:
+    if host_platform() != LINUX:  # bubblewrap exists only on Linux; the system's own sandbox is used elsewhere
+        from backend.platform_support import PlatformFeatureUnavailable
+        from backend.platform_support.sandbox import CANDIDATE_CODE, isolation_backend
+
+        name = {"appcontainer": "AppContainer", "seatbelt": "Seatbelt"}
+        try:
+            backend = isolation_backend(CANDIDATE_CODE)
+        except PlatformFeatureUnavailable as exc:
+            return _check("sandbox", "agents", "warning", "No sandbox for model-written code on this system", str(exc)[:300],
+                          "", "checking AI-written code changes")
+        return _check("sandbox", "agents", "ok", f"Sandbox for model-written code: {name.get(backend, backend)}",
+                      "It is tested before each use.")
     bwrap = shutil.which("bwrap")
     if not bwrap:
         return _check("sandbox", "agents", "missing", "Sandbox for coding agents is missing (bubblewrap)",
@@ -134,6 +146,12 @@ def _sandbox_status() -> Dict[str, str]:
         return _check("sandbox", "agents", "warning", "bubblewrap could not be tested", type(exc).__name__, "", "running coding agents")
 
 
+def _system_version() -> str:
+    import platform
+
+    return platform.platform(terse=True) if host_platform() == LINUX else f"{platform.system()} {platform.release()}, {platform.version()}"
+
+
 def _platform_status() -> Dict[str, str]:
     from backend.platform_support.capabilities import summary
 
@@ -141,9 +159,11 @@ def _platform_status() -> Dict[str, str]:
     missing = [f["feature"].replace("_", " ") for f in info["features"] if not f["implemented"]]
     if info["supported"]:
         return _check("platform", "application", "ok", f"{info['platform_name']} is supported")
-    return _check("platform", "application", "warning", f"{info['platform_name']} support is in development",
+    # "Experimental" is not "unsupported": this line must never read as if Deciplain could not start here.
+    return _check("platform", "application", "info",
+                  f"Deciplain runs on this system ({_system_version()}); the {info['platform_name']} version is experimental",
                   "Not available here yet: " + ", ".join(missing) + ". Anything that needs a sandbox is refused, never "
-                  "run without one.", "", "running coding agents and model-written code")
+                  "run without one.", "", "running coding agents")
 
 
 def run_diagnostics(*, state_root: Optional[Path] = None, keyring: Any = None, operational: Any = None,
@@ -154,7 +174,7 @@ def run_diagnostics(*, state_root: Optional[Path] = None, keyring: Any = None, o
     # --- application
     py = sys.version_info
     checks.append(_check("python", "application", "ok" if py >= (3, 11) else "missing",
-                         f"Python {py.major}.{py.minor}.{py.micro}", "Deciplain is tested with Python 3.13 on Linux x86-64.",
+                         f"Python {py.major}.{py.minor}.{py.micro}", "Deciplain is tested with Python 3.13 on Linux x86-64." if host_platform() == LINUX else "",
                          "" if py >= (3, 11) else "Use Python 3.11 or newer.", "starting Deciplain"))
     missing_pkgs = [m for m in ("fastapi", "uvicorn", "pydantic", "requests", "httpx") if importlib.util.find_spec(m) is None]
     checks.append(_check("python_packages", "application", "missing" if missing_pkgs else "ok",
