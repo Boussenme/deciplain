@@ -21,6 +21,9 @@ in an issue.
 
 ## Windows
 
+**The download or the installer does nothing**: see
+[Install on Windows](install/windows.md#if-something-does-not-work). It explains what to look for, with pictures.
+
 **"Windows protected your PC" (SmartScreen)**: the installer is not code-signed yet. Choose **More info**, check the
 file name, then **Run anyway**. Download only from the official GitHub Releases page, and
 [compare the checksum](download.md#check-the-download).

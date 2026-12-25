@@ -10,11 +10,15 @@ You need **Windows 10 or Windows 11**, 64-bit. Most computers have this. There i
 
 1. **Download this file:**
    [`Deciplain-<version>-windows-x64-experimental-setup.exe`](https://github.com/Boussenme/deciplain/releases/download/v<version>/Deciplain-<version>-windows-x64-experimental-setup.exe).
-   If your browser says that it is not commonly downloaded, choose **Keep**.
-2. **Open the file.** It is in your **Downloads** folder.
-3. **If a blue window says "Windows protected your PC"**, click **More info**. Check that the file name is the one above,
-   then click **Run anyway**. Windows shows this because our installer is not signed yet.
-4. **Click through the installer** until **Finish**. Leave **Open Deciplain now** ticked.
+   Nothing seems to happen? [Your browser may be holding the file](#nothing-happens-when-i-click-download).
+2. **Open the file.** It is in your **Downloads** folder, unless you chose another place.
+3. **A blue window appears: "Windows protected your PC".** This is normal, because our installer is not signed yet. Click
+   the small words **More info**. Check that the file name is the one above, then click **Run anyway**.
+
+    ![The blue window. The words "More info" are under the text; the only button is "Don't run".](../assets/windows/blue-window.png){ width="360" }
+
+4. **Click through the installer:** choose **I accept the agreement**, then click **Next**, **Install** and
+   **Finish**. Leave **Open Deciplain now** ticked.
 
 Deciplain opens in its own window. The first time can take up to a minute. Later, open it from the **Start menu**.
 
@@ -22,10 +26,42 @@ That is everything you need. Next: [First start](../getting-started/first-start.
 
 ## If something does not work
 
-- **Nothing opens:** wait one minute, then try again from the Start menu.
-- **Still nothing:** open the Start menu and click **Deciplain diagnostics**. It tells you what is missing and how to fix
-  it. It changes nothing.
-- **More help:** see [Troubleshooting](../troubleshooting.md#windows).
+### Nothing happens when I click Download
+
+The browser has probably downloaded the file, but is waiting for you to say that you want it. Often the only sign is a
+small orange mark on the download arrow at the top:
+
+![The top of the browser. The download arrow has a small orange warning mark.](../assets/windows/browser-warning-sign.png){ width="446" }
+
+1. Press **Ctrl + J**. The list of your downloads opens.
+2. Find Deciplain in the list. Click **Keep**. In Microsoft Edge it is behind the three dots **(...)**. If it asks again,
+   choose **Show more**, then **Keep anyway**.
+3. Click **Show in folder** (or the folder picture) to see where the file is, and open it there.
+
+Not in the list? Click Download again, or try another browser.
+
+### Nothing happens when I open the file
+
+Windows normally shows the blue window within a few seconds. If you see nothing at all:
+
+1. **Look behind your other windows.** Make them small, or press **Windows key + D**.
+2. **Check that the file is complete.** Right-click it and choose **Properties**. The size must be about 20 MB. If it is
+   smaller, delete it and download it again.
+3. **Look in your antivirus.** It may have stopped the file without a message. In Windows Security, open **Virus &
+   threat protection**, then **Protection history**. Other antivirus programs have a similar list. If Deciplain is there,
+   [tell us](https://github.com/Boussenme/deciplain/issues) which program it was and what it said.
+
+### The blue window says "SmartScreen can't be reached right now"
+
+Windows could not ask Microsoft about the file, usually because of the internet connection. If you downloaded the file
+from this website, click **Run**.
+
+### Deciplain is installed, but does not open
+
+- Wait one minute, then try again from the Start menu.
+- Still nothing? Open the Start menu and click **Deciplain diagnostics**. It tells you what is missing and how to fix it.
+  It changes nothing.
+- More help: see [Troubleshooting](../troubleshooting.md#windows).
 
 Never turn off SmartScreen, Microsoft Defender or your antivirus to install Deciplain.
 

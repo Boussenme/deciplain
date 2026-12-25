@@ -17,6 +17,9 @@ chip. "Processor: Intel" is Intel.
     They pass our automatic checks but have had little or no testing on real computers, so you may meet problems. The
     Linux version is the most tested.
 
+**Clicked Download on Windows and nothing happened?** Your browser may be holding the file. Press **Ctrl + J**, find
+Deciplain and choose **Keep**. [See how, with a picture](install/windows.md#nothing-happens-when-i-click-download).
+
 You need one file only. Everything below is extra.
 
 ## Check the download
