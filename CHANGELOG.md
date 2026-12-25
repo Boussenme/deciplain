@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- **Say it once.** A request for work in the chat now runs to the end by itself: the Guide hands it over, the Architect
+  thinks it through, makes the task list, builds, tests and corrects, and the chat says when it is finished. No button and
+  no question in projects that Deciplain made. In a folder of your own, it asks once.
+- **Work that does not belong to the open project gets a project of its own.** Before, a request for something new could
+  change the files of the open project.
+- **The chat shows the steps**: thinking, task list, building and testing, finished. When something stops the work, it says
+  why and what you can do.
+- **Open the folder**: a button under the closing message shows the finished files in your file manager.
+- **Fixed: one badly written answer from a model could stop all work**, although the tests had passed.
+- **Fixed: a model that failed for a while stayed switched off in that project.** The chat now has a
+  button for it: Deciplain asks the model once more, with one small request, and goes on when it answers.
+- **When a provider does not say whether a failed request cost money**, the chat now says so and has a button for it.
+  Before, only a terminal command could clear it.
+- **Fixed: a request could stay with the Guide** when its model wrote a sentence before handing over.
+- **Unchanged:** the Architect cannot search the internet; it uses what its model knows. Tested with simulated models only.
+
 ## 0.1.0-rc.8 (release candidate)
 
 Start the work from the chat, find free models easily, and see which coding tools are optional. Windows and macOS builds

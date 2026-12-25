@@ -54,7 +54,7 @@ from integration.live_floodgate_transport import (
     build_transport_diagnostics,
     build_workflow_prompts,
     classify_http_status_failure,
-    validate_live_model_output,
+    check_live_answer,
 )
 from integration.live_project_auth import (
     LiveAuthorizationError,
@@ -68,7 +68,6 @@ from integration.workflow_engine import WorkflowTransportResponse, redact_incide
 
 JSON_TURN_TYPES = ("plan", "plan_correction", "sol_review", "post_execution_eval", "replan_after_global_rejection",
                    "state_update", "luna_relay", "recovery_probe")
-UNREADABLE_PLAN = ("INVALID_JSON_OUTPUT", "NON_OBJECT_JSON_OUTPUT")
 ZERO_COST_HTTP_STATUSES = (400, 401, 403, 404)
 
 
@@ -388,10 +387,8 @@ class ProviderWorkflowTransport:
         if result.outcome == "completed" and not completed_ok:
             err_msg = "EMPTY_MODEL_OUTPUT: the provider finished without any text."
         if completed_ok:
-            ok, why = validate_live_model_output(role=role, turn_type=turn_type, response_text=result.text,
-                                                 review_mode=bool(prompt_payload.get("review_mode")))
-            if not ok and turn_type in ("plan", "plan_correction") and why.startswith(UNREADABLE_PLAN):
-                ok = True  # the provider works; the planner says what is wrong and asks again, a limited number of times
+            ok, why = check_live_answer(role=role, turn_type=turn_type, response_text=result.text,
+                                        review_mode=bool(prompt_payload.get("review_mode")))
             if not ok:
                 completed_ok, err_msg = False, f"LIVE_OUTPUT_VALIDATION_REJECTED:{why}"
         result_info = result.to_dict()

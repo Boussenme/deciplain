@@ -44,7 +44,7 @@ from integration.live_project_auth import (
     sync_grants_from_active_project_policy,
 )
 from integration.project_store import ProjectStateStore
-from integration.live_floodgate_transport import validate_live_model_output
+from integration.live_floodgate_transport import check_live_answer, validate_live_model_output
 from integration.provider_adapters import AdapterRefused, AnthropicMessagesAdapter, OpenAIChatAdapter, iter_sse_events
 from integration.provider_transport import ProviderTransportError, ProviderWorkflowTransport, RoleRoutedTransport
 
@@ -646,6 +646,13 @@ class ProviderTransportTests(_TransportBase):
         ok, why = validate_live_model_output(role="sol", turn_type="sol_review", response_text=plan.response_text, review_mode=True)
         self.assertFalse(ok)
         self.assertIn("INVALID_JSON_OUTPUT", why)
+        # The engine approves nothing without a readable review, so a wrong form is no reason to call the model unavailable.
+        self.assertTrue(check_live_answer(role="sol", turn_type="sol_review", response_text="Fine.", review_mode=True)[0])
+        self.assertFalse(check_live_answer(role="sol", turn_type="sol_review", response_text="", review_mode=True)[0])
+        self.assertFalse(check_live_answer(role="luna", turn_type="state_update", response_text="Fine.")[0])
+        grabs = json.dumps({"evaluated_task_id": "T1", "auto_approve_human_gates": True})
+        self.assertIn("MODEL_SELF_AUTHORIZATION_BLOCKED", check_live_answer(role="sol", turn_type="post_execution_eval", response_text=grabs)[1])
+        self.assertFalse(check_live_answer(role="sol", turn_type="post_execution_eval", response_text=grabs)[0])
 
     def test_the_key_never_reaches_storage_or_telemetry(self) -> None:
         op = self.configure()

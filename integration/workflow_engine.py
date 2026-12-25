@@ -26,6 +26,7 @@ Zero paid API dispatches in offline mode; no production deployment.
 from __future__ import annotations
 
 from collections import deque
+import dataclasses
 from dataclasses import dataclass
 import contextlib
 import inspect
@@ -83,13 +84,19 @@ from runner.r3_policy import (
     classify_provider_attempt_outcome,
     evaluate_availability_state,
 )
+from integration.chat_build import (
+    MarkFilter,
+    default_brief,
+    describe_run,
+    find_work_request,
+    handover_brief,
+    split_decision,
+    work_is_running,
+)
 from integration.role_names import ARCHITECT, GUIDE, with_public_names
 
 DEFAULT_HUMAN_DECISION_TIMEOUT_SECONDS: float = 300.0  # 5 minutes
 DEFAULT_LUNA_CONTEXT_BUDGET_BYTES: int = 30_000
-
-LUNA_ESCALATION_PREFIX = "[[ESCALATE_TO_SOL:"
-_LUNA_ESCALATION_RE = re.compile(r"^\s*\[\[ESCALATE_TO_SOL:\s*(.*?)\s*\]\]", re.DOTALL)
 
 
 class ContextBudgetExceededError(ValueError):
@@ -233,6 +240,16 @@ class WorkflowModelTransport(Protocol):
         ...
 
 
+def _json_answer(text: str) -> Any:
+    """The JSON a model answered with. Smaller models often put a sentence or a code fence around it; what is inside is
+    checked by the caller all the same. Raises ValueError when there is none."""
+    cleaned = (text or "").strip()
+    try:
+        return json.loads(cleaned)
+    except ValueError:
+        return json.loads(cleaned[cleaned.index("{"):cleaned.rindex("}") + 1])
+
+
 def validate_sol_plan(
     raw_plan_text: str,
     contract: ProjectVerificationContract,
@@ -241,13 +258,9 @@ def validate_sol_plan(
     errors: List[str] = []
     cleaned = (raw_plan_text or "").strip()
     try:
-        doc = json.loads(cleaned)
-    except ValueError:
-        # Smaller models often put a sentence or a code fence around the plan. The plan inside is checked all the same.
-        try:
-            doc = json.loads(cleaned[cleaned.index("{"):cleaned.rindex("}") + 1])
-        except ValueError as exc:
-            return False, None, [f"PLAN_JSON_INVALID:{exc}. Reply with the JSON object only, without any other text"]
+        doc = _json_answer(cleaned)
+    except ValueError as exc:
+        return False, None, [f"PLAN_JSON_INVALID:{exc}. Reply with the JSON object only, without any other text"]
 
     if not isinstance(doc, dict) or not isinstance(doc.get("tasks"), list) or not doc["tasks"]:
         return False, None, ["PLAN_SCHEMA_INVALID:top-level 'tasks' must be a non-empty list"]
@@ -3055,6 +3068,7 @@ class LunaSolWorkflowEngine:
         owner_message_metadata: Optional[Dict[str, Any]] = None,
         assistant_message_metadata: Optional[Dict[str, Any]] = None,
         turn_action: str = "send",
+        build_place: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Synchronously validates, persists messages/checkpoints, and assembles prompt context.
 
@@ -3321,6 +3335,17 @@ class LunaSolWorkflowEngine:
                         "match this project's canonical workspace path; refusing live data transmission."
                     )
 
+        # A request for work starts the work (integration/chat_build.py). Only where the caller can start it (build_place).
+        work_request = (
+            find_work_request(
+                clean_msg_text,
+                [m for m in turn_state["recent_messages"] if int(m.get("seq") or 0) < int(owner_msg.get("seq") or 0)],
+                work_is_running=work_is_running(self.store, project_id, conversation_id),
+            )
+            if build_place is not None and turn_action == "send" and active_hold is None
+            else None
+        )
+
         # Context-aware intelligent role routing between Luna (Communication & Handoff Bridge)
         # and Sol (Principal Intelligence) — avoids Sol-only dispatch and avoids double-calling both.
         t_route_0 = time.perf_counter()
@@ -3332,6 +3357,8 @@ class LunaSolWorkflowEngine:
             has_pending_decisions=bool(pending_clarifications or pending_privileged),
             recent_messages=turn_state["recent_messages"],
             linked_task_id=linked_task_id,
+            work_requested=work_request is not None,
+            guide_available=work_request is None or self._select_active_luna_model_for_conversation(project_id) is not None,
         )
         initial_role = str(route_decision["initial_role"])
         routing_path = str(route_decision["routing_path"])
@@ -3572,6 +3599,7 @@ class LunaSolWorkflowEngine:
             "paid_luna_inference_used": False,
             "turn_action": turn_action,
             "source_owner_message_id": owner_msg["message_id"],
+            **({"work_request": work_request} if work_request is not None else {}),
         }
         if assistant_message_metadata:
             asst_meta.update(assistant_message_metadata)
@@ -3690,6 +3718,13 @@ class LunaSolWorkflowEngine:
                 "This turn is a read-only conversational edit or regeneration requested by the owner. "
                 "Do NOT claim to re-run tools, modify files, or repeat previously completed autonomous tasks."
             )
+        if work_request is not None:
+            prompt_payload["owner_work_request"] = work_request["text"]
+            prompt_payload["build_place"] = build_place
+        else:
+            runs = self.store.list_messages_with_metadata_key(project_id, "build_run", conversation_id=conversation_id)
+            if runs and runs[-1]["metadata"]["build_run"].get("project_id") == project_id:
+                prompt_payload["work_started_from_this_chat"] = describe_run(self.store, project_id, runs[-1]["metadata"]["build_run"])
         context_manifest: Optional[Dict[str, Any]] = None
         if scoped_ctx is not None:
             prompt_payload["untrusted_workspace_data"] = scoped_ctx["untrusted_workspace_data"]
@@ -3746,6 +3781,7 @@ class LunaSolWorkflowEngine:
                 "workspace_constraints": list(proj.get("constraints") or []),
                 "tasks_snapshot": tasks_snapshot,
                 "clean_msg_text": clean_msg_text,
+                "work_request": work_request,
                 "used_lightweight_context": use_lightweight_ctx,
             }
         }
@@ -3778,6 +3814,7 @@ class LunaSolWorkflowEngine:
         prompt_payload = prepared["prompt_payload"]
         context_manifest = prepared["context_manifest"]
         conv_intent = prepared["conv_intent"]
+        work_request: Optional[Dict[str, str]] = prepared.get("work_request")
         local_timing_ms = dict(prepared.get("local_timing_ms") or {})
 
         t_dispatch_start = time.perf_counter()
@@ -4037,18 +4074,17 @@ class LunaSolWorkflowEngine:
             role_to_run: str,
             model_to_run: RoleModelConfig,
             payload_to_send: Dict[str, Any],
-            use_escalation_gate: bool,
+            hold_back: bool,
         ) -> Tuple[Optional[WorkflowTransportResponse], RoleModelConfig, Optional[Dict[str, Any]], str]:
             nonlocal luna_model_calls, sol_model_calls, luna_paid_calls, luna_fallback_used
             cur_model = model_to_run
             attempt_idx = 1
             while True:
-                gate_decided = not use_escalation_gate
-                gate_is_esc = False
+                marks = MarkFilter()  # hides the marks of either role; text without a "[" passes at once
                 gate_buf = ""
 
                 def _gated_delta(delta_text: str) -> None:
-                    nonlocal gate_decided, gate_is_esc, gate_buf
+                    nonlocal gate_buf
                     if not delta_text:
                         return
                     if _is_cancelled_now():
@@ -4056,28 +4092,11 @@ class LunaSolWorkflowEngine:
                         if cur_state and not cur_state["ui_stop_requested"]:
                             self.store.mark_stream_ui_detached(stream_id, reason="owner_cancelled_generation")
                         return
-                    if gate_is_esc:
-                        gate_buf += delta_text
-                        return
-                    if gate_decided:
-                        _emit_delta_to_store(delta_text)
-                        return
-                    gate_buf += delta_text
-                    stripped_lead = gate_buf.lstrip()
-                    if not stripped_lead:
-                        return
-                    if stripped_lead.startswith(LUNA_ESCALATION_PREFIX):
-                        gate_decided = True
-                        gate_is_esc = True
-                        return
-                    if LUNA_ESCALATION_PREFIX.startswith(stripped_lead):
-                        return
-                    # Immediately confirmed as normal text (character 1 != '[') -> 0ms buffering delay!
-                    gate_decided = True
-                    gate_is_esc = False
-                    to_flush = gate_buf
-                    gate_buf = ""
-                    _emit_delta_to_store(to_flush)
+                    visible = marks.feed(delta_text)
+                    if hold_back:
+                        gate_buf += visible
+                    elif visible:
+                        _emit_delta_to_store(visible)
 
                 try:
                     resp_cur = self._invoke_transport_compat(
@@ -4227,7 +4246,8 @@ class LunaSolWorkflowEngine:
             role_to_run=active_role,
             model_to_run=active_model,
             payload_to_send=prompt_payload,
-            use_escalation_gate=(active_role == "luna" and escalate_capable),
+            # A request for work is always the Architect's: what the Guide writes itself is not shown.
+            hold_back=(active_role == "luna" and work_request is not None),
         )
         if early_err_result is not None:
             return early_err_result
@@ -4237,8 +4257,8 @@ class LunaSolWorkflowEngine:
         if active_role == "luna" and escalate_capable and resp.completed:
             cur_ckpt_mid = self.store.get_stream_checkpoint(stream_id)
             cancelled_mid = _is_cancelled_now() or bool(cur_ckpt_mid and cur_ckpt_mid["ui_stop_requested"])
-            esc_match = _LUNA_ESCALATION_RE.match((resp.response_text or "").strip())
-            if esc_match is not None:
+            guide_note = handover_brief(resp.response_text or "")
+            if guide_note is not None or work_request is not None:
                 # Record Luna's evaluation external outcome & billing evidence honestly first
                 luna_ext_oid = resp.external_outcome_id
                 if not resp.external_outcome_already_recorded and resp.is_live_paid_call:
@@ -4255,7 +4275,8 @@ class LunaSolWorkflowEngine:
                         details={"turn_type": "conversation", "stage": "luna_escalation_triage", "http_status": resp.http_status},
                     )
                 handoff_brief = (
-                    with_public_names((esc_match.group(1) or "").strip())
+                    with_public_names(guide_note or "")
+                    or (default_brief(work_request) if work_request is not None else "")
                     or f"{GUIDE} determined this request requires {ARCHITECT}'s Principal Intelligence."
                 )
                 routing_path = "luna_escalated_to_sol"
@@ -4355,6 +4376,9 @@ class LunaSolWorkflowEngine:
                 # Upgrade lightweight workspace context once for Sol if Luna ran in lightweight mode
                 sol_prompt_payload = dict(prompt_payload)
                 sol_prompt_payload.pop("luna_escalation_enabled", None)
+                if saw_deltas:  # the Guide had begun to answer before it handed over
+                    self.store.clear_stream_checkpoint_text(stream_id)
+                    saw_deltas = False
                 if (
                     prepared.get("used_lightweight_context")
                     and prepared.get("include_workspace_context")
@@ -4447,11 +4471,18 @@ class LunaSolWorkflowEngine:
                     role_to_run="sol",
                     model_to_run=sol_model,
                     payload_to_send=sol_prompt_payload,
-                    use_escalation_gate=False,
+                    hold_back=False,
                 )
                 if sol_err_result is not None:
                     return sol_err_result
                 assert resp is not None
+
+        shown_text, architect_decision = split_decision(resp.response_text or "")
+        if active_role != "sol" or work_request is None:
+            architect_decision = None
+        elif architect_decision is None:
+            architect_decision = {"kind": "", "title": ""}  # the model left the mark out
+        resp = dataclasses.replace(resp, response_text=shown_text)
 
         # Flush any buffered non-escalation text (or non-streaming transport text) if not cancelled
         if not saw_deltas and not _is_cancelled_now():
@@ -4599,6 +4630,7 @@ class LunaSolWorkflowEngine:
                 "paid_luna_inference_used": (luna_paid_calls > 0),
                 "luna_fallback_used": luna_fallback_used,
                 "handoff_evidence": handoff_evidence,
+                **({"architect_decision": architect_decision} if architect_decision is not None else {}),
                 "transport_diagnostics": resp_diag,
                 "error_category": resp_diag.get("error_category"),
                 "failure_origin": resp_diag.get("failure_origin"),
@@ -4648,6 +4680,8 @@ class LunaSolWorkflowEngine:
             "routing_path": routing_path,
             "routing_reason": routing_reason,
             "handoff_evidence": handoff_evidence,
+            "work_request": work_request,
+            "architect_decision": architect_decision,
             "bridge_role": "luna",
             "bridge_mode": bridge_mode,
             "luna_model_inference_used": (luna_model_calls > 0),
@@ -7248,13 +7282,8 @@ class LunaSolWorkflowEngine:
             reviewed_artifact_sha256=reviewed_artifact_sha256,
         )
         review_art_sha = compute_text_sha256(resp.response_text)
-        cleaned = (resp.response_text or "").strip()
-        if cleaned.startswith("```"):
-            cleaned = cleaned.split("\n", 1)[-1]
-            if cleaned.endswith("```"):
-                cleaned = cleaned[:-3].strip()
         try:
-            doc = json.loads(cleaned)
+            doc = _json_answer(resp.response_text)
         except Exception as exc:
             return (
                 False,
@@ -7496,13 +7525,8 @@ class LunaSolWorkflowEngine:
                 decision_summary=f"{ARCHITECT} post-execution evaluation & next-step decision after {completed_task_id}",
                 payload_text=resp.response_text,
             )
-        cleaned = (resp.response_text or "").strip()
-        if cleaned.startswith("```"):
-            cleaned = cleaned.split("\n", 1)[-1]
-            if cleaned.endswith("```"):
-                cleaned = cleaned[:-3].strip()
         try:
-            doc = json.loads(cleaned)
+            doc = _json_answer(resp.response_text)
             if not isinstance(doc, dict):
                 doc = {}
         except Exception:
@@ -7568,7 +7592,10 @@ class LunaSolWorkflowEngine:
         else:
             rec_next = None
 
-        summary = str(doc.get("summary") or f"{ARCHITECT} evaluated {completed_task_id} ({next_dec}).")
+        summary = str(doc.get("summary") or (
+            f"{ARCHITECT} evaluated {completed_task_id} ({next_dec})." if doc
+            else f"{ARCHITECT}'s assessment of {completed_task_id} could not be read. Its tests passed, so the work goes on."
+        ))
         owner_msg = str(doc.get("owner_message") or summary)
         eval_record = {
             "artifact_id": eval_art_id,

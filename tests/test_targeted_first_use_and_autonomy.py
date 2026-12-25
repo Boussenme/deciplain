@@ -80,6 +80,8 @@ class _OfflineScriptedSolTransport:
         if turn_type == "conversation":
             msg = str(prompt_payload.get("owner_message") or "").strip()
             text = f"Sol (via Luna) received: {msg}"
+            if role == "sol" and prompt_payload.get("owner_work_request"):
+                text = "[[BUILD_HERE]]\n" + text
             if on_text_delta:
                 on_text_delta(text)
             return WorkflowTransportResponse(
@@ -502,13 +504,20 @@ class TargetedFirstUseAndAutonomyTests(unittest.TestCase):
         rt, client, _ = self._make_runtime(transport=transport, use_mock_spawner=True)
         csrf, priv, bkey_id = self._enroll_session(client)
         _ws, store = self._register_project(rt, "p_auto")
+        su_ws = self._step_up(client, csrf, priv, bkey_id, "configure_workspace_access", "p_auto")
+        r_ws = client.post(
+            "/api/orchestrator/projects/p_auto/workspace-access",
+            json={"read_only_workspace": False, "create_default_contract": True, "step_up": su_ws},
+            headers=self._headers(csrf),
+        )
+        self.assertEqual(r_ws.status_code, 200, r_ws.text)
 
-        # One-time policy covering conversation + plan + review
+        # One-time policy covering conversation and the whole work
         su_pol = self._step_up(client, csrf, priv, bkey_id, "create_project_execution_policy", "p_auto")
         r_pol = client.post(
             "/api/orchestrator/projects/p_auto/policy",
             json={
-                "approved_actions": ["conversation", "plan", "plan_correction", "sol_review", "post_execution_eval"],
+                "approved_actions": ["conversation", "plan", "plan_correction", "replan_after_global_rejection", "oneshot", "correction", "sol_review", "post_execution_eval"],
                 "approved_external_agents": [],
                 "max_total_spend_micro_usd": 200_000,
                 "max_request_micro_usd": 15_000,
@@ -548,7 +557,7 @@ class TargetedFirstUseAndAutonomyTests(unittest.TestCase):
         obj_body = r_obj.json()
         self.assertTrue(obj_body["objective_recorded"])
         self.assertIsNotNone(obj_body["worker_wakeup"])
-        self.assertTrue(obj_body["worker_wakeup"]["woken"])
+        self.assertTrue(obj_body["worker_wakeup"]["woken"], obj_body["worker_wakeup"])
         self.assertTrue(obj_body["worker_wakeup"]["started"])
         self.assertEqual(len(self.spawned_workers), 1)
         self.assertIn("double-entry balance validator", store.get_project("p_auto")["objective"])

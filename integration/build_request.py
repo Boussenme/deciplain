@@ -1,7 +1,7 @@
 """The "Build this" button: what a project still needs before work can start, and the owner's request to build one text.
 
-Chat only talks and plans. Text never starts work: a request is recorded only from the owner's own confirmation, a
-single-use step-up for exactly this text (backend/orchestrator_api.py). It says WHAT to build. What may be changed stays in
+A request is recorded from the owner's own confirmation, a single-use step-up for exactly this text (the button), or from the
+owner's own chat message in a project that may be changed (backend/chat_build_start.py). It says WHAT to build. What may be changed stays in
 the workspace's verification contract, and what may run stays in the owner-signed project policy.
 """
 
@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from integration.chat_build import RUN_KEY, open_runs
 from integration.project_store import ProjectStateStore
 from integration.project_verifier import ProjectVerificationContract
 from integration.work_backlog import ACTIVE_WORK_ITEM_STATUSES, MAX_OBJECTIVE_CHARS, WorkBacklog, sanitize_intake_text
@@ -125,7 +126,31 @@ def model_written_test_rules(checks_dir: str) -> List[str]:
     ]
 
 
-def record_build_request(store: ProjectStateStore, *, project_id: str, text: str, text_sha256: str, actor: str) -> Dict[str, Any]:
+def starter_contract(
+    *, project_name: str, write_paths: List[str], new_tests_dir: Optional[str], test_command: Optional[List[str]] = None
+) -> Dict[str, Any]:
+    """The rules of a project that has none yet. `new_tests_dir`: where the Architect writes the tests, if the owner has none."""
+    if new_tests_dir is not None:
+        test_command = ["python3", "-m", "unittest", "discover", "-s", new_tests_dir.rstrip("/"), "-v"]
+    return {
+        "project_name": project_name,
+        "allowed_write_paths": list(dict.fromkeys([*write_paths, *([new_tests_dir] if new_tests_dir else [])])),
+        "forbidden_paths": [f"{OWNER_TESTS_DIR}/", CONTRACT_FILE, "FROZEN_MODEL_SELECTION_MANIFEST.json"],
+        "acceptance_criteria": [
+            "Modify only files inside owner-approved allowed_write_paths.",
+            "All deterministic verification tests must pass with zero regressions.",
+            *(model_written_test_rules(new_tests_dir) if new_tests_dir else []),
+        ],
+        "test_commands": [test_command or ["python3", "-m", "unittest", "discover", "-s", OWNER_TESTS_DIR, "-v"]],
+        "regression_commands": [],
+        "command_timeout_seconds": 60,
+        "verify_freeze_manifest_on_promote": False,
+    }
+
+
+def record_build_request(
+    store: ProjectStateStore, *, project_id: str, text: str, text_sha256: str, actor: str, provenance: str = "OWNER_BUILD_BUTTON"
+) -> Dict[str, Any]:
     """Records the confirmed text as the project's first objective, or as the next item of its queue."""
     proj = store.get_project(project_id)
     if proj is None:
@@ -134,7 +159,10 @@ def record_build_request(store: ProjectStateStore, *, project_id: str, text: str
         raise BuildRequestError("PROJECT_ON_HOLD", "This project is on hold. Answer the open question first.")
     backlog = WorkBacklog(store)
     items = backlog.list(project_id)
-    if int(proj.get("plan_revision") or 0) == 0 and not store.list_tasks(project_id) and not items:
+    # A first request that is being planned right now is never overwritten: the next one waits behind it.
+    first_is_open = proj.get("status") != "HALTED_ESCALATED" and str(proj.get("objective") or "").strip() not in ("", text) \
+        and any(not m["metadata"][RUN_KEY].get("work_item_id") for m in open_runs(store, project_id))
+    if int(proj.get("plan_revision") or 0) == 0 and not store.list_tasks(project_id) and not items and not first_is_open:
         store.update_project_objective(project_id, text)
         return {"recorded_as": "objective", "work_item_id": None}
     ref = f"build:{text_sha256[:32]}"
@@ -144,6 +172,6 @@ def record_build_request(store: ProjectStateStore, *, project_id: str, text: str
             return {"recorded_as": "already_queued", "work_item_id": i["work_item_id"]}
     res = backlog.enqueue(
         project_id=project_id, source="chat", source_ref=f"{ref}:{len(same) + 1}", title=text.splitlines()[0][:120], objective_text=text,
-        approval={"provenance": "OWNER_BUILD_BUTTON", "actor": actor, "text_sha256": text_sha256},
+        approval={"provenance": provenance, "actor": actor, "text_sha256": text_sha256},
     )
     return {"recorded_as": "queued", "work_item_id": res["work_item"]["work_item_id"]}

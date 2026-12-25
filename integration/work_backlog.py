@@ -67,20 +67,6 @@ _BLOCKED_TASK_STATUSES = frozenset(
     }
 )
 
-CHAT_WORK_INTAKE_ENV = "DECIPLAIN_CHAT_WORK_INTAKE"
-
-
-def chat_work_intake_enabled() -> bool:
-    """Chat follow-up objectives become executable backlog items ONLY when the owner opts in explicitly.
-
-    Default OFF: a regex-classified chat message is prose, and approval is never inferred from prose.
-    Approved work comes from Notion (owner-set approval field) or the legacy first-objective path.
-    """
-    import os
-
-    return os.environ.get(CHAT_WORK_INTAKE_ENV, "").strip() == "1"
-
-
 MAX_OBJECTIVE_CHARS = 12_000
 MAX_TITLE_CHARS = 300
 _SAFE_TASK_ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")

@@ -76,9 +76,9 @@ Do you use another coding tool? Write to us at [contact@boussen.me](mailto:conta
 
 ![A conversation; the replies in this picture are test answers](../screenshots/conversation.png){ .dp-shot }
 
-**Your files are safe.** Every project starts **read-only**: the helpers can read it and talk about it, but they cannot
-change anything until you allow it. To let the Architect build something, press **Build this** under its plan. See
-[Your first project](../tutorials/first-project.md).
+**Your files are safe.** A folder of your own starts **read-only**: the helpers can read it and talk about it, but they
+cannot change anything until you allow it. To have something built, just say it, for example: *Make me a small word counter
+in Python.* See [Your first project](../tutorials/first-project.md).
 
 That is everything you need. Next, try [Your first project](../tutorials/first-project.md).
 

@@ -928,7 +928,7 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
               </button>
             </div>
             <p className="frg-foot">
-              Tell the {GUIDE} what you want. When the {ARCHITECT} answers with a plan, press “Build this” under it. You can change these choices later:{' '}
+              Tell the {GUIDE} what you want, once. The {ARCHITECT} thinks it through, builds it and tests it, and the chat says when it is finished. You can change these choices later:{' '}
               <button type="button" className="frg-link" onClick={() => finish(onOpenAccounts)}>
                 Connected accounts
               </button>

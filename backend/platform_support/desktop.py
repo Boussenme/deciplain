@@ -294,6 +294,23 @@ def desktop_session_available(environ: Optional[Mapping[str, str]] = None) -> bo
     return bool(env.get("WAYLAND_DISPLAY") or env.get("DISPLAY"))
 
 
+def open_folder(path: str | Path, *, launcher=subprocess.Popen) -> bool:
+    """Shows a folder in the system's file manager. Only a folder that exists is opened, never a file, so nothing is run."""
+    folder = Path(path)
+    if not folder.is_dir() or not desktop_session_available() or os.environ.get("LUNA_SOL_SUPPRESS_DESKTOP_DIALOG") == "1":
+        return False
+    plat = host_platform()
+    opener = "/usr/bin/open" if plat == MACOS else shutil.which("explorer.exe" if plat == WINDOWS else "xdg-open")
+    if not opener:
+        return False
+    try:
+        launcher([opener, str(folder.resolve())], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                 start_new_session=plat != WINDOWS)
+    except OSError:
+        return False
+    return True
+
+
 def open_url_default_browser(url: str) -> bool:
     """Opens a URL in the default browser (used only when no app-window browser exists)."""
     import webbrowser

@@ -2118,6 +2118,18 @@ class ProjectStateStore:
         finally:
             conn.close()
 
+    def list_verification_results(self, project_id: str) -> List[Dict[str, Any]]:
+        """Which task passed its tests, and how many, oldest first."""
+        conn = self._connect()
+        try:
+            rows = conn.execute(
+                "SELECT task_id, passed, test_passed_count, test_total_count FROM verification_results WHERE project_id = ? ORDER BY rowid ASC",
+                (project_id,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
+
     def verify_artifact_has_passing_verification(self, verification_id: str, artifact_id: str) -> Dict[str, Any]:
         """Mechanically asserts that artifact payload hash matches its passing verification record."""
         art = self.get_artifact_with_hash_check(artifact_id)
@@ -7948,6 +7960,23 @@ class ProjectStateStore:
         finally:
             conn.close()
 
+    def list_messages_with_metadata_key(
+        self, project_id: str, key: str, *, conversation_id: Optional[str] = None
+    ) -> List[Dict[str, Any]]:
+        """This project's messages whose metadata has `key`, oldest first."""
+        conn = self._connect()
+        try:
+            if not self._table_exists(conn, "conversation_messages"):
+                return []
+            rows = conn.execute(
+                "SELECT * FROM conversation_messages WHERE project_id = ? AND metadata_json LIKE ? "
+                "AND (? IS NULL OR conversation_id = ?) ORDER BY rowid ASC",
+                (project_id, f'%"{key}"%', conversation_id, conversation_id),
+            ).fetchall()
+            return [m for m in (self._decode_conversation_message(dict(r)) for r in rows) if key in m["metadata"]]
+        finally:
+            conn.close()
+
     def list_conversation_messages(
         self,
         conversation_id: str,
@@ -8106,6 +8135,32 @@ class ProjectStateStore:
             updated = conn.execute("SELECT * FROM stream_checkpoints WHERE stream_id = ?", (stream_id,)).fetchone()
             conn.execute("COMMIT;")
             return self._decode_stream_checkpoint(dict(updated))
+        except Exception:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK;")
+            raise
+        finally:
+            conn.close()
+
+    def clear_stream_checkpoint_text(self, stream_id: str) -> None:
+        """Takes back what one role already streamed, because the other role answers instead. Never touches a stopped stream."""
+        now = utc_now_iso()
+        conn = self._connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE;")
+            self._require_v2_schema_conn(conn)
+            changed = conn.execute(
+                "UPDATE stream_checkpoints SET accumulated_text = '', accumulated_bytes = 0, updated_at_utc = ? "
+                "WHERE stream_id = ? AND status = 'ACTIVE' AND ui_stop_requested = 0",
+                (now, stream_id),
+            ).rowcount
+            if changed:
+                conn.execute(
+                    "UPDATE conversation_messages SET content_text = '', updated_at_utc = ? WHERE status = 'STREAMING' "
+                    "AND message_id = (SELECT message_id FROM stream_checkpoints WHERE stream_id = ?)",
+                    (now, stream_id),
+                )
+            conn.execute("COMMIT;")
         except Exception:
             if conn.in_transaction:
                 conn.execute("ROLLBACK;")

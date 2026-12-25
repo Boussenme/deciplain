@@ -755,6 +755,19 @@ export const App: React.FC = () => {
     }
   }, []);
 
+  // The work of a chat reached another step: the status in the sidebar follows. The background service writes its own last
+  // word a moment later, so look again.
+  const handleWorkChanged = useCallback(
+    (projectId: string) => {
+      const look = () => {
+        if (activeProjectRef.current === projectId) void loadProjectSecondary(projectId);
+      };
+      look();
+      window.setTimeout(look, 6000);
+    },
+    [loadProjectSecondary]
+  );
+
   // Fast 2-request core load on opening a project (keeps chat-first startup snappy!)
   const loadProjectCore = useCallback(
     async (projectId: string) => {
@@ -880,6 +893,8 @@ export const App: React.FC = () => {
       writePrefLastConversation(selectedProjectId, selectedConversationId);
     }
   }, [session?.authenticated, selectedProjectId, selectedConversationId]);
+
+  const openNewProjectRef = useRef<(projectId: string) => void>(() => undefined);
 
   const loadConversationMessages = useCallback(async (projectId: string, conversationId: string) => {
     const fetchSeq = ++messagesFetchSeqRef.current;
@@ -1193,6 +1208,7 @@ export const App: React.FC = () => {
               if (m.status === 'CANCELLED_UI_ONLY') return m;
               return {
                 ...m,
+                content_text: '', // what the Guide had begun to say; the Architect answers instead
                 sender_role: 'sol',
                 sender_actor: `sol:${toModelId}`,
                 model_id: toModelId,
@@ -1264,6 +1280,16 @@ export const App: React.FC = () => {
           const targetConv = boundConv || ev.conversation_id || activeConversationRef.current;
           if (targetConv && targetConv === activeConversationRef.current) {
             void loadConversationMessages(boundProject, targetConv);
+          }
+        } else if (ev.event_type === 'CHAT_BUILD_STATE_CHANGED') {
+          const conv = ev.conversation_id || boundConv;
+          if (!conv || conv !== activeConversationRef.current) return;
+          const target = String(ev.payload?.target_project_id || '');
+          const age = Date.now() - Date.parse(ev.created_at_utc);
+          if (ev.payload?.status === 'MOVED' && target && target !== boundProject && age < 30_000) {
+            openNewProjectRef.current(target); // the work goes on there; an old event seen again changes nothing
+          } else {
+            void loadConversationMessages(boundProject, conv);
           }
         } else if (
           ['CONVERSATION_MESSAGE_CREATED', 'CONVERSATION_LIVE_DISABLED_NOTICE'].includes(ev.event_type)
@@ -1417,6 +1443,13 @@ export const App: React.FC = () => {
     },
     [loadProjects, selectProject]
   );
+
+  openNewProjectRef.current = (projectId: string) => {
+    void loadProjects().then(() => {
+      selectProject(projectId);
+      setActiveTab('workspace');
+    });
+  };
 
   const handleStartOpenFolder = useCallback(async () => {
     setPickingFolder(true);
@@ -2235,6 +2268,8 @@ export const App: React.FC = () => {
                 onOpenProviders={() => navigate('providers')}
                 onOpenAccounts={() => navigate('accounts')}
                 onOpenDecisions={() => navigate('decisions')}
+                onOpenProject={(id) => openNewProjectRef.current(id)}
+                onWorkChanged={handleWorkChanged}
                 stopHoldTriggerNonce={stopHoldTriggerNonce}
                 loadingProject={loadingProject}
                 loadingMessages={loadingMessages}

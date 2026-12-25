@@ -16,33 +16,55 @@ projects.
 Each project keeps its conversations. When you start a new conversation, Deciplain carries over your objective, the
 completed tasks, the approved decisions and the open questions, so you can change topic without losing track.
 
-## Build this
+## From one message to finished work
 
-A chat only talks and plans. To start the work, press **Build this** under the Architect's plan. One window shows:
+Say what you want, in your own words. For example: *Make me a small program that adds up my expenses.* You do not have to
+press anything else:
 
-- **What to build**: your own words, which you can change, and whether to follow the plan from the chat;
-- **Where files change**: the folders that may change, and nothing else;
-- **How the work is checked**: with your own tests, or, if the folder has no Python tests, with tests that the Architect
-  writes in a folder of their own (`checks/`). Tests of your own are the stronger check;
-- **Who writes the code**: the Architect, or a coding tool that you signed in to and leave ticked.
+1. **The Guide** hands your request to the Architect. The handoff note in the chat shows what it passed on.
+2. **The Architect** thinks it through and chooses a good way to do it.
+3. It makes a list of tasks, writes the code and runs the tests. When a test fails, it corrects the work and tries again.
+4. The chat says **Finished**, with what was made and where the files are.
 
-**Allow and start building** gives this project the permission to change those files and starts the work in the
-background. Until then nothing changes. The chat then shows how many tasks are done, and says so when it is finished or
-when it needs you.
+You can close the window meanwhile. If something needs you, the chat says what it is.
 
-Deciplain runs Python tests only. In a JavaScript project the project's own tests are not run.
+When a model stops answering, Deciplain switches it off in that project. The chat then offers to try it again or to choose
+another model. When the provider did not say whether a failed request cost money, look at your account there first, then
+press **I checked, go on**. Nothing is sent before that.
 
-If the Architect's model cannot write a task list that Deciplain can use, the chat says so. Small free models often have
-this problem: choose another model for the Architect and press **Build this** again.
+A question is only answered. *How does this work?* or *What would you change?* never starts work.
+
+### Where the work happens
+
+- **In a project that Deciplain made** (**New Project**), the work starts by itself.
+- **When the request is about something else** than the open project, Deciplain makes a new project for it and opens it.
+  Your open project is not changed.
+- **In a folder of your own** (**Open Folder**), Deciplain asks once before it changes files. Choose **Allow and start**.
+  The window shows which folders may change, how the work is checked and who writes the code. After that, work in this
+  folder starts by itself too.
+
+Coding tools that you installed and signed in to (Codex, Claude Code, Antigravity) may write the code in projects that
+Deciplain made, with your account. Without them, the Architect writes the code.
+
+### What it cannot do
+
+- **It does not search the internet.** The Architect uses what its model already knows.
+- **It runs Python tests only.** In a JavaScript project the project's own tests are not run.
+- **It does not publish, deploy or buy anything.**
+- **Small free models often cannot write a task list that Deciplain can use.** The chat then says so and offers to choose
+  another model.
+
+If the Architect only answered with a plan and you want it built, write *build it*, or press **Build this** under the plan.
 
 ## Permissions
 
-Every project starts **read-only**: the Guide and the Architect can read, talk and plan. Anything more is your
-decision, in **Settings → Project Controls → Permissions & Approvals**:
+A folder of your own starts **read-only**: the Guide and the Architect can read, talk and plan. A project that Deciplain
+made may be changed after your first request for work in it. You can see and change all this in **Settings → Project
+Controls → Permissions & Approvals**:
 
 - **Which models a project may use.** A permission names the approved model routes. Changing a role's provider or
   model later never widens an existing permission: a new route needs your approval.
-- **Scoped writes.** Optional: the permission to change files. **Build this** asks for it when it is needed. Coding
+- **Scoped writes.** Optional: the permission to change files. The chat asks for it when it is needed. Coding
   tools are not available on every system (see [Platform support](../reference/platform-support.md)); without them the
   Architect writes the code. Changes are limited to the paths you allow. A change is
   applied only after the project's own tests pass in an isolated copy.

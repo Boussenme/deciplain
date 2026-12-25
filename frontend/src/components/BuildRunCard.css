@@ -1,0 +1,27 @@
+/* What a chat message started, and how far it is. Quiet on purpose: only the current step moves. */
+.build-run {
+  margin: 10px 0 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md, 10px);
+  background: var(--bg-panel);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+.build-run p { margin: 0; }
+.build-run > * + *, .build-run > p + *, .build-run > * + p { margin-top: 10px; }
+.build-run-folder { align-items: center; margin: 4px 0 8px; }
+.build-run ol, .build-run ul { margin-bottom: 0; padding: 0; list-style: none; }
+.build-run-steps { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.build-run-steps li { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); }
+.build-run-steps .is-done { color: var(--text-secondary); }
+.build-run-steps .is-now { color: var(--text-primary); font-weight: 600; }
+.build-run-tasks li { display: flex; align-items: flex-start; gap: 8px; padding: 2px 0; color: var(--text-secondary); }
+.build-run-tasks svg { flex: none; margin-top: 4px; }
+.build-run-tasks .is-done { color: var(--text-muted); }
+.build-run-quiet { color: var(--text-muted); font-size: var(--fs-xs); }
+.build-run-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.build-run-error { color: var(--accent-red, #b42318); }
+.build-run-spin { animation: build-run-turn 1.6s linear infinite; }
+@keyframes build-run-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .build-run-spin { animation: none; } }

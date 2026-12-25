@@ -385,8 +385,8 @@ export const HelpGuideView: React.FC<HelpGuideViewProps> = ({
             {
               num: 3,
               done: hasPlan,
-              title: `Explain your goal naturally to ${ARCHITECT} in Chat`,
-              desc: `Describe what you want built, fixed, or analyzed. ${GUIDE} hands it to ${ARCHITECT}, who answers with a plan. Press “Build this” under the plan to start the work.`,
+              title: 'Say what you want in Chat',
+              desc: `Say it once, in your own words. ${GUIDE} hands it to ${ARCHITECT}, who thinks it through, builds it and tests it. The chat tells you when it is finished. In a folder of your own, you are asked once before files change.`,
               cta: 'Open Chat',
               onClick: () => onNavigate('workspace'),
             },

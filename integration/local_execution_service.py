@@ -37,6 +37,7 @@ import time
 import uuid
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from integration.chat_build import announce_finished_runs
 from integration.desktop_notifications import DesktopNotificationDispatcher
 from integration.external_agent_controller import redact_event_object
 from integration.live_project_auth import (
@@ -900,6 +901,13 @@ class LocalExecutionService:
             )
         return {"worker_id": self.worker_id, "lock": lock_meta, "stale_workers": stale_workers, "recovery": recovery}
 
+    def _announce_finished_runs(self) -> None:
+        """Says in the chat that the work it started is finished. A message that cannot be written never stops the work."""
+        try:
+            announce_finished_runs(self.store, self.config.project_id)
+        except Exception as exc:  # noqa: BLE001
+            self._emit_event("CHAT_ANNOUNCEMENT_FAILED", "WARNING", f"The closing chat message was not written: {type(exc).__name__}")
+
     def run_single_cycle(self) -> Dict[str, Any]:
         """Executes ONE governed service evaluation cycle (returns whether work ran or service should wait/stop)."""
         if not self._started:
@@ -990,6 +998,7 @@ class LocalExecutionService:
         # Gate 3: If all planned tasks are already COMPLETED, finalize & wait cleanly (zero duplicate execution!)
         # Work items are brought up to date first: a stop may have hit between finishing a task and recording it there.
         self.engine.reconcile_work_items(pid)
+        self._announce_finished_runs()
         unfinished = self.store.project_completion_blockers(pid)
         if unfinished and proj.get("status") == "COMPLETED_VERIFIED":
             self.store.update_project_status(pid, "WAITING_FOR_REMAINING_WORK")

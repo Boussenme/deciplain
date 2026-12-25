@@ -704,23 +704,6 @@ class NotionIntakeBacklogTests(unittest.TestCase):
         self.assertEqual(self.fake.writes(), [])
         self.assertEqual(int(self.store.get_project("pn")["plan_revision"]), 1)
 
-    def test_17_chat_work_intake_is_off_unless_explicitly_enabled(self) -> None:
-        import os
-        from unittest import mock
-
-        from integration.work_backlog import CHAT_WORK_INTAKE_ENV, chat_work_intake_enabled
-
-        with mock.patch.dict(os.environ, {}, clear=False):
-            os.environ.pop(CHAT_WORK_INTAKE_ENV, None)
-            self.assertFalse(chat_work_intake_enabled())
-        for val, expected in (("0", False), ("true", False), ("1", True)):
-            with mock.patch.dict(os.environ, {CHAT_WORK_INTAKE_ENV: val}):
-                self.assertEqual(chat_work_intake_enabled(), expected, val)
-        src = (Path(__file__).resolve().parents[1] / "backend" / "orchestrator_api.py").read_text(encoding="utf-8")
-        gate = src.index("not chat_work_intake_enabled()")
-        enqueue = src.index('source="chat"')
-        self.assertLess(gate, enqueue)  # the disabled branch precedes the only chat enqueue call
-
     def test_18_writeback_test_is_scoped_idempotent_and_reconciles_lost_responses(self) -> None:
         from integration.notion_integration import LostResponseTransport, run_writeback_test
 

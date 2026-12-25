@@ -65,6 +65,8 @@ import {
   TrustedDevicesListResponse,
   VerificationsResponse,
   WorkerStatusResponse,
+  BuildRun,
+  BuildRunState,
   BuildSetup,
   WorkspaceAccessPayload,
   WorkspaceAccessResponse,
@@ -893,15 +895,28 @@ export const orchestratorApi = {
   },
 
   /** Records exactly this text as confirmed work. The signed confirmation names its hash. */
-  async requestBuild(projectId: string, text: string): Promise<{ recorded_as: 'objective' | 'queued' | 'already_queued' }> {
+  async requestBuild(projectId: string, text: string, messageId: string): Promise<{ recorded_as: 'objective' | 'queued' | 'already_queued' }> {
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
     const sha = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
     const stepUp = await this.createSignedStepUpAssertion('approve_build_request', `${projectId}:${sha}`);
     return requestJson(`/projects/${encodeURIComponent(projectId)}/build-requests`, {
       method: 'POST',
       requireCsrf: true,
-      body: { text, step_up: stepUp },
+      body: { text, message_id: messageId, step_up: stepUp },
     });
+  },
+
+  async askModelsAgain(projectId: string, checkedRequests: string[] = []): Promise<{ answering: boolean; open_costs: string[] }> {
+    const stepUp = await this.createSignedStepUpAssertion('ask_models_again', [projectId, ...checkedRequests].join(':'));
+    return requestJson(`/projects/${encodeURIComponent(projectId)}/ask-models-again`, { method: 'POST', requireCsrf: true, body: { checked_requests: checkedRequests, step_up: stepUp } });
+  },
+
+  openProjectFolder(projectId: string): Promise<{ opened: boolean; folder: string }> {
+    return requestJson(`/projects/${encodeURIComponent(projectId)}/open-folder`, { method: 'POST', requireCsrf: true });
+  },
+
+  getBuildRun(projectId: string, messageId: string): Promise<{ run: BuildRun; state: BuildRunState }> {
+    return requestJson(`/projects/${encodeURIComponent(projectId)}/build-runs/${encodeURIComponent(messageId)}`);
   },
 
   startProjectWorker(

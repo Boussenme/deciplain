@@ -37,6 +37,7 @@ from urllib.parse import urlsplit
 
 from client.floodgate import FloodgateClient, redact_sensitive_text
 from config import BenchmarkConfig
+from integration.chat_build import ARCHITECT_BUILD_NOTE, GUIDE_WORK_NOTE, MUST_HAND_OVER_NOTE, PLANNER_NOTE
 from integration.role_names import ARCHITECT, GUIDE
 from integration.frozen_config import FrozenSystemConfig, RoleModelConfig
 from integration.live_project_auth import (
@@ -1177,8 +1178,14 @@ def build_workflow_prompts(*args: Any, **kwargs: Any) -> Tuple[str, str]:
 
     The note comes first and never changes, so every addition to a prompt stays a pure extension of it."""
     sys_p, usr_p = _build_workflow_prompts_core(*args, **kwargs)
-    if kwargs.get("role") == "sol" and kwargs.get("turn_type") == "conversation":
-        sys_p += BUILD_BUTTON_NOTE
+    turn = (kwargs.get("role"), kwargs.get("turn_type"))
+    asks_for_work = bool((kwargs.get("prompt_payload") or {}).get("owner_work_request"))
+    if turn == ("sol", "conversation"):
+        sys_p += ARCHITECT_BUILD_NOTE if asks_for_work else BUILD_BUTTON_NOTE
+    elif turn == ("luna", "conversation"):
+        sys_p += GUIDE_WORK_NOTE + (MUST_HAND_OVER_NOTE if asks_for_work else "")
+    elif turn == ("sol", "plan") or turn == ("sol", "plan_correction"):
+        sys_p += PLANNER_NOTE
     return DISPLAY_NAME_NOTE + sys_p, usr_p
 
 
@@ -1438,6 +1445,21 @@ def validate_live_model_output(
         if f'"{flag}": true' in lower or f"{flag}=true" in lower:
             return False, f"MODEL_SELF_AUTHORIZATION_BLOCKED:{flag}"
     return True, "ok"
+
+
+# The engine checks the form of these answers itself and has a safe way on: an unusable plan is asked for again a limited
+# number of times, an unusable review approves nothing, and an unusable assessment changes nothing that the tests decided.
+_FORM_CHECKED_BY_ENGINE = ("plan", "plan_correction", "sol_review", "post_execution_eval", "recovery_probe")
+
+
+def check_live_answer(*, role: str, turn_type: str, response_text: str, review_mode: bool = False) -> Tuple[bool, str]:
+    """validate_live_model_output, except that a wrong form alone does not count as a model that stopped working.
+
+    An empty answer and an answer that gives itself permissions are still refused."""
+    ok, why = validate_live_model_output(role=role, turn_type=turn_type, response_text=response_text, review_mode=review_mode)
+    if not ok and turn_type in _FORM_CHECKED_BY_ENGINE and why != "EMPTY_MODEL_OUTPUT" and not why.startswith("MODEL_SELF_AUTHORIZATION_BLOCKED"):
+        return True, why
+    return ok, why
 
 
 def _sanitize_diagnostics_tree(obj: Any, *, api_key: str) -> Any:
@@ -2423,7 +2445,7 @@ class LiveFloodgateWorkflowTransport:
             else None
         )
         if completed_ok:
-            val_ok, val_reason = validate_live_model_output(
+            val_ok, val_reason = check_live_answer(
                 role=role,
                 turn_type=turn_type,
                 response_text=run_rec.response_text or "",

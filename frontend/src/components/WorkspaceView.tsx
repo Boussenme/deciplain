@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { OrchestratorApiError, orchestratorApi } from '../orchestratorApi';
 import {
+  BuildRun,
   ConversationMessageRecord,
   ConversationRecord,
   CredentialsStatusResponse,
@@ -49,7 +50,7 @@ import { AccessibleModal } from './AccessibleModal';
 import { CopyableCommandBlock } from './CopyableCommandBlock';
 import { OnboardingModalMode } from './ProjectOnboardingModal';
 import { BuildDialog } from './BuildDialog';
-import { BuildProgress, StartedBuild } from './BuildProgress';
+import { BuildRunCard, ModelOffCard, OpenFolderButton } from './BuildRunCard';
 import { findNotionLink, NotionApprovalDialog } from './NotionApprovalDialog';
 import { addressesSolExplicitly, describeAiAccess, describeMessageRoute, ROLE_COPY } from '../projectState';
 import './WorkspaceDesk.css';
@@ -113,6 +114,8 @@ interface WorkspaceViewProps {
   onNavigateTab: (tab: 'workspace' | 'projects' | 'tasks' | 'governance' | 'guide' | 'archive') => void;
   onOpenModelSetup?: () => void;
   onOpenProviders?: () => void;
+  onOpenProject: (projectId: string) => void;
+  onWorkChanged: (projectId: string) => void;
   onOpenAccounts?: () => void;
   onOpenDecisions?: () => void;
   stopHoldTriggerNonce: number;
@@ -341,6 +344,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   onNavigateTab,
   onOpenModelSetup,
   onOpenProviders,
+  onOpenProject,
+  onWorkChanged,
   onOpenAccounts,
   onOpenDecisions,
   stopHoldTriggerNonce,
@@ -488,8 +493,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   const timelineRef = useRef<HTMLDivElement | null>(null);
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
   const [notionApprovalOpen, setNotionApprovalOpen] = useState(false);
-  const [startedBuild, setStartedBuild] = useState<StartedBuild | null>(null);
-  const [buildFrom, setBuildFrom] = useState<{ text: string; plan: string } | null>(null);
+  const [buildFrom, setBuildFrom] = useState<{ text: string; plan: string; messageId: string } | null>(null);
   const isNearBottomRef = useRef<boolean>(true);
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
 
@@ -737,6 +741,12 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     return words <= 1 ? `${ARCHITECT}, please answer this: ${text}` : `${ARCHITECT}, ${text}`;
   };
 
+  const openBuildDialog = (m: ConversationMessageRecord) => {
+    const request = (m.metadata?.work_request as { text?: string } | undefined)?.text;
+    const before = [...visibleMessages].reverse().find((x) => x.sender_role.toLowerCase() === 'owner' && x.seq < m.seq);
+    setBuildFrom({ text: request || before?.content_text.trim() || '', plan: m.content_text, messageId: m.message_id });
+  };
+
   const handleSendMessage = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const typed = composerText.trim();
@@ -845,9 +855,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
         setActionSuccess(
           `The project is now on hold: no new work is scheduled until ${ARCHITECT} re-plans and you release the hold. Chat stays available.`
         );
-        void onRefreshOverviewOnly(selectedProjectId);
-      } else if (postRes.worker_wakeup?.started) {
-        setActionSuccess('Background work started on your objective. Closing this window will not stop it.');
         void onRefreshOverviewOnly(selectedProjectId);
       }
     } catch (err: unknown) {
@@ -1429,15 +1436,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
               </div>
             )}
 
-            {startedBuild && startedBuild.projectId === selectedProjectId && (
-              <BuildProgress
-                build={startedBuild}
-                onDismiss={() => setStartedBuild(null)}
-                onOpen={(target) => (target === 'providers' ? onOpenProviders?.() : target === 'tasks' ? onNavigateTab('tasks') : onOpenDecisions?.())}
-                onFinished={() => void onRefreshAll()}
-              />
-            )}
-
             {actionSuccess && (
               <div className="banner banner-success" role="status">
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
@@ -1782,6 +1780,14 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                               ) : null}
                             </div>
                           </div>
+                        ) : String(m.metadata?.reason || '').endsWith('_UNAVAILABLE_NO_QUALIFIED_FALLBACK') ? (
+                          <ModelOffCard
+                            projectId={m.project_id}
+                            role={m.metadata?.blocked_role === 'luna' ? GUIDE : ARCHITECT}
+                            busy={isGenerating}
+                            onAnswering={() => void sendContent('Please try again.', { restoreDraft: null })}
+                            onOpenProviders={onOpenProviders}
+                          />
                         ) : (
                           <SafeContentRenderer content={m.content_text} />
                         )}
@@ -1832,6 +1838,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                   ]
                     .filter(Boolean)
                     .join('\n');
+                  const buildRun = (m.metadata?.build_run as BuildRun | undefined) ?? null;
                   const handoffBrief =
                     isLunaSolCollab && typeof handoffEvidence?.handoff_brief === 'string' && handoffEvidence.handoff_brief.trim()
                       ? withPublicNames(handoffEvidence.handoff_brief.trim())
@@ -1958,18 +1965,28 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                           </div>
                         )}
 
-                        {isSol && !isStreamingMsg && m.message_id === latestAssistantId && m.status === 'COMPLETED' && m.content_text.trim() && (
+                        {buildRun && !isStreamingMsg && (
+                          <BuildRunCard
+                            run={buildRun}
+                            messageId={m.message_id}
+                            busy={isGenerating}
+                            onOpenProject={onOpenProject}
+                            onAllow={() => openBuildDialog(m)}
+                            onTryAgain={() => void sendContent('Please try again.', { restoreDraft: null })}
+                            onWorkChanged={onWorkChanged}
+                            onOpen={(target) => (target === 'providers' ? onOpenProviders?.() : target === 'decisions' ? onOpenDecisions?.() : onNavigateTab(target))}
+                          />
+                        )}
+
+                        {Boolean(m.metadata?.finished_run_of) && <OpenFolderButton projectId={m.project_id} />}
+
+                        {isSol && !buildRun && !m.metadata?.work_request && !m.metadata?.finished_run_of && !isStreamingMsg && m.message_id === latestAssistantId && m.status === 'COMPLETED' && m.content_text.trim() && (
                           <div style={{ margin: '4px 0 6px' }}>
                             <button
                               type="button"
                               className="btn btn-secondary btn-sm"
                               disabled={isGenerating}
-                              onClick={() =>
-                                setBuildFrom({
-                                  text: [...visibleMessages].reverse().find((x) => x.sender_role.toLowerCase() === 'owner' && x.seq < m.seq)?.content_text.trim() || '',
-                                  plan: m.content_text,
-                                })
-                              }
+                              onClick={() => openBuildDialog(m)}
                               data-testid="build-this-btn"
                             >
                               <Hammer size={13} aria-hidden="true" />
@@ -2529,11 +2546,11 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           projectId={selectedProjectId}
           initialText={buildFrom.text}
           planText={buildFrom.plan}
+          messageId={buildFrom.messageId}
           onClose={() => setBuildFrom(null)}
-          onStarted={(build) => {
+          onStarted={() => {
             setActionError(null);
             setActionSuccess(null);
-            setStartedBuild(build);
             void onRefreshAll();
           }}
           onOpenProviders={() => onOpenProviders?.()}

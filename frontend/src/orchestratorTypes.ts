@@ -199,6 +199,27 @@ export interface CreateProjectPolicyPayload {
   operator_proof?: OperatorProofPayload | null;
 }
 
+/** What the Architect's message started. Kept in the message (metadata.build_run), so it survives a restart. */
+export interface BuildRun {
+  status: 'STARTED' | 'FINISHED' | 'MOVED' | 'NEEDS_PERMISSION' | 'NOT_STARTED' | 'REPLACED';
+  project_id: string;
+  conversation_id: string;
+  project_label?: string;
+  tools?: string[];
+  error?: string;
+  final?: BuildRunState;
+}
+
+export interface BuildRunState {
+  phase:
+    | 'PLANNING' | 'WAITING_TURN' | 'BUILDING' | 'NEEDS_ANSWER' | 'FINISHED' | 'PLAN_FAILED' | 'COST_UNKNOWN' | 'GAVE_UP' | 'NO_MODEL' | 'NOT_RUNNING'
+    | 'PAUSED' | 'STOPPED' | 'ON_HOLD' | 'WITHDRAWN';
+  done: number;
+  total: number;
+  tasks: { task_id: string; title: string; status: string }[];
+  verified?: boolean;
+}
+
 /** What "Build this" would need in a project. Reading it changes nothing. */
 export interface BuildSetup {
   project_id: string;

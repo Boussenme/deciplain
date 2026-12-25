@@ -963,6 +963,8 @@ def select_conversation_role_route(
     has_pending_decisions: bool = False,
     recent_messages: Optional[Sequence[Dict[str, Any]]] = None,
     linked_task_id: Optional[str] = None,
+    work_requested: bool = False,
+    guide_available: bool = True,
 ) -> Dict[str, Any]:
     """Context-aware role orchestration between Luna (Communication Bridge) and Sol (Principal Intelligence).
 
@@ -978,6 +980,24 @@ def select_conversation_role_route(
     """
     text = (owner_message or "").strip()
     intent_name = str(conv_intent.get("intent") or "discussion")
+
+    # 0. The owner wants something made or changed: the Guide writes the handoff note, the Architect takes it from there.
+    if work_requested and (_EXPLICIT_SOL_DIRECTIVE_RE.search(text) or not guide_available):
+        return {
+            "initial_role": "sol",
+            "routing_path": "direct_sol_local_handoff",
+            "routing_reason": f"Request for work goes straight to {ARCHITECT}.",
+            "lightweight_context": False,
+            "escalate_capable": False,
+        }
+    if work_requested:
+        return {
+            "initial_role": "luna",
+            "routing_path": "direct_luna",
+            "routing_reason": f"Request for work: {GUIDE} passes it to {ARCHITECT} with a note.",
+            "lightweight_context": True,
+            "escalate_capable": True,
+        }
 
     # 1. Ordinary greetings & conversational check-ins -> Luna directly with lightweight context
     if bool(conv_intent.get("is_greeting")) or is_ordinary_greeting_or_smalltalk(text):

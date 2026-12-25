@@ -4,7 +4,7 @@ import { orchestratorApi } from '../orchestratorApi';
 import type { AccountKind, AccountsOverview, BuildSetup } from '../orchestratorTypes';
 import { ARCHITECT } from '../roleNames';
 import { AccessibleModal } from './AccessibleModal';
-import type { StartedBuild } from './BuildProgress';
+import { stopWaitingWork } from './BuildRunCard';
 import { NO_TOOLS_NEEDED, readyTools } from './CodingTools';
 import './NotionApprovalDialog.css';
 
@@ -26,35 +26,18 @@ const STAGE_TEXT: Record<Stage, string> = {
   start: 'Starting…',
 };
 
-const pause = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
-
-/** Background work keeps the model and coding tools it was started with. When it is only waiting, it is started again, so
- *  what was chosen since then counts. A running task is never interrupted. Returns the tasks that exist now. */
-async function restartWaitingWork(projectId: string): Promise<string[]> {
-  let w = await orchestratorApi.getWorker(projectId);
-  const known = w.tasks_summary.map((t) => String(t.task_id));
-  const waiting = ['SAFE_STOPPED', 'COMPLETED_VERIFIED', 'WAITING_FOR_EVENT'].includes(String(w.latest_worker?.status || '')) && !w.latest_worker?.current_task_id;
-  if (w.service_running && waiting) {
-    await orchestratorApi.controlProjectWorker(projectId, 'stop');
-    for (let i = 0; i < 30 && w.service_running; i += 1) {
-      await pause(500);
-      w = await orchestratorApi.getWorker(projectId);
-    }
-  }
-  return known;
-}
-
 interface Props {
   projectId: string;
   initialText: string;
   planText: string;
+  messageId: string;
   onClose: () => void;
-  onStarted: (build: StartedBuild) => void;
+  onStarted: () => void;
   onOpenProviders: () => void;
   onOpenAccounts: () => void;
 }
 
-export const BuildDialog: React.FC<Props> = ({ projectId, initialText, planText, onClose, onStarted, onOpenProviders, onOpenAccounts }) => {
+export const BuildDialog: React.FC<Props> = ({ projectId, initialText, planText, messageId, onClose, onStarted, onOpenProviders, onOpenAccounts }) => {
   const [setup, setSetup] = useState<BuildSetup | null>(null);
   const [accounts, setAccounts] = useState<AccountsOverview | null>(null);
   const [text, setText] = useState(initialText);
@@ -137,22 +120,18 @@ export const BuildDialog: React.FC<Props> = ({ projectId, initialText, planText,
         });
       }
       setStage('request');
-      const knownTasks = await restartWaitingWork(projectId);
-      const res = await orchestratorApi.requestBuild(projectId, fullText);
+      await stopWaitingWork(projectId);
+      await orchestratorApi.requestBuild(projectId, fullText, messageId);
       recorded = true;
       setStage('start');
-      const started = await orchestratorApi.startProjectWorker(projectId, {
+      await orchestratorApi.startProjectWorker(projectId, {
         mode: 'live',
         external_agent: agents[0] || 'none',
         external_agent_fallback: agents.slice(1),
         auto_handoff: agents.length > 1,
         step_up: await orchestratorApi.createSignedStepUpAssertion('worker_start', projectId),
       });
-      onStarted({
-        projectId,
-        knownTasks: res.recorded_as === 'already_queued' ? [] : knownTasks,
-        note: started.already_running ? 'Other work is running now; this comes after it, with the models and coding tools that work was started with.' : '',
-      });
+      onStarted();
       onClose();
     } catch (e) {
       if (!open.current) return;

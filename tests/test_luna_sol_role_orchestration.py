@@ -473,7 +473,6 @@ class TestLunaSolIntelligentRoleOrchestration(unittest.TestCase):
                 "Analyze the architecture deeply",
                 "Investigate a complex backend bug",
                 "Design a reliable implementation plan",
-                "Implement and verify a complex feature",
             ]
             for prompt in sol_prompts:
                 before = len(transport.calls)

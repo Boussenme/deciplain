@@ -44,15 +44,19 @@ Open **Settings → Project Controls**:
 - **Pause**, **Stop**, **Suspend AI access** and **Revoke** are explained in
   [Projects and permissions](../guide/projects.md#pause-stop-suspend-and-revoke).
 
-## 6. Let the Architect build it (optional)
+## 6. Have something built (optional)
 
-1. Press **Build this** under the Architect's plan.
-2. Read the window: what is built, which folders may change, and how the work is checked.
-3. Choose **Allow and start building**.
+1. Write what you want, for example: *Add an `--output` option, with tests.*
+2. The Guide hands it to the Architect. Because this is a folder of your own, Deciplain asks once: choose **Allow and
+   start**.
+3. Read the window: what is built, which folders may change, and how the work is checked. Then choose **Allow and start
+   building**.
 
-The chat shows how many tasks are done. **See the tasks** opens every step with its changes and tests. Each change is
-tried in a sandbox first and is applied only after the tests pass. You can stop at any time in **Settings → Project
-Controls**.
+That is all. The chat shows each step and says when the work is **finished**. The next request in this folder starts
+without a question. In a **New Project** there is no question at all.
+
+Each change is tried in a sandbox first and is applied only after the tests pass. You can stop at any time in **Settings →
+Project Controls**.
 
 You need no coding tool for this. If you use Codex, Claude Code or Antigravity on Linux, sign in under
 [Connected accounts](../guide/connected-accounts.md) first; the window then offers them.
