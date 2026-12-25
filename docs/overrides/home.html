@@ -12,7 +12,7 @@
 
   <div class="dp-hero dp-band">
     <div class="dp-say">
-      {% if rel and rel.version %}<p class="dp-pill"><i></i><a href="{{ rel.url }}">{{ rel.version }} · early version</a></p>{% endif %}
+      {% if rel and rel.version %}<p class="dp-pill"><i></i><a href="{{ rel.url }}">early version</a></p>{% endif %}
       <h1><span>The <em class="dp-guide">Guide</em> talks.</span><span>The <em class="dp-architect">Architect</em> plans.</span><span>Your tests decide.</span></h1>
       <p class="dp-lead">A free app for your computer. Say what you want in your code project: the Guide talks with you, the Architect plans the work. You choose the AI, and your files change only when you allow it.</p>
       <div class="dp-cta">
@@ -36,30 +36,31 @@
 <u>$</u> tar -xzf deciplain-{{ version | e }}.tar.gz
 <u>$</u> cd deciplain-{{ version | e }}
 <u>$</u> ./install.sh</pre>
-<pre data-pane="windows" hidden><i># Windows 10 and 11, experimental</i>
-<u>1</u> Download the installer
-<u>2</u> Open it. If Windows warns you, click
-  "More info", check the file name,
-  then "Run anyway"
-<u>3</u> Click through to "Finish"
-
-<i># nothing else to install</i></pre>
-<pre data-pane="mac" hidden><i># macOS 11 or later, experimental</i>
-<u>1</u> Download the file for your Mac
-<u>2</u> Drag Deciplain to Applications
-<u>3</u> First open: System Settings,
-  Privacy &amp; Security, "Open Anyway"
-
-<i># needs Chrome, Edge or Firefox</i></pre>
+        <div class="dp-steps" data-pane="windows" hidden>
+          <ol>
+            <li>Click <b>Download for Windows</b>.</li>
+            <li>Open the file. Windows warns about new apps: click <b>More info</b>, then <b>Run anyway</b>.</li>
+            <li>Click <b>Next</b> until it is finished.</li>
+          </ol>
+          <p>For Windows 10 and 11. Nothing else to install. <a href="{{ 'install/windows/' | url }}">All steps with pictures</a></p>
+        </div>
+        <div class="dp-steps" data-pane="mac" hidden>
+          <ol>
+            <li>Download the file for your Mac and open it.</li>
+            <li>Drag <b>Deciplain</b> onto <b>Applications</b>.</li>
+            <li>The first time, your Mac asks you to allow it in <b>System Settings</b>, <b>Privacy &amp; Security</b>.</li>
+          </ol>
+          <p>For macOS 11 or newer, with Chrome, Edge or Firefox. <a href="{{ 'install/macos/' | url }}">All steps</a></p>
+        </div>
       </div>
     </div>
   </div>
 
   <div class="dp-facts dp-band">
-    <div><b>Free</b><span>Apache 2.0, open source</span></div>
-    <div><b>19 + 4</b><span>online providers and local servers</span></div>
-    <div><b>0</b><span>accounts and telemetry</span></div>
-    <div><b>3</b><span>systems: Linux, and Windows and macOS as experiments</span></div>
+    <div><b>Free</b><span>open source: anyone can read the code</span></div>
+    <div><b>Your AI</b><span>19 online services, or an AI on your own computer</span></div>
+    <div><b>Private</b><span>no account and no tracking</span></div>
+    <div><b>3 systems</b><span>Windows, Mac and Linux; Linux is the most tested</span></div>
   </div>
 
   <section class="dp-band dp-pad">
@@ -144,13 +145,13 @@
       <tr><th>system</th><th>status</th><th>what you get</th><th>download</th></tr>
       {% set files = rel.files if rel and rel.files else {} %}
       <tr><td>Linux x86-64</td><td><span class="dp-status dp-ready">early version</span></td><td>Everything, including coding agents in a bubblewrap sandbox.</td>
-        <td>{% if files.linux %}<a href="{{ files.linux.url }}">.tar.gz</a> <small>{{ files.linux.size }}</small>{% else %}<a href="{{ 'download/' | url }}">download</a>{% endif %}</td></tr>
-      <tr><td>Windows 10, 11</td><td><span class="dp-status">experimental</span></td><td>Chat, planning, sandboxed changes. No coding agents. Unsigned installer.</td>
-        <td>{% if files.windows %}<a href="{{ files.windows.url }}">setup.exe</a> <small>{{ files.windows.size }}</small>{% else %}<a href="{{ 'download/' | url }}">download</a>{% endif %}</td></tr>
+        <td>{% if files.linux %}<a href="{{ 'install/linux/' | url }}">Download</a> <small>{{ files.linux.size }}</small>{% else %}<a href="{{ 'download/' | url }}">download</a>{% endif %}</td></tr>
+      <tr><td>Windows 10, 11</td><td><span class="dp-status">experimental</span></td><td>Chat, planning, sandboxed changes. No coding agents. Windows shows a warning the first time.</td>
+        <td>{% if files.windows %}<a href="{{ 'install/windows/' | url }}">Download</a> <small>{{ files.windows.size }}</small>{% else %}<a href="{{ 'download/' | url }}">download</a>{% endif %}</td></tr>
       <tr><td>macOS 11+</td><td><span class="dp-status">experimental</span></td><td>As Windows, plus coding agents as an experiment. Not checked on a real Mac.</td>
-        <td>{% if files.mac_arm and files.mac_intel %}<a href="{{ files.mac_arm.url }}">Apple Silicon</a> <small>{{ files.mac_arm.size }}</small><br><a href="{{ files.mac_intel.url }}">Intel</a> <small>{{ files.mac_intel.size }}</small>{% else %}<a href="{{ 'download/' | url }}">download</a>{% endif %}</td></tr>
+        <td>{% if files.mac_arm and files.mac_intel %}<a href="{{ 'install/macos/' | url }}">Download</a> <small>{{ files.mac_arm.size }}</small>{% else %}<a href="{{ 'download/' | url }}">download</a>{% endif %}</td></tr>
     </table>
-    <p class="dp-note"><a href="{{ 'download/' | url }}">How to check a download</a> · <a href="{{ 'reference/platform-support/' | url }}">What has been verified where</a></p>
+    <p class="dp-note"><a href="{{ 'download/' | url }}">Is it safe?</a> · <a href="{{ 'reference/platform-support/' | url }}">What has been verified where</a></p>
   </section>
 
   <section class="dp-band dp-pad">

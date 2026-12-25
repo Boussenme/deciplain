@@ -3,16 +3,18 @@
 You need **macOS 11 or later** and one of these browsers: Chrome, Edge, Brave, Chromium, Vivaldi or Firefox. Safari alone
 is not enough, because Deciplain cannot open its window with it.
 
-!!! warning "This version is new"
-    The Mac version passes our automatic checks, but nobody has confirmed it on a real Mac yet. You may meet problems.
+This is an early version. It passes our automatic checks, but nobody has confirmed it on a real Mac yet, so you may meet
+problems.
 
 ## Install
 
 1. **Find out which Mac you have.** Click the Apple menu at the top left, then **About This Mac**. It shows "Chip: Apple
    M…" or "Processor: Intel".
 2. **Download the file for your Mac:**
-    - Apple chip: [`Deciplain-<version>-macos-arm64-experimental.dmg`](https://github.com/Boussenme/deciplain/releases/download/v<version>/Deciplain-<version>-macos-arm64-experimental.dmg)
-    - Intel: [`Deciplain-<version>-macos-x86_64-experimental.dmg`](https://github.com/Boussenme/deciplain/releases/download/v<version>/Deciplain-<version>-macos-x86_64-experimental.dmg)
+
+    [Mac with an Apple chip](https://github.com/Boussenme/deciplain/releases/download/v<version>/Deciplain-<version>-macos-arm64-experimental.dmg){ .dp-get }
+    [Mac with an Intel processor](https://github.com/Boussenme/deciplain/releases/download/v<version>/Deciplain-<version>-macos-x86_64-experimental.dmg){ .dp-get }
+
 3. **Open the file.** It is in your **Downloads** folder. A window opens: drag **Deciplain** onto **Applications**.
 4. **Open Deciplain** from your Applications folder. The first time, your Mac blocks it, because the app is not signed with
    Apple yet. Close the message.
@@ -29,7 +31,7 @@ who want the details.
 ## Good to know
 
 - **Check the file:** you do not have to, but you can
-  [make sure the download is the file we published](../download.md#check-the-download).
+  [make sure the download is the file we published](files-and-checks.md#check-the-download).
 - **Nothing else to install.** Deciplain brings its own copy of Python. You do not need Homebrew or Xcode.
 - **What works:** conversation, planning, projects and AI providers. Code written by an AI is checked in a macOS sandbox.
   Coding agents are an experiment: no run with a signed-in agent has been tested yet. See

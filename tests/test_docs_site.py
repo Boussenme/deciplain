@@ -46,8 +46,9 @@ class DocsSiteTests(unittest.TestCase):
         for copy, source in ASSET_SOURCES.items():
             self.assertEqual((self.docs / "assets" / copy).read_bytes(), (brand / source).read_bytes(), copy)
 
-    def test_download_page_has_the_release_marker(self):
-        self.assertIn("<!-- RELEASE-DOWNLOADS -->", (self.docs / "download.md").read_text(encoding="utf-8"))
+    def test_files_page_has_the_release_marker_and_download_page_links_to_it(self):
+        self.assertIn("<!-- RELEASE-DOWNLOADS -->", (self.docs / "install" / "files-and-checks.md").read_text(encoding="utf-8"))
+        self.assertIn("install/files-and-checks.md", (self.docs / "download.md").read_text(encoding="utf-8"))
 
     def test_download_table_links_only_to_github_releases(self):
         spec = importlib.util.spec_from_file_location("releases_hook", self.docs / "hooks" / "releases.py")

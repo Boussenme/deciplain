@@ -71,7 +71,7 @@ The rest of this page is only for people who want the details.
   [`deciplain-<version>.tar.gz`](https://github.com/Boussenme/deciplain/releases/download/v<version>/deciplain-<version>.tar.gz),
   open a terminal in your downloads folder and run the last three lines of step 2.
 - **Check the file:** you do not have to, but you can
-  [make sure the download is the file we published](../download.md#check-the-download).
+  [make sure the download is the file we published](files-and-checks.md#check-the-download).
 - **What step 1 installs:** Python 3.11 or newer, access to your system's password store, bubblewrap (the sandbox that
   keeps AI-written code away from your files), git and wget.
 - **Browser:** Deciplain opens its window with Chrome, Chromium, Brave, Edge, Vivaldi or Firefox.

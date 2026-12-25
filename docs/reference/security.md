@@ -89,4 +89,4 @@ profile folder rather than your Keychain (not yet tested with a real account), a
 
 The Windows installer and the macOS app are not code-signed yet. No paid certificate or Apple Developer ID is used.
 Download them only from the official GitHub Releases page, and compare their SHA-256 checksums with `SHA256SUMS.txt`,
-as shown on [Download](../download.md#check-the-download).
+as shown on [All files and checks](../install/files-and-checks.md#check-the-download).

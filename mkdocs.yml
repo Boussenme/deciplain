@@ -106,6 +106,7 @@ nav:
       - Privacy and security: reference/security.md
       - Sandboxes: reference/sandboxes.md
       - Platform support: reference/platform-support.md
+      - All files and checks: install/files-and-checks.md
       - Troubleshooting: troubleshooting.md
   - Project:
       - Changelog: project/changelog.md

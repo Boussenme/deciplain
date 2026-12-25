@@ -2,18 +2,21 @@
 
 You need **Windows 10 or Windows 11**, 64-bit. Most computers have this. There is nothing else to install.
 
-!!! warning "This version is new"
-    The Windows version passes our automatic checks, but it has had little testing on real computers. You may meet
-    problems.
+This is an early version. It passes our automatic checks, but few people have used it so far, so you may meet problems.
 
 ## Install
 
-1. **Download this file:**
-   [`Deciplain-<version>-windows-x64-experimental-setup.exe`](https://github.com/Boussenme/deciplain/releases/download/v<version>/Deciplain-<version>-windows-x64-experimental-setup.exe).
-   Nothing seems to happen? [Your browser may be holding the file](#nothing-happens-when-i-click-download).
-2. **Open the file.** It is in your **Downloads** folder, unless you chose another place.
-3. **A blue window appears: "Windows protected your PC".** This is normal, because our installer is not signed yet. Click
-   the small words **More info**. Check that the file name is the one above, then click **Run anyway**.
+1. **Download Deciplain:**
+
+    [Download for Windows](https://github.com/Boussenme/deciplain/releases/download/v<version>/Deciplain-<version>-windows-x64-experimental-setup.exe){ .dp-get }
+
+    Nothing seems to happen? [Your browser may be holding the file](#nothing-happens-when-i-click-download).
+
+2. **Open the file.** It is in your **Downloads** folder, unless you chose another place. Its name starts with
+   **Deciplain** and ends with **setup**.
+3. **A blue window appears: "Windows protected your PC".** It means that Windows does not know this new app
+   yet, not that it found a virus. Click the small words **More info**. Check that the name starts with **Deciplain**,
+   then click **Run anyway**.
 
     ![The blue window. The words "More info" are under the text; the only button is "Don't run".](../assets/windows/blue-window.png){ width="360" }
 
@@ -70,7 +73,7 @@ The rest of this page is only for people who want the details.
 ## Good to know
 
 - **Check the file:** you do not have to, but you can
-  [make sure the download is the file we published](../download.md#check-the-download).
+  [make sure the download is the file we published](files-and-checks.md#check-the-download).
 - **Exact versions:** Windows 10 version 1809 or later, or Windows 11, on a 64-bit Intel or AMD processor.
 - **No administrator rights** are needed. Deciplain is installed for your user only and brings its own copy of Python.
 - **The window** uses Microsoft Edge WebView2, which is part of Windows 11 and normally present on Windows 10. Without it,

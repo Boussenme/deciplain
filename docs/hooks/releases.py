@@ -1,6 +1,6 @@
 """MkDocs hook: fills the download table from GitHub Releases when the site is built.
 
-The Download page contains the marker <!-- RELEASE-DOWNLOADS -->. At build time it is replaced with the files of the
+The page "All files and checks" contains the marker <!-- RELEASE-DOWNLOADS -->. At build time it is replaced with the files of the
 newest published release (prereleases included, drafts never), each linked directly to GitHub Releases. The website
 hosts no files of its own. Without network access, or before the first release, the page links to the Releases page.
 

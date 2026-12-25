@@ -26,7 +26,7 @@ in an issue.
 
 **"Windows protected your PC" (SmartScreen)**: the installer is not code-signed yet. Choose **More info**, check the
 file name, then **Run anyway**. Download only from the official GitHub Releases page, and
-[compare the checksum](download.md#check-the-download).
+[compare the checksum](install/files-and-checks.md#check-the-download).
 
 **Deciplain opens in a browser instead of its own window**: the Microsoft Edge WebView2 Runtime is missing or could
 not start. Run **Deciplain diagnostics** to see which. The runtime is a free download from Microsoft ("Evergreen

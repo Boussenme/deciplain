@@ -96,6 +96,15 @@ code, kbd, pre { font-family: var(--md-code-font-family); }
 .md-nav__link--active, .md-nav__item .md-nav__link--active { color: var(--ink); font-weight: 650; }
 .md-nav--primary .md-nav__item .md-nav__link--active { color: var(--ink); }
 
+/* ---- download buttons ---- */
+.md-typeset a.dp-get { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; margin: 4px 8px 4px 0; padding: 0 22px; border-radius: 8px; background: var(--btn); color: var(--btn-ink); font-weight: 650; text-decoration: none; }
+.md-typeset a.dp-get:hover { opacity: 0.9; color: var(--btn-ink); }
+.md-typeset .dp-choose > p { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 20px 0; }
+.md-typeset a.dp-pick { display: block; border: 1px solid var(--line); border-radius: 12px; background: var(--plane); padding: 20px; color: var(--soft); font-size: 15px; line-height: 1.45; text-decoration: none; }
+.md-typeset a.dp-pick strong { display: block; color: var(--ink); font-size: 21px; margin-bottom: 4px; }
+.md-typeset a.dp-pick:hover { border-color: var(--soft); }
+@media (max-width: 640px) { .md-typeset .dp-choose > p { grid-template-columns: 1fr; } }
+
 /* ---- the GitHub card (the theme's repository box, with its stars and forks) ---- */
 .dp-repo .md-source { display: inline-flex; align-items: center; gap: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--plane); padding: 8px 20px 8px 14px; font-size: 15px; line-height: 1.35; color: var(--ink); text-decoration: none; min-width: 230px; }
 .dp-repo .md-source:hover { border-color: var(--soft); opacity: 1; }
@@ -145,6 +154,12 @@ body:has(.dp-home) .md-footer__inner { display: none; }
 .dp-tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--soft); }
 .dp-tabs .dp-copy { margin-inline-start: auto; }
 .dp-tabs .dp-copy:hover { color: var(--ink); }
+.dp-steps { padding: 20px 24px 22px; min-height: 252px; font-size: 16px; line-height: 1.55; }
+.dp-home .dp-steps[hidden] { display: none; }
+.dp-home .dp-steps ol { padding-inline-start: 1.3em; }
+.dp-steps li + li { margin-top: 12px; }
+.dp-steps li::marker { color: var(--soft); }
+.dp-home .dp-steps p { font-size: 14.5px; color: var(--soft); margin-top: 18px; }
 .dp-term pre { font-size: 13.5px; line-height: 2; margin: 0; padding: 16px 20px 20px; min-height: 252px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
 .dp-term pre i { color: var(--soft); }
 .dp-term pre u { color: var(--soft); user-select: none; margin-inline-end: 4px; }
@@ -244,7 +259,7 @@ body:has(.dp-home) .md-footer__inner { display: none; }
   .dp-home ol.dp-flow { grid-template-columns: 1fr; }
   .dp-flow li { display: grid; grid-template-columns: 40px 1fr; column-gap: 8px; align-items: start; }
   .dp-flow li + li::before { left: 33px; top: -11px; width: 1px; height: 10px; }
-  .dp-flow svg { grid-row: span 2; }
+  .dp-flow svg, .dp-flow img.dp-role { grid-row: span 2; }
   .dp-flow b { margin-top: 2px; }
   .dp-flow p { margin-top: 2px; }
   .dp-example, .dp-never { grid-template-columns: 1fr; }
