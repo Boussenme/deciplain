@@ -1,7 +1,9 @@
 # The Guide and the Architect
 
-Deciplain divides the work between two cooperating roles. A role is a job, not a particular AI model: you choose
-which provider and model fills each one, and you can change that at any time.
+In short: **the Guide talks with you. The Architect plans the work and checks it.** If you are not sure who to ask, just
+write your message: the Guide passes it on when the Architect is needed.
+
+They are two jobs, not two AI models. You choose the model for each one, and you can change it at any time.
 
 ## <span class="dp-guide">The Guide</span>: conversation and coordination
 
@@ -25,8 +27,8 @@ The Architect:
 - delegates bounded tasks to coding agents, where they are available;
 - reviews every result, and decides on corrections or next steps.
 
-Everything happens only within the permissions you grant. To talk to the Architect directly, start your message with
-"Architect," or use **Ask Architect** in the message box.
+Everything happens only within the permissions you grant. To talk to the Architect directly, choose
+**Architect** under the message box.
 
 ## Working together
 

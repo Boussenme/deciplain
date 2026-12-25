@@ -78,13 +78,13 @@ def _table(repo: str, rel) -> str:
             if pat.search(a["name"]):
                 status = "Experimental" if "experimental" in a["name"] else ("Prerelease" if pre else "Stable")
                 rows.append((label, f"[{a['name']}]({a['browser_download_url']})", form, _size(a["size"]), status))
-    out = [f"**{name}** (`{tag}`){' — prerelease' if pre else ''}, published "
+    out = [f"**{name}** (`{tag}`){' is an early version' if pre else ''}, published "
            f"{rel.get('published_at', '')[:10]}. [Release notes]({rel['html_url']})", ""]
     if rows:
         out += ["| Platform | Download | Type | Size | Status |", "|---|---|---|---|---|"]
         out += [f"| {r[0]} | {r[1]} | {r[2]} | {r[3]} | {r[4]} |" for r in rows]
     if sums:
-        out += ["", f"Checksums of every file: [SHA256SUMS.txt]({sums})."]
+        out += ["", f"The codes of all files in one list, for experts: [SHA256SUMS.txt]({sums})."]
     out += ["", f"Older versions: [all releases]({releases_url})."]
     return "\n".join(out) + "\n"
 
@@ -97,7 +97,8 @@ def _summary(rel) -> dict:
     for a in rel.get("assets", []):
         for key, (pat, _, _) in zip(("windows", "mac_arm", "mac_intel", "linux"), KINDS):
             if pat.search(a["name"]):
-                files[key] = {"url": a["browser_download_url"], "size": _size(a["size"])}
+                files[key] = {"url": a["browser_download_url"], "size": _size(a["size"]),
+                              "sha256": (a.get("digest") or "").removeprefix("sha256:")}
     day = rel.get("published_at", "")[:10]
     try:
         d = datetime.date.fromisoformat(day)
@@ -114,14 +115,30 @@ def on_config(config, **kwargs):
 
 def _real_version(markdown: str, version: str) -> str:
     """Puts the newest version into file names and download links, so that commands can be copied as they are. Without a
-    known release the text keeps <version>. Folder names such as versions/<version>/ stay as written."""
+    known release the text keeps <version>, and links to a file go to the Releases page instead. Folder names such as
+    versions/<version>/ stay as written."""
     if not re.fullmatch(r"[0-9A-Za-z.\-]+", version or ""):
-        return markdown
+        return re.sub(r"\]\((https://github\.com/[^/\s)]+/[^/\s)]+/releases)/download/v<version>/[^)\s]+\)", r"](\1)", markdown)
     return re.sub(r"(eciplain-|/download/v|\*\*Deciplain )<version>", lambda m: m.group(1) + version, markdown)
 
 
+def _file_codes(markdown: str, repo: str, release: dict) -> str:
+    """Writes each file's SHA-256 code, as GitHub publishes it, where the page says <!-- FILE-CODE system -->, so that a
+    reader can compare it without another download. Without a known code the page names SHA256SUMS.txt."""
+    def put(m):
+        pad, code = m.group(1), (release.get("files", {}).get(m.group(2)) or {}).get("sha256", "")
+        if re.fullmatch(r"[0-9a-f]{64}", code):
+            lines = ["The answer must show this code:", "", "```text", code, "```"]
+        else:
+            lines = [f"Compare the code with the one for your file in `SHA256SUMS.txt` on "
+                     f"[GitHub Releases](https://github.com/{repo}/releases)."]
+        return "\n".join(pad + line if line else "" for line in lines)
+    return re.sub(r"^([ ]*)<!-- FILE-CODE (\w+) -->$", put, markdown, flags=re.M)
+
+
 def on_page_markdown(markdown, page, config, files, **kwargs):
-    markdown = _real_version(markdown, (config.extra.get("dp_release") or {}).get("version", ""))
+    release = config.extra.get("dp_release") or {}
+    markdown = _file_codes(_real_version(markdown, release.get("version", "")), _repo(config), release)
     if MARKER not in markdown:
         return markdown
     repo = _repo(config)

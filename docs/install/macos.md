@@ -1,27 +1,30 @@
 # Install on macOS
 
-!!! warning "Experimental"
-    The macOS version is new. It passes our automatic checks, but it has not been confirmed on real Macs yet. If
-    something goes wrong, see [Troubleshooting](../troubleshooting.md#macos).
+You need **macOS 11 or later** and one of these browsers: Chrome, Edge, Brave, Chromium, Vivaldi or Firefox. Safari alone
+is not enough, because Deciplain cannot open its window with it.
 
-You need **macOS 11 or later** and one of these browsers: Chrome, Edge, Brave, Chromium, Vivaldi or Firefox. Safari does
-not work for Deciplain's window.
+!!! warning "This version is new"
+    The Mac version passes our automatic checks, but nobody has confirmed it on a real Mac yet. You may meet problems.
 
 ## Install
 
-1. **Find your chip:** open **Apple menu → About This Mac**.
-2. **Download** the file for it:
-    - Apple M1 or later: [`Deciplain-<version>-macos-arm64-experimental.dmg`](https://github.com/Boussenme/deciplain/releases/download/v<version>/Deciplain-<version>-macos-arm64-experimental.dmg)
+1. **Find out which Mac you have.** Click the Apple menu at the top left, then **About This Mac**. It shows "Chip: Apple
+   M…" or "Processor: Intel".
+2. **Download the file for your Mac:**
+    - Apple chip: [`Deciplain-<version>-macos-arm64-experimental.dmg`](https://github.com/Boussenme/deciplain/releases/download/v<version>/Deciplain-<version>-macos-arm64-experimental.dmg)
     - Intel: [`Deciplain-<version>-macos-x86_64-experimental.dmg`](https://github.com/Boussenme/deciplain/releases/download/v<version>/Deciplain-<version>-macos-x86_64-experimental.dmg)
-3. **Open** the downloaded file and drag **Deciplain** into **Applications**.
-4. **Open Deciplain** from Applications. The first time, macOS blocks it, because the app is not signed with Apple yet.
-5. **Allow it, once:** open **System Settings → Privacy & Security**, scroll down to the message about Deciplain, choose
-   **Open Anyway** and confirm.
+3. **Open the file.** It is in your **Downloads** folder. A window opens: drag **Deciplain** onto **Applications**.
+4. **Open Deciplain** from your Applications folder. The first time, your Mac blocks it, because the app is not signed with
+   Apple yet. Close the message.
+5. **Allow it, only once.** Open **System Settings → Privacy & Security**, scroll down to the message about Deciplain,
+   click **Open Anyway** and confirm.
 
-Deciplain opens in a browser window and has no icon in the Dock. Then follow
-[First start](../getting-started/first-start.md).
+Deciplain opens in a browser window. It has no icon in the Dock. Later, open it from Applications.
 
-That is everything you need. The rest of this page is only for people who want the details.
+That is everything you need. Next: [First start](../getting-started/first-start.md) shows what to click.
+
+If something does not work, see [Troubleshooting](../troubleshooting.md#macos). The rest of this page is only for people
+who want the details.
 
 ## Good to know
 

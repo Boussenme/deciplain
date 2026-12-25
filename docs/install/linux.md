@@ -1,11 +1,15 @@
 # Install on Linux
 
-Three short steps. You need a computer with a 64-bit Intel or AMD processor.
+You need a computer with a 64-bit Intel or AMD processor. Most computers have one.
 
-## 1. Install what Deciplain needs
+**First, open the app called Terminal.** You will copy commands from this page into it:
 
-Copy the line for your system, paste it into a terminal and press Enter. It asks for your password. Nothing appears
-while you type the password; that is normal.
+- **Copy:** click the small copy button at the right of each grey box.
+- **Paste:** press **Ctrl + Shift + V** in the terminal, then press **Enter**.
+
+## 1. Prepare your computer
+
+Deciplain uses a few small programs. This installs them. Copy **only the line for your Linux**:
 
 **Debian 12 or newer, Ubuntu 24.04 or newer**, and systems based on them
 
@@ -25,9 +29,12 @@ sudo dnf install python3 python3-dbus bubblewrap git wget
 sudo pacman -S python python-dbus bubblewrap git wget
 ```
 
-## 2. Install Deciplain
+- It asks for the **password of your computer**. You see nothing while you type it; that is normal. Press Enter.
+- If it asks whether to continue, type **y** and press Enter.
 
-Copy all four lines together, paste them into the terminal and press Enter:
+## 2. Download and install Deciplain
+
+Copy these four lines together, paste them and press Enter:
 
 ```sh
 wget https://github.com/Boussenme/deciplain/releases/download/v<version>/deciplain-<version>.tar.gz
@@ -36,23 +43,27 @@ cd deciplain-<version>
 ./install.sh
 ```
 
-Wait until it says **Deciplain <version> is installed**.
+They download Deciplain, unpack it and install it. It is finished when you see
+**Deciplain <version> is installed**. You can then close the terminal.
 
 ## 3. Open Deciplain
 
-Open **Deciplain** from your applications menu, like any other app. If you do not see it, log out and in again. Then follow [First start](../getting-started/first-start.md).
+Open your applications menu, search for **Deciplain** and click it. If it is not there, log out of your computer and log
+in again.
+
+That is everything you need. Next: [First start](../getting-started/first-start.md) shows what to click.
 
 ## If something does not work
 
-Run this. It lists what is missing and how to fix it, and it changes nothing:
+Paste this in the terminal. It tells you what is missing and how to fix it. It changes nothing:
 
 ```sh
 ~/.local/bin/deciplain doctor
 ```
 
-See also [Troubleshooting](../troubleshooting.md).
+If that does not help, see [Troubleshooting](../troubleshooting.md).
 
-That is everything you need. The rest of this page is only for people who want the details.
+The rest of this page is only for people who want the details.
 
 ## Good to know
 

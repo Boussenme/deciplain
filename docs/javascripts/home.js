@@ -39,6 +39,9 @@ document$.subscribe(function () {
 
   if (!/Android|iPhone|iPad/.test(ua)) {
     var label = { windows: "Windows", mac: "macOS", linux: "Linux" }[system];
-    home.querySelectorAll("[data-os]").forEach(function (a) { a.textContent = "Download for " + label; });
+    home.querySelectorAll("[data-os]").forEach(function (a) {
+      a.textContent = "Download for " + label;
+      a.href = a.dataset[system];  // the page with the steps for this system, which start with the download
+    });
   }
 });

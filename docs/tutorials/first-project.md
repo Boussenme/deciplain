@@ -20,8 +20,8 @@ see what the views mean.
 
 ## 2. Open the folder
 
-Choose **Open Folder** and pick your folder in the system dialog. Give the project a name and a short objective, for
-example "Add a command-line option to set the output file". The project opens **read-only**.
+Choose **Open Folder** and pick your folder in the system dialog. Give the project a name, then choose
+**Open Project**. The project opens **read-only**.
 
 ## 3. Talk to the Guide
 
@@ -32,8 +32,7 @@ Guide answers directly or hands the question to the Architect. Each reply says w
 
 ## 4. Ask the Architect for a plan
 
-Start a message with "Architect," or use **Ask Architect**: *Architect, plan how to add an `--output` option, with
-tests.* The Architect replies with a plan of tasks and their dependencies. Deciplain checks the plan before anything
+Choose **Architect** under the message box and write, for example: *Plan how to add an `--output` option, with tests.* The Architect replies with a plan of tasks and their dependencies. Deciplain checks the plan before anything
 can run. Open **Tasks & Evidence** to see the plan as a graph.
 
 ## 5. Look at the controls
