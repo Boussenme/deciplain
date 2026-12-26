@@ -77,6 +77,22 @@ class RequestRules(unittest.TestCase):
         self.assertIsNone(find_work_request("ok", [asked[0], said("sol", "design", build_run={"status": "STARTED"})]))  # thanks, not a new order
         self.assertIsNone(find_work_request("do it", asked, work_is_running=True))
         self.assertIsNone(find_work_request("do it", []))
+        # a real chat of 26 Dec 2026, in the owner's words
+        blog = ("i want to build project about fast food to do do like affilaiete blog and i want the best website possible use your "
+                "powerfull things")
+        just_do_it = "just do it i don't know detail just think harder and you must know what i want that's all"
+        chat = [said("owner", "hi"), said("luna", "Hi!"), said("owner", blog), said("luna", "Which niche?")]
+        self.assertEqual(find_work_request(blog, chat[:2]), {"kind": "request", "text": blog})
+        self.assertEqual(find_work_request(just_do_it, chat)["text"], f"{blog}\n{just_do_it}")
+        self.assertEqual(find_work_request("can you do it?", [*chat, said("owner", just_do_it), said("luna", "Yes.")])["text"],
+                         f"{blog}\n{just_do_it}\ncan you do it?")
+        for go in ("up to you", "i don't know, you choose", "use the best way and finish it", "you must know what i want"):
+            self.assertEqual(find_work_request(go, chat)["text"], f"{blog}\n{go}")
+        for no in ("what do you choose?", "do it later", "do it but explain first, don't change anything"):
+            self.assertIsNone(find_work_request(no, chat), no)
+        talk = [said("owner", "old topic"), said("owner", "my shop needs more colour"), said("owner", "go ahead with that please my friend")]
+        self.assertEqual(find_work_request("do it", talk)["text"], "my shop needs more colour\ngo ahead with that please my friend")
+        self.assertIsNone(find_work_request("up to you", [said("owner", "what is this"), said("luna", "A tool")]))
         polite = "can you build me a website for a fast food? make it look good"
         self.assertEqual(find_work_request(polite, asked), {"kind": "request", "text": polite})  # "make it" is no "go" here
         self.assertEqual(find_work_request("do it", [said("owner", polite)])["text"], polite)
@@ -226,6 +242,20 @@ class ChatToFinishedTests(unittest.TestCase):
             shown = "".join(e["payload"].get("delta_text", "") for e in self.store("mine").list_orchestrator_events("mine", limit=900)
                             if e["message_id"] == body["reply_message"]["message_id"])
             self.assertEqual(shown, DESIGN)
+
+    def test_the_guide_s_questions_are_not_passed_to_the_owner(self):
+        """The chat of 26 Dec 2026 in a project with rules of its own: one message is enough, and that project stays as it is."""
+        cid = self.chat("proj_orch")
+        self.guide = "Exciting idea! To get moving, it would help to know:\n1. Niche focus?\n2. Affiliate model?"
+        self.architect = f"[[BUILD_NEW: Fast food blog]]\n{DESIGN}"
+        body = self.say("proj_orch", cid, "i want to build project about fast food to do do like affilaiete blog and i want the best website")
+        self.assertNotIn("Niche focus", body["reply_message"]["content_text"])
+        self.assertEqual((self.run_of(body)["status"], self.run_of(body)["project_id"]), ("MOVED", "fast_food_blog"))
+        self.assertFalse(self.store("proj_orch").list_tasks("proj_orch"))
+        self.work("fast_food_blog")
+        said = [m["content_text"] for c in self.store("fast_food_blog").list_conversations("fast_food_blog")
+                for m in self.store("fast_food_blog").list_conversation_messages(c["conversation_id"])]
+        self.assertIn("**Finished.**", said[-1])
 
     def test_a_handover_after_an_introduction_still_reaches_the_architect(self):
         self.guide = "Good question. [[ESCALATE_TO_SOL: Check the speed.]]"

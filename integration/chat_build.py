@@ -56,15 +56,22 @@ _QUESTION_RE = re.compile(
 )
 _NOT_NOW_RE = re.compile(
     rf"(?i)\b(?:don'?t|do\s+not|never|not|without|before\s+(?:you|we)|instead\s+of)\s+(?:\w+\s+){{0,3}}?(?:{_VERB}|building|making|changing|coding|start|do|touch)\b"
-    r"|\b(?:only|just)\s+(?:a\s+|the\s+|give\s+me\s+(?:a\s+|the\s+)?)?(?:plan|explain|answer|discuss|talk|ideas?)\b|\bplan\s+only\b|\byour\s+own\s+analysis\b|\bnot\s+(?:now|yet)\b"
+    r"|\b(?:only|just)\s+(?:a\s+|the\s+|give\s+me\s+(?:a\s+|the\s+)?)?(?:plan|explain|answer|discuss|talk|ideas?)\b|\bplan\s+only\b|\b(?:it|this|that)\s+(?:later|tomorrow)\b|\byour\s+own\s+analysis\b|\bnot\s+(?:now|yet)\b"
 )
 # A clear "go": on its own it means "do what we talked about".
 _GO_RE = re.compile(
     r"(?i)\b(?:do\s+(?:it|this|that)|build\s+(?:it|this|that)|make\s+(?:it|this|that)|start\s+(?:it|now|building|the\s+work)|go\s+ahead|get\s+started|"
     r"proceed|let'?s\s+(?:go|do\s+it)|try\s+(?:it\s+)?again|retry)\b"
+    rf"|\b{_VERB}\s+(?:it|that|everything|all)\b(?=\s*(?:$|[.,!?;]|and\b|please\b|now\b|for\s+me\b))"
 )
 _YES_RE = re.compile(r"(?i)^\s*(?:yes|yeah|yep|yup|ok(?:ay)?|sure|go|start|perfect|agreed|i\s+agree|sounds\s+good|continue)(?:\s+(?:please|pls|thanks?))?\s*[!.]*\s*$")
+# The owner leaves the choice to the Architect: a yes to a request they made before.
+_YOU_CHOOSE_RE = re.compile(
+    r"(?i)\b(?:you\s+(?:can\s+|should\s+|must\s+)?(?:decide|choose|pick)|up\s+to\s+you|surprise\s+me|your\s+choice|(?:decide|choose|pick)\s+for\s+me|"
+    r"you\s+(?:must\s+|should\s+)?know\s+what\s+i\s+want|whatever\s+(?:you\s+think\s+)?is\s+best|(?:use|take|choose)\s+the\s+best)\b"
+)
 _GO_MAX_WORDS = 14
+_LONG_GO_MAX_WORDS = 80  # "just do it, I don't know the details, ...": a message that begins with a go may explain more
 _MAX_REQUEST_CHARS = 4_000
 _MAX_OWNER_MESSAGES = 6
 
@@ -93,8 +100,17 @@ def _says_go(text: str) -> bool:
     clean = _without_quotes(text or "").strip()
     go = _GO_RE.search(clean)
     # "Can you build me a website? Make it look good": the request came first, so "make it" belongs to it.
+    first = bool(_GO_RE.match(_FILLER_RE.sub("", clean)))
     return bool(
-        go and not asks_for_work(clean[: go.start()]) and len(clean.split()) <= _GO_MAX_WORDS and not _NOT_NOW_RE.search(clean)
+        go and not asks_for_work(clean[: go.start()]) and len(clean.split()) <= (_LONG_GO_MAX_WORDS if first else _GO_MAX_WORDS) and not _NOT_NOW_RE.search(clean)
+        and not _QUESTION_RE.match(_FILLER_RE.sub("", clean)) and not detect_explicit_owner_rejection(clean)["detected"]
+    )
+
+
+def _leaves_the_choice(text: str) -> bool:
+    clean = _without_quotes(text or "").strip()
+    return bool(
+        _YOU_CHOOSE_RE.search(clean) and len(clean.split()) <= _LONG_GO_MAX_WORDS and not _NOT_NOW_RE.search(clean)
         and not _QUESTION_RE.match(_FILLER_RE.sub("", clean)) and not detect_explicit_owner_rejection(clean)["detected"]
     )
 
@@ -111,7 +127,7 @@ def find_work_request(
         kind = "go"
     elif asks_for_work(text):
         return {"kind": "request", "text": text[:_MAX_REQUEST_CHARS]}
-    elif _YES_RE.match(text):
+    elif _YES_RE.match(text) or _leaves_the_choice(text):
         kind = "yes"
     else:
         last = next((m for m in reversed(earlier) if m.get("sender_role") != "owner"), None)
@@ -125,23 +141,28 @@ def find_work_request(
     if work_is_running and kind != "reply":
         return None  # "ok" or "do it" while the work runs: it is being done already
     words: List[str] = []
-    found = False
+    found, newest = False, 0
     for m in reversed(earlier):
         if m.get("sender_role") != "owner":
             if kind == "yes" and RUN_KEY in (m.get("metadata") or {}):
                 break  # what was asked before this was started already; a bare "ok" is only a word of thanks
             continue
         said = str(m.get("content_text") or "").strip()
-        if not said or _YES_RE.match(said) or _says_go(said) or is_ordinary_greeting_or_smalltalk(said):
+        if not said or _YES_RE.match(said) or is_ordinary_greeting_or_smalltalk(said):
+            continue
+        if _says_go(said) or _leaves_the_choice(said) and not asks_for_work(said):
+            if len(said.split()) > 4 and len(words) < _MAX_OWNER_MESSAGES:
+                words.append(said)  # it may say more than "go", but the request itself came before it
             continue
         words.append(said)
+        newest = newest or len(words)
         found = asks_for_work(said)
         if found or len(words) >= _MAX_OWNER_MESSAGES:
             break
-    if not words or (kind == "yes" and not found):
+    if not newest or (kind == "yes" and not found):
         return None
     if not found and kind == "go":
-        words = words[:1]
+        words = words[:newest]  # no request to go back to: the last thing they talked about
     words.reverse()
     if kind == "reply" or not _GO_RE.fullmatch(text.strip(" .!")):
         words.append(text)
