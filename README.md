@@ -2,7 +2,7 @@
 
 # Deciplain
 
-> **Release candidate 0.1.0-rc.8.** Linux on x86-64; Windows and macOS builds are **experimental**. Feedback is
+> **Release candidate 0.1.0-rc.9.** Linux on x86-64; Windows and macOS builds are **experimental**. Feedback is
 > welcome; names and interfaces can still change before 0.1.0.
 >
 > **Website and documentation: <https://deciplain.boussen.me>** · **Downloads: [GitHub Releases](https://github.com/Boussenme/deciplain/releases)**

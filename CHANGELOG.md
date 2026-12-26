@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-rc.9 (release candidate)
+
+Say what you want once, and Deciplain works until it is finished. Windows and macOS builds remain **experimental**. This
+release passed automated checks on GitHub's hosted machines; **validation on real devices is still pending**.
 
 - **Say it once.** A request for work in the chat now runs to the end by itself: the Guide hands it over, the Architect
   thinks it through, makes the task list, builds, tests and corrects, and the chat says when it is finished. No button and
@@ -15,8 +18,12 @@
   button for it: Deciplain asks the model once more, with one small request, and goes on when it answers.
 - **When a provider does not say whether a failed request cost money**, the chat now says so and has a button for it.
   Before, only a terminal command could clear it.
-- **Fixed: a request could stay with the Guide** when its model wrote a sentence before handing over.
-- **Unchanged:** the Architect cannot search the internet; it uses what its model knows. Tested with simulated models only.
+- **Fixed: a request could stay with the Guide** when its model wrote a sentence before handing over, or asked questions
+  first. "Just do it", "you choose" and similar words now start the work that was asked for before.
+- **Unchanged:** the Architect cannot search the internet; it uses what its model knows. Coding agents remain unavailable on
+  Windows. The Windows installer is still **unsigned**, and the macOS app is not signed with an Apple Developer ID.
+- **Tested with simulated models only.** Building from the chat was not tested with a real model. Small models may not be
+  able to make a usable task list; Deciplain then says so.
 
 ## 0.1.0-rc.8 (release candidate)
 
