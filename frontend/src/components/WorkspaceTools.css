@@ -51,6 +51,7 @@
 .workspace-tools-tabs button:hover, .workspace-small-icon:hover, .workspace-shell-tab button:hover { background: var(--bg-hover); color: var(--text-primary); }
 .workspace-tools-tabs button[aria-selected='true'] { color: var(--text-primary); border-bottom-color: var(--accent-primary); }
 .workspace-small-icon { display: grid; place-items: center; padding: 5px; flex: 0 0 auto; }
+.workspace-console-actions { display: flex; flex: 0 0 auto; }
 .workspace-tools button:focus-visible, .workspace-tools input:focus-visible, .workspace-tools [tabindex='0']:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: -2px; }
 .workspace-tools button:disabled { opacity: .55; cursor: default; }
 
@@ -89,8 +90,7 @@
 .workspace-change-status { flex: 0 0 auto; font-size: 11px; color: var(--text-secondary); }
 .workspace-preview { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--bg-inset); }
 .workspace-preview-heading { display: flex; align-items: center; border-bottom: 1px solid var(--border-subtle); min-width: 0; }
-.workspace-preview-title, .workspace-terminal-path { flex: 0 0 auto; padding: 6px 10px; font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary); border-bottom: 1px solid var(--border-subtle); text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
-.workspace-preview-title { flex: 1; min-width: 0; border-bottom: 0; }
+.workspace-preview-title { flex: 1; min-width: 0; padding: 6px 10px; font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary); text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
 .workspace-preview-heading .workspace-preview-back { display: none; }
 .workspace-preview pre { flex: 1; overflow: auto; margin: 0; padding: 8px 12px; font-family: var(--font-mono); font-size: 12px; line-height: 1.55; color: var(--text-primary); }
 .workspace-diff > span { display: block; min-height: 1lh; width: max-content; min-width: 100%; }
@@ -98,10 +98,13 @@
 .workspace-diff-removed { color: var(--text-primary); background: color-mix(in srgb, var(--accent-red) 16%, transparent); }
 .workspace-diff-header { color: var(--text-muted); }
 
-.workspace-shell-tabs { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; min-width: 0; }
-.workspace-shell-tab { display: flex; align-items: center; border: 1px solid transparent; }
-.workspace-shell-tab.selected { border-color: var(--border-color); background: var(--bg-active); }
-.workspace-shell-tab button:first-child { padding: 5px 8px; }
+.workspace-terminal-layout { min-height: 0; flex: 1; display: flex; background: var(--bg-inset); }
+.workspace-terminal-output { flex: 1; min-width: 0; min-height: 0; display: flex; }
+.workspace-shell-tabs { flex: 0 0 clamp(110px, 14%, 170px); min-width: 0; overflow: auto; border-left: 1px solid var(--border-subtle); padding-block: 2px; }
+.workspace-shell-tab { display: flex; align-items: center; }
+.workspace-shell-tab.selected { background: var(--bg-active); }
+.workspace-shell-tab button:first-child { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 6px 8px; color: var(--text-primary); white-space: nowrap; }
+.workspace-shell-tab button:first-child svg { flex: none; color: var(--text-muted); }
 .workspace-terminal-screen { flex: 1; min-height: 0; min-width: 0; background: var(--bg-inset); padding: 4px 8px; overflow: hidden; }
 .workspace-terminal-screen .xterm { height: 100%; }
 .workspace-shell > .workspace-tool-note { flex: 0 0 auto; padding-block: 4px; }
@@ -115,6 +118,9 @@ dialog.workspace-browser-dialog { width: min(880px, calc(100% - 32px)); }
 @media (max-width: 600px) {
   .workspace-tools-bar { gap: 4px; padding-inline: 5px; }
   .workspace-tools-tabs button { padding-inline: 6px; font-size: 12px; }
+  .workspace-terminal-layout { flex-direction: column; }
+  .workspace-shell-tabs { order: -1; display: flex; flex: 0 0 auto; overflow-x: auto; border-left: 0; border-bottom: 1px solid var(--border-subtle); }
+  .workspace-shell-tab { flex: 0 0 auto; }
   .workspace-file-split { grid-template-columns: minmax(0, 1fr); }
   .workspace-file-split:not(.has-preview) .workspace-preview,
   .workspace-file-split.has-preview .workspace-file-list { display: none; }

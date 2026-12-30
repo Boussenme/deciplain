@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
-import { Plus, X } from 'lucide-react';
+import { Plus, TerminalSquare, X } from 'lucide-react';
 import { OrchestratorApiError, orchestratorApi } from '../orchestratorApi';
 import type { ProjectTerminalSession } from '../orchestratorTypes';
 import '@xterm/xterm/css/xterm.css';
@@ -43,6 +44,7 @@ function ShellView({ projectId, shell, visible }: { projectId: string; shell: Sh
     if (shell.io.signal.aborted) return;
     shell.io.signal.addEventListener('abort', stopIO, { once: true });
     let finished = false;
+    let readyForFocus = false;
     let offset = 0;
     let timer = 0;
     let resizeTimer = 0;
@@ -60,7 +62,15 @@ function ShellView({ projectId, shell, visible }: { projectId: string; shell: Sh
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(element);
-    focusShell.current = () => terminal.focus();
+    focusShell.current = () => {
+      if (!readyForFocus || !firstFocus.current || element.getClientRects().length === 0) return;
+      firstFocus.current = false;
+      terminal.focus();
+    };
+    const focusTimer = window.setTimeout(() => {
+      readyForFocus = true;
+      if (!signal.aborted) focusShell.current();
+    }, 800);
     terminal.attachCustomKeyEventHandler(event => {
       if (event.key !== 'Escape' || !event.shiftKey) return true;
       if (event.type === 'keydown') {
@@ -113,6 +123,10 @@ function ShellView({ projectId, shell, visible }: { projectId: string; shell: Sh
           await new Promise<void>(resolve => terminal.write(bytes, resolve));
         }
         if (!alive || signal.aborted) return;
+        if (result.data) {
+          readyForFocus = true;
+          focusShell.current();
+        }
         offset = result.next_offset;
         setNotice('');
         if (result.exited) {
@@ -146,6 +160,7 @@ function ShellView({ projectId, shell, visible }: { projectId: string; shell: Sh
       focusShell.current = () => {};
       window.clearTimeout(timer);
       window.clearTimeout(resizeTimer);
+      window.clearTimeout(focusTimer);
       observer.disconnect();
       themeObserver.disconnect();
       input.dispose();
@@ -156,10 +171,7 @@ function ShellView({ projectId, shell, visible }: { projectId: string; shell: Sh
   useEffect(() => {
     if (!visible) return;
     fitNow.current();
-    if (firstFocus.current) {
-      firstFocus.current = false;
-      focusShell.current();
-    }
+    focusShell.current();
   }, [visible]);
 
   return (
@@ -173,7 +185,7 @@ function ShellView({ projectId, shell, visible }: { projectId: string; shell: Sh
 }
 
 /** Shells stay mounted when the bottom panel is collapsed or another workspace tab is selected. */
-export function ProjectTerminal({ projectId, visible }: { projectId: string; visible: boolean }) {
+export function ProjectTerminal({ projectId, visible, actions }: { projectId: string; visible: boolean; actions: HTMLDivElement | null }) {
   const [shells, setShells] = useState<Shell[]>([]);
   const [active, setActive] = useState('');
   const [starting, setStarting] = useState(false);
@@ -182,6 +194,7 @@ export function ProjectTerminal({ projectId, visible }: { projectId: string; vis
   const openSessions = useRef(new Set<string>());
   const alive = useRef(true);
   const nextLabel = useRef(1);
+  const openedFirstShell = useRef(false);
 
   useEffect(() => {
     alive.current = true;
@@ -193,7 +206,8 @@ export function ProjectTerminal({ projectId, visible }: { projectId: string; vis
     };
   }, [projectId]);
 
-  async function openShell() {
+  const openShell = useCallback(async () => {
+    openedFirstShell.current = true;
     setStarting(true);
     setError('');
     try {
@@ -211,7 +225,15 @@ export function ProjectTerminal({ projectId, visible }: { projectId: string; vis
     } finally {
       if (alive.current) setStarting(false);
     }
-  }
+  }, [projectId]);
+
+  useEffect(() => {
+    if (!visible || openedFirstShell.current) return;
+    const frame = requestAnimationFrame(() => {
+      if (!openedFirstShell.current) void openShell();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [visible, openShell]);
 
   async function closeShell(id: string) {
     shells.find(shell => shell.session_id === id)?.io.abort();
@@ -237,32 +259,34 @@ export function ProjectTerminal({ projectId, visible }: { projectId: string; vis
 
   return (
     <div className="workspace-terminal" hidden={!visible}>
-      {shells.length > 0 && <div className="workspace-tool-toolbar">
-        <div className="workspace-shell-tabs" aria-label="Open terminal sessions">
-          {shells.map(shell => (
-            <div className={`workspace-shell-tab${active === shell.session_id ? ' selected' : ''}`} key={shell.session_id}>
-              <button id={`${shell.session_id}-tab`} type="button" aria-pressed={active === shell.session_id} onClick={() => setActive(shell.session_id)}>{shell.label}</button>
-              <button type="button" className="workspace-small-icon" disabled={closing !== null || starting} onClick={() => void closeShell(shell.session_id)} aria-label={`Close ${shell.label}`}><X size={13} aria-hidden /></button>
-            </div>
-          ))}
-        </div>
-        <button type="button" className="btn btn-secondary btn-sm" disabled={starting || closing !== null} onClick={() => void openShell()}>
-          <Plus size={14} aria-hidden /> {starting ? 'Opening…' : 'New terminal'}
-        </button>
-      </div>}
+      {visible && actions && createPortal(
+        <button type="button" className="workspace-small-icon" disabled={starting || closing !== null} onClick={() => void openShell()} aria-label="New terminal" title="New terminal">
+          <Plus size={16} aria-hidden />
+        </button>, actions,
+      )}
       {error && <p className="workspace-tool-error" role="alert">{error}</p>}
       {shells.length === 0 ? (
         <div className="workspace-terminal-empty">
-          <button type="button" className="btn btn-primary btn-sm" disabled={starting} onClick={() => void openShell()}>
-            <Plus size={14} aria-hidden /> {starting ? 'Opening…' : 'New terminal'}
-          </button>
-          <p>Opens in the project folder and runs with your account permissions.</p>
+          {starting || !openedFirstShell.current ? <p role="status">Opening terminal…</p> : (
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void openShell()}>
+              <Plus size={14} aria-hidden /> {error ? 'Try again' : 'Start a shell'}
+            </button>
+          )}
         </div>
       ) : (
-        <>
-          <div className="workspace-terminal-path" title={shells.find(shell => shell.session_id === active)?.cwd}>{shells.find(shell => shell.session_id === active)?.cwd}</div>
-          {shells.map(shell => <ShellView key={shell.session_id} projectId={projectId} shell={shell} visible={visible && shell.session_id === active} />)}
-        </>
+        <div className="workspace-terminal-layout">
+          <div className="workspace-terminal-output">
+            {shells.map(shell => <ShellView key={shell.session_id} projectId={projectId} shell={shell} visible={visible && shell.session_id === active} />)}
+          </div>
+          <div className="workspace-shell-tabs" aria-label="Open terminal sessions">
+            {shells.map(shell => (
+              <div className={`workspace-shell-tab${active === shell.session_id ? ' selected' : ''}`} key={shell.session_id}>
+                <button id={`${shell.session_id}-tab`} type="button" title={shell.cwd} aria-pressed={active === shell.session_id} onClick={() => setActive(shell.session_id)}><TerminalSquare size={13} aria-hidden /> {shell.label}</button>
+                <button type="button" className="workspace-small-icon" disabled={closing !== null || starting} onClick={() => void closeShell(shell.session_id)} aria-label={`Close ${shell.label}`} title={`Close ${shell.label}`}><X size={13} aria-hidden /></button>
+              </div>
+            ))}
+          </div>
+        </div>
       )}
     </div>
   );

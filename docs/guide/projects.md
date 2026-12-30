@@ -19,7 +19,8 @@ completed tasks, the approved decisions and the open questions, so you can chang
 ## Workspace tools
 
 Use **Terminal** in the conversation header or press <kbd>Ctrl</kbd>+<kbd>`</kbd> to show or hide the console.
-On Linux and macOS, choose **New terminal** to start a shell in the project folder with your local account permissions.
+On Linux and macOS, opening Terminal starts a shell in the project folder with your local account permissions.
+Use **+** to open another shell and the session list to switch between them.
 Hiding the console leaves your shells running. Closing a shell or switching to another project ends its session.
 **Agent output** and **Problems** are available in the console and from the command search.
 

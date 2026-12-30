@@ -297,6 +297,7 @@ export function WorkspaceConsole({ projectId, visible, active, onSelect, onClose
 }) {
   const [expanded, setExpanded] = useState(false);
   const [terminalLoaded, setTerminalLoaded] = useState(false);
+  const [terminalActions, setTerminalActions] = useState<HTMLDivElement | null>(null);
   useEffect(() => { if (active === 'terminal') setTerminalLoaded(true); }, [active]);
   const shown = visible && active !== null;
   useEffect(() => {
@@ -307,13 +308,14 @@ export function WorkspaceConsole({ projectId, visible, active, onSelect, onClose
     <aside id="project-console" className={`workspace-tools workspace-console${expanded ? ' is-tall' : ''}`} aria-label="Project console" hidden={!shown}>
       {shown && <div className="workspace-tools-bar">
         <ToolTabs tabs={consoleTabs} active={active} onSelect={onSelect} name="Console views" id="console-tab" />
+        {active === 'terminal' && <div className="workspace-console-actions" ref={setTerminalActions} />}
         <button type="button" className="workspace-small-icon" aria-label={expanded ? 'Restore panel height' : 'Expand panel height'} title={expanded ? 'Restore panel height' : 'Expand panel height'} onClick={() => setExpanded(value => !value)}>{expanded ? <ChevronDown size={16} aria-hidden /> : <ChevronUp size={16} aria-hidden />}</button>
         <button type="button" className="workspace-small-icon" aria-label="Hide console" title="Hide console" onClick={onClose}><X size={16} aria-hidden /></button>
       </div>}
       <div className="workspace-tools-body" id="console-tab-body" role="tabpanel" aria-labelledby={shown ? `console-tab-${active}` : undefined}>
         {shown && (active === 'output' || active === 'problems') && <EventPanel key={active} projectId={projectId} kind={active} />}
         {terminalLoaded && <Suspense fallback={shown && active === 'terminal' ? <p className="workspace-tool-empty">Loading terminal…</p> : null}>
-          <ProjectTerminal projectId={projectId} visible={shown && active === 'terminal'} />
+          <ProjectTerminal projectId={projectId} visible={shown && active === 'terminal'} actions={terminalActions} />
         </Suspense>}
       </div>
     </aside>
