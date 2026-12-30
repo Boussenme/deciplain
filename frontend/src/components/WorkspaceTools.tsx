@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, ChevronDown, ChevronUp, FileText, Folder, RefreshCw, X } from 'lucide-react';
 import { orchestratorApi } from '../orchestratorApi';
 import type { WorkspaceChange, WorkspaceEvent, WorkspaceFileEntry } from '../orchestratorTypes';
@@ -292,10 +292,15 @@ function ToolTabs<T extends string>({ tabs, active, onSelect, name, id }: {
   );
 }
 
-export function WorkspaceConsole({ projectId, visible, active, onSelect, onClose }: {
-  projectId: string; visible: boolean; active: ConsoleTab | null; onSelect: (tab: ConsoleTab) => void; onClose: () => void;
+export function WorkspaceConsole({ projectId, visible, active, height, onSelect, onClose, onResize }: {
+  projectId: string; visible: boolean; active: ConsoleTab | null; height: number;
+  onSelect: (tab: ConsoleTab) => void; onClose: () => void; onResize: (height: number) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [dragHeight, setDragHeight] = useState<number | null>(null);
+  const [availableHeight, setAvailableHeight] = useState(0);
+  const panel = useRef<HTMLElement>(null);
+  const drag = useRef<{ pointerId: number; startY: number; startHeight: number; height: number | null } | null>(null);
   const [terminalLoaded, setTerminalLoaded] = useState(false);
   const [terminalActions, setTerminalActions] = useState<HTMLDivElement | null>(null);
   useEffect(() => { if (active === 'terminal') setTerminalLoaded(true); }, [active]);
@@ -304,8 +309,79 @@ export function WorkspaceConsole({ projectId, visible, active, onSelect, onClose
     if (shown) document.querySelector<HTMLButtonElement>('#project-console [aria-selected="true"]')?.focus({ preventScroll: true });
   }, [shown]);
 
+  useLayoutEffect(() => {
+    if (!shown) {
+      drag.current = null;
+      setDragHeight(null);
+      return;
+    }
+    const workspace = panel.current?.parentElement;
+    if (!workspace) return;
+    const measure = () => setAvailableHeight(workspace.clientHeight);
+    const observer = new ResizeObserver(measure);
+    observer.observe(workspace);
+    measure();
+    return () => observer.disconnect();
+  }, [shown]);
+
+  const maxHeight = Math.max(1, availableHeight - Math.max(64, Math.ceil(availableHeight * .1)));
+  const minHeight = Math.min(112, maxHeight);
+  const clampHeight = (value: number) => Math.min(maxHeight, Math.max(minHeight, Math.round(value)));
+  const defaultHeight = Math.min(390, Math.max(220, window.innerHeight * .34));
+  const panelHeight = clampHeight(expanded ? maxHeight : (dragHeight ?? (height || defaultHeight)));
+
+  function endDrag(event: React.PointerEvent<HTMLDivElement>) {
+    const current = drag.current;
+    if (!current || current.pointerId !== event.pointerId) return;
+    drag.current = null;
+    if (current.height !== null) onResize(current.height);
+    setDragHeight(null);
+  }
+
   return (
-    <aside id="project-console" className={`workspace-tools workspace-console${expanded ? ' is-tall' : ''}`} aria-label="Project console" hidden={!shown}>
+    <aside ref={panel} id="project-console" className="workspace-tools workspace-console" aria-label="Project console" hidden={!shown}
+      style={availableHeight > 0 ? { height: panelHeight } : undefined}>
+      {shown && <div
+        className="workspace-console-resize"
+        role="separator"
+        aria-label="Resize console height"
+        aria-orientation="horizontal"
+        aria-controls="console-tab-body"
+        aria-valuemin={minHeight}
+        aria-valuemax={maxHeight}
+        aria-valuenow={panelHeight}
+        aria-valuetext={`${panelHeight} pixels`}
+        title="Drag up or down to resize"
+        tabIndex={0}
+        data-resizing={dragHeight !== null}
+        onPointerDown={event => {
+          if (event.button !== 0 || drag.current || !panel.current) return;
+          event.preventDefault();
+          event.currentTarget.setPointerCapture(event.pointerId);
+          drag.current = { pointerId: event.pointerId, startY: event.clientY, startHeight: panel.current.offsetHeight, height: null };
+        }}
+        onPointerMove={event => {
+          const current = drag.current;
+          if (!current || current.pointerId !== event.pointerId) return;
+          const delta = current.startY - event.clientY;
+          if (!delta && current.height === null) return;
+          current.height = clampHeight(current.startHeight + delta);
+          setExpanded(false);
+          setDragHeight(current.height);
+        }}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onLostPointerCapture={endDrag}
+        onKeyDown={event => {
+          const step = event.shiftKey ? 48 : 16;
+          const next = event.key === 'ArrowUp' ? panelHeight + step : event.key === 'ArrowDown' ? panelHeight - step
+            : event.key === 'Home' ? minHeight : event.key === 'End' ? maxHeight : null;
+          if (next === null) return;
+          event.preventDefault();
+          setExpanded(false);
+          onResize(clampHeight(next));
+        }}
+      />}
       {shown && <div className="workspace-tools-bar">
         <ToolTabs tabs={consoleTabs} active={active} onSelect={onSelect} name="Console views" id="console-tab" />
         {active === 'terminal' && <div className="workspace-console-actions" ref={setTerminalActions} />}

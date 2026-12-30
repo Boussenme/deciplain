@@ -133,6 +133,7 @@ const PREF_LAST_PROJECT_KEY = 'luna_sol_ui_pref_last_project';
 const PREF_LAST_CONV_MAP_KEY = 'luna_sol_ui_pref_last_conv_by_project';
 const PREF_SIDEBAR_W_KEY = 'luna_sol_ui_pref_sidebar_w';
 const PREF_DETAILS_W_KEY = 'luna_sol_ui_pref_details_w';
+const PREF_CONSOLE_H_KEY = 'luna_sol_ui_pref_console_h';
 
 function readPrefNumber(key: string, fallback: number, min: number, max: number): number {
   try {
@@ -243,6 +244,7 @@ export const App: React.FC = () => {
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => readPrefNumber(PREF_SIDEBAR_W_KEY, 236, 190, 300));
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [consoleTab, setConsoleTab] = useState<ConsoleTab | null>(null);
+  const [consoleHeight, setConsoleHeight] = useState(() => readPrefNumber(PREF_CONSOLE_H_KEY, 0, 1, Number.MAX_SAFE_INTEGER));
   const [fileBrowserTab, setFileBrowserTab] = useState<FileBrowserTab | null>(null);
   const terminalButtonRef = useRef<HTMLButtonElement>(null);
   const detailsSheetRef = useRef<HTMLDivElement | null>(null);
@@ -2370,7 +2372,8 @@ export const App: React.FC = () => {
 
             {selectedProjectId && (
               <WorkspaceConsole key={selectedProjectId} projectId={selectedProjectId} visible={activeTab === 'workspace'}
-                active={consoleTab} onSelect={setConsoleTab} onClose={closeConsole} />
+                active={consoleTab} height={consoleHeight} onSelect={setConsoleTab} onClose={closeConsole}
+                onResize={(height) => { setConsoleHeight(height); writePrefNumber(PREF_CONSOLE_H_KEY, height); }} />
             )}
 
             {activeTab === 'projects' && (

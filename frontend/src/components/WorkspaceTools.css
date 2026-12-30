@@ -9,11 +9,29 @@
 }
 
 .workspace-console {
+  position: relative;
   height: clamp(220px, 34vh, 390px);
-  max-height: 60%;
 }
 
-.workspace-console.is-tall { height: 60%; }
+.workspace-console-resize {
+  position: absolute;
+  z-index: 1;
+  inset: -5px 0 auto;
+  height: 10px;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.workspace-console-resize::after {
+  content: '';
+  position: absolute;
+  inset: 4px 0 auto;
+  height: 2px;
+  background: var(--accent-primary);
+  opacity: 0;
+}
+
+.workspace-console-resize:is(:hover, :focus-visible, [data-resizing='true'])::after { opacity: 1; }
 
 .workspace-tools-bar,
 .workspace-tool-toolbar {
@@ -126,7 +144,6 @@ dialog.workspace-browser-dialog { width: min(880px, calc(100% - 32px)); }
   .workspace-file-split.has-preview .workspace-file-list { display: none; }
   .workspace-preview-heading .workspace-preview-back { display: inline-flex; }
   .workspace-event { grid-template-columns: 64px minmax(0, 1fr); gap: 6px; }
-  .workspace-console { max-height: 55%; }
 }
 
 @media (max-width: 520px) {

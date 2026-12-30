@@ -22,6 +22,7 @@ Use **Terminal** in the conversation header or press <kbd>Ctrl</kbd>+<kbd>`</kbd
 On Linux and macOS, opening Terminal starts a shell in the project folder with your local account permissions.
 Use **+** to open another shell and the session list to switch between them.
 Hiding the console leaves your shells running. Closing a shell or switching to another project ends its session.
+Drag the top edge up or down to resize it. You can also focus the divider and use the arrow keys. Deciplain remembers the height.
 **Agent output** and **Problems** are available in the console and from the command search.
 
 To inspect project files, click **Files** in the conversation header. For Git projects, **Changes**
