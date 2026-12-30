@@ -29,7 +29,7 @@ releases.
 
 ## JavaScript (bundled into the built interface)
 
-Production dependencies, from `frontend/package-lock.json` (109 packages):
+Production dependencies, from `frontend/package-lock.json`:
 
 | Component | License |
 |---|---|
@@ -40,6 +40,7 @@ Production dependencies, from `frontend/package-lock.json` (109 packages):
 | character-entities*, parse-entities, decode-named-character-reference, stringify-entities, ccount, comma-separated-tokens, space-separated-tokens, property-information, html-url-attributes, inline-style-parser, style-to-object, trim-lines, zwitch, longest-streak, markdown-table, escape-string-regexp, estree-util-is-identifier-name, is-alphabetical, is-alphanumerical, is-decimal, is-hexadecimal, dequal, debug, ms, csstype | MIT |
 | @types/* (type definitions) | MIT |
 | lucide-react | ISC (parts derived from Feather, MIT) |
+| @xterm/xterm, @xterm/addon-fit | MIT (license texts in `frontend/public/`) |
 | @ungap/structured-clone | ISC |
 
 Build tools (Vite, TypeScript, @vitejs/plugin-react) are used to build the interface and are not shipped in it.

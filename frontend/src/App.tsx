@@ -77,6 +77,7 @@ import { getThemeChoice, setThemeChoice, ThemeChoice } from './theme';
 import { AutoLockSetting } from './components/AutoLockSetting';
 import { UnlockScreen } from './components/UnlockScreen';
 import { ActiveGenerationState, WorkspaceView } from './components/WorkspaceView';
+import { WorkspaceTools } from './components/WorkspaceTools';
 import { TasksGraphView } from './components/TasksGraphView';
 import { SystemGovernanceView } from './components/SystemGovernanceView';
 // The model archive is private benchmark tooling. It is absent from the public
@@ -2288,6 +2289,10 @@ export const App: React.FC = () => {
                 loadingMessages={loadingMessages}
                 errorBanner={errorBanner}
               />
+            )}
+
+            {selectedProjectId && (
+              <WorkspaceTools key={selectedProjectId} projectId={selectedProjectId} visible={activeTab === 'workspace'} />
             )}
 
             {activeTab === 'projects' && (

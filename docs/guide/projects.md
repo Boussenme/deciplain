@@ -16,6 +16,16 @@ projects.
 Each project keeps its conversations. When you start a new conversation, Deciplain carries over your objective, the
 completed tasks, the approved decisions and the open questions, so you can change topic without losing track.
 
+## Workspace tools
+
+Use the tabs below the conversation to see recent **Agent output** and **Problems**, browse **Files**, or inspect
+**Changes**. For Git projects, Changes shows the working tree compared with the last commit. For other projects,
+it shows changes reported or saved by Deciplain, with a comparison when an earlier version is available.
+
+On Linux and macOS, choose **Terminal** and then **New terminal** to run a shell in the project folder. Commands
+run with your local account permissions. You can open several shells and collapse the panel while they run.
+Closing a shell or switching to another project ends its terminal session.
+
 ## From one message to finished work
 
 Say what you want, in your own words. For example: *Make me a small program that adds up my expenses.* You do not have to
@@ -42,8 +52,9 @@ that moment is still finished and saved.
 **When Deciplain has a question** while the icon is there, a message appears on your screen. It stays until you click it,
 close it or answer. Click **Open Deciplain** in it to see the question.
 
-When a provider breaks off a reply or is too busy, Deciplain tries again by itself, and after three failures it uses your
-fallback model. When no part of an answer comes for two minutes, it ends that request and asks again; if that happens
+When a provider breaks off a reply, reports that the model is temporarily unavailable, or is too busy, Deciplain tries
+again by itself, and after three failures it uses your configured fallback model if available. An unknown charge stays
+on record. When no part of an answer comes for two minutes, it ends that request and asks again; if that happens
 twice, your fallback model does the request. When that one does not answer either, the chat says **AI provider is busy** and when the next try is.
 Deciplain then asks again every few minutes and goes on by itself. You can also press **Try now** or choose another model.
 Only when a model really cannot be used, for example because your key or your credit is not accepted, does it wait for

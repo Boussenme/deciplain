@@ -1236,3 +1236,45 @@ export interface RoleModelPayload {
   cost_class?: CostClass | null;
   pricing?: ModelPricing | null;
 }
+export interface WorkspaceFileEntry {
+  name: string;
+  path: string;
+  kind: 'directory' | 'file';
+  size: number | null;
+}
+
+export interface WorkspaceChange {
+  path: string;
+  status: string;
+  old_path?: string;
+}
+
+export interface WorkspaceEvent {
+  id: string;
+  cursor: number;
+  created_at_utc: string;
+  kind: string;
+  summary: string;
+  task_id?: string;
+  agent_kind?: string;
+  severity?: string;
+}
+
+export interface WorkspaceEventPage {
+  entries: WorkspaceEvent[];
+  next_cursor: number;
+  has_more: boolean;
+}
+
+export interface ProjectTerminalSession {
+  session_id: string;
+  cwd: string;
+}
+
+export interface ProjectTerminalOutput {
+  data: string;
+  next_offset: number;
+  exited: boolean;
+  exit_code: number | null;
+  truncated: boolean;
+}

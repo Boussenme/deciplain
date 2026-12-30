@@ -642,7 +642,7 @@ def create_standalone_orchestrator_app(runtime: OrchestratorRuntime) -> FastAPI:
             "http://localhost:8000",
         ],
         allow_credentials=True,
-        allow_methods=["GET", "POST"],
+        allow_methods=["GET", "POST", "DELETE"],
         allow_headers=["Content-Type", "X-Orchestrator-CSRF", "Last-Event-ID"],
     )
     app.include_router(create_orchestrator_router(lambda: runtime))
@@ -914,6 +914,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         cleaned_up["done"] = True
         # Cleanly close active SSE connections & IPC WITHOUT touching autonomous LocalExecutionService workers
         runtime.session_manager.shutdown_all_sessions()
+        runtime.project_terminals.close_all()
         if cleanup_sigusr1 is not None:
             cleanup_sigusr1()
         ipc_server.stop()

@@ -72,6 +72,11 @@ import {
   BuildSetup,
   WorkspaceAccessPayload,
   WorkspaceAccessResponse,
+  WorkspaceFileEntry,
+  WorkspaceChange,
+  WorkspaceEventPage,
+  ProjectTerminalSession,
+  ProjectTerminalOutput,
 } from './orchestratorTypes';
 import {
   buildStepUpTranscript,
@@ -118,6 +123,7 @@ async function requestJson<T>(
     body?: unknown;
     requireCsrf?: boolean;
     suppressUnauthorizedHook?: boolean;
+    signal?: AbortSignal;
   } = {}
 ): Promise<T> {
   const method = options.method || 'GET';
@@ -133,6 +139,7 @@ async function requestJson<T>(
     method,
     credentials: 'same-origin',
     headers,
+    signal: options.signal,
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
   });
 
@@ -946,6 +953,48 @@ export const orchestratorApi = {
 
   openProjectFolder(projectId: string): Promise<{ opened: boolean; folder: string }> {
     return requestJson(`/projects/${encodeURIComponent(projectId)}/open-folder`, { method: 'POST', requireCsrf: true });
+  },
+
+  getWorkspaceEvents(projectId: string, kind: 'output' | 'problems', after = 0): Promise<WorkspaceEventPage> {
+    return requestJson(`/projects/${encodeURIComponent(projectId)}/workspace/${kind}?after=${after}&limit=100`);
+  },
+
+  getWorkspaceFiles(projectId: string, path: string, offset = 0): Promise<{ path: string; entries: WorkspaceFileEntry[]; next_offset: number | null; truncated: boolean }> {
+    const query = new URLSearchParams({ path, offset: String(offset), limit: '100' });
+    return requestJson(`/projects/${encodeURIComponent(projectId)}/workspace/files?${query}`);
+  },
+
+  getWorkspaceFile(projectId: string, path: string): Promise<{ path: string; text: string | null; binary: boolean; truncated: boolean; size: number }> {
+    return requestJson(`/projects/${encodeURIComponent(projectId)}/workspace/file?${new URLSearchParams({ path })}`);
+  },
+
+  getWorkspaceChanges(projectId: string, offset = 0): Promise<{ source: 'git' | 'agent'; entries: WorkspaceChange[]; next_offset: number | null; truncated: boolean }> {
+    return requestJson(`/projects/${encodeURIComponent(projectId)}/workspace/changes?offset=${offset}&limit=100`);
+  },
+
+  getWorkspaceDiff(projectId: string, path: string): Promise<{ path: string; text: string | null; truncated: boolean; source: 'git' | 'agent' }> {
+    return requestJson(`/projects/${encodeURIComponent(projectId)}/workspace/diff?${new URLSearchParams({ path })}`);
+  },
+
+  async startProjectTerminal(projectId: string, cols: number, rows: number): Promise<ProjectTerminalSession> {
+    const stepUp = await this.createSignedStepUpAssertion('open_project_terminal', projectId);
+    return requestJson(`/projects/${encodeURIComponent(projectId)}/terminal/sessions`, { method: 'POST', requireCsrf: true, body: { cols, rows, step_up: stepUp } });
+  },
+
+  readProjectTerminal(projectId: string, sessionId: string, offset: number, signal: AbortSignal): Promise<ProjectTerminalOutput> {
+    return requestJson(`/projects/${encodeURIComponent(projectId)}/terminal/sessions/${encodeURIComponent(sessionId)}?offset=${offset}`, { signal });
+  },
+
+  sendProjectTerminalInput(projectId: string, sessionId: string, data: string, signal: AbortSignal): Promise<unknown> {
+    return requestJson(`/projects/${encodeURIComponent(projectId)}/terminal/sessions/${encodeURIComponent(sessionId)}/input`, { method: 'POST', requireCsrf: true, body: { data }, signal });
+  },
+
+  resizeProjectTerminal(projectId: string, sessionId: string, cols: number, rows: number, signal: AbortSignal): Promise<unknown> {
+    return requestJson(`/projects/${encodeURIComponent(projectId)}/terminal/sessions/${encodeURIComponent(sessionId)}/resize`, { method: 'POST', requireCsrf: true, body: { cols, rows }, signal });
+  },
+
+  closeProjectTerminal(projectId: string, sessionId: string): Promise<unknown> {
+    return requestJson(`/projects/${encodeURIComponent(projectId)}/terminal/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE', requireCsrf: true });
   },
 
   getBuildRun(projectId: string, messageId: string): Promise<{ run: BuildRun; state: BuildRunState; live?: BuildLive | null }> {

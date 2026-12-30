@@ -9,7 +9,8 @@ Security & governance invariants:
   - Browser session alone NEVER satisfies `OperatorAuthProof`.
   - ZERO browser live-grant issuance endpoints (grant inspection is strictly read-only).
   - Live conversational dispatch is disabled by default (`LIVE_CONVERSATION_DISABLED`).
-  - Central ANSI stripping and secret redaction on every REST response and SSE frame.
+  - Central ANSI stripping and secret redaction on ordinary REST responses and SSE frames.
+  - Raw owner terminal bytes are served only to the authenticated, step-up-authorized browser session.
   - Strictly preserves `paid_benchmark_dispatch_allowed=false` and frozen model routing.
 """
 
@@ -173,6 +174,7 @@ from backend import control_page, open_project
 from backend.start_over import look_at_the_folder
 from integration.web_build import WEB_DIR, find_node
 from backend.platform_support import desktop as platform_desktop
+from backend.platform_support.project_terminal import ProjectTerminalManager, TerminalError
 
 
 class _DisabledOfflineTransport:
@@ -471,6 +473,7 @@ class OrchestratorRuntime:
         self._active_generations_by_conv: Dict[Tuple[str, str], ActiveGenerationHandle] = {}
         self._res_db_lock = threading.Lock()
         self._reservation_dbs: Dict[str, BenchmarkDB] = {}
+        self.project_terminals = ProjectTerminalManager()
 
     def reload_operational_config(self) -> OperationalConfig:
         """(Re)reads `<state root>/config/intelligence.json`, verifying its signature with this installation's key."""
@@ -1250,6 +1253,21 @@ class StepUpPayload(BaseModel):
     confirmation_token: Optional[str] = Field(default=None, max_length=256)
 
 
+class TerminalSizeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    cols: int = Field(default=80, ge=2, le=500)
+    rows: int = Field(default=24, ge=2, le=500)
+
+
+class TerminalStartRequest(TerminalSizeRequest):
+    step_up: Optional[StepUpPayload] = None
+
+
+class TerminalInputRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    data: str = Field(max_length=65536)
+
+
 class AccountConnectRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     label: str = Field(default="", max_length=60)
@@ -1817,6 +1835,87 @@ def create_orchestrator_router(
             )
         return rt
 
+    # ---------------- Owner's project terminal ----------------
+
+    def _terminal_context(project_id: str, request: Request, *, mutation: bool):
+        rt = _require_runtime()
+        # A terminal has the owner's real account permissions. Reject other web
+        # origins even on passive reads, in addition to the ordinary auth checks.
+        if request.headers.get("sec-fetch-site", "").lower() != "same-origin":
+            raise HTTPException(status_code=403, detail="TERMINAL_SAME_ORIGIN_REQUIRED: open a terminal in Deciplain.")
+        sess = rt.session_manager.require_session(request, require_csrf=mutation, touch_activity=mutation)
+        entry = rt.registry.resolve_project(project_id)
+        return rt, sess, entry
+
+    def _connected_terminal(project_id: str, terminal_id: str, request: Request, *, mutation: bool):
+        rt, sess, entry = _terminal_context(project_id, request, mutation=mutation)
+        try:
+            terminal = rt.project_terminals.get(terminal_id=terminal_id, owner=sess.actor_id, session_id=sess.session_id,
+                                               project_id=entry.project_id, cwd=entry.workspace_path)
+        except TerminalError as exc:
+            raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+        return rt, terminal
+
+    @router.post("/projects/{project_id}/terminal/sessions")
+    def start_project_terminal(project_id: str, req: TerminalStartRequest, request: Request):
+        rt, sess, entry = _terminal_context(project_id, request, mutation=True)
+        rt.session_manager.verify_step_up_or_operator_proof(
+            boundary=rt.operator_boundary, proof_payload=None, step_up_payload=req.step_up.model_dump() if req.step_up else None,
+            session=sess, request=request, expected_action="open_project_terminal", expected_target_id=entry.project_id,
+        )
+
+        def session_active() -> bool:
+            if rt.session_manager.is_session_active(sess.session_sha256, touch_activity=False) is None:
+                return False
+            try:
+                current = rt.registry.resolve_project(entry.project_id)
+            except HTTPException:
+                return False
+            return current.workspace_path == entry.workspace_path
+
+        try:
+            terminal = rt.project_terminals.start(owner=sess.actor_id, session_id=sess.session_id,
+                                                 project_id=entry.project_id, cwd=entry.workspace_path,
+                                                 session_active=session_active, cols=req.cols, rows=req.rows)
+        except TerminalError as exc:
+            raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+        return JSONResponse({"session_id": terminal.id, "cwd": str(entry.workspace_path)}, headers={"Cache-Control": "no-store"})
+
+    @router.get("/projects/{project_id}/terminal/sessions/{terminal_id}")
+    def read_project_terminal(project_id: str, terminal_id: str, request: Request, offset: int = Query(0, ge=0)):
+        _, terminal = _connected_terminal(project_id, terminal_id, request, mutation=False)
+        try:
+            output = terminal.read(offset)
+        except TerminalError as exc:
+            raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+        # Owner terminal bytes can contain binary escapes or split UTF-8 sequences.
+        # Encode them losslessly and do not persist, log or put them in AI context.
+        return JSONResponse(output, headers={"Cache-Control": "no-store"})
+
+    @router.post("/projects/{project_id}/terminal/sessions/{terminal_id}/input")
+    def input_project_terminal(project_id: str, terminal_id: str, req: TerminalInputRequest, request: Request):
+        _, terminal = _connected_terminal(project_id, terminal_id, request, mutation=True)
+        try:
+            terminal.write(req.data)
+        except TerminalError as exc:
+            raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+        return {"accepted": True}
+
+    @router.post("/projects/{project_id}/terminal/sessions/{terminal_id}/resize")
+    def resize_project_terminal(project_id: str, terminal_id: str, req: TerminalSizeRequest, request: Request):
+        _, terminal = _connected_terminal(project_id, terminal_id, request, mutation=True)
+        try:
+            terminal.resize(req.cols, req.rows)
+        except TerminalError as exc:
+            raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+        return {"resized": True}
+
+    @router.delete("/projects/{project_id}/terminal/sessions/{terminal_id}")
+    def close_project_terminal(project_id: str, terminal_id: str, request: Request):
+        rt, terminal = _connected_terminal(project_id, terminal_id, request, mutation=True)
+        rt.project_terminals.close(terminal)
+        return {"closed": True}
+
     # ---------------- Server Identity & Authentication Endpoints ----------------
 
     def _session_public_payload(sess: OwnerSessionRecord) -> Dict[str, Any]:
@@ -1887,6 +1986,7 @@ def create_orchestrator_router(
             explicit_lock=True,
             actor_id=sess.actor_id,
         )
+        rt.project_terminals.close_owner(sess.actor_id)
         return sanitize_api_payload({
             "authenticated": False,
             "logged_out": True,
@@ -4138,7 +4238,10 @@ def create_orchestrator_router(
             },
         )
 
-    # ---------------- Read-Only Inspection: Tasks, Artifacts, Diffs, Verifications, Reviews, Promotions ----------------
+    # ---------------- Workspace inspection and task evidence ----------------
+
+    from backend.workspace_inspection import mount_workspace_inspection
+    mount_workspace_inspection(router, _require_runtime)
 
     @router.get("/projects/{project_id}/tasks")
     def get_project_tasks(project_id: str, request: Request):
