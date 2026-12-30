@@ -9,6 +9,7 @@ import {
   ChevronsUpDown,
   ChevronRight,
   Database,
+  Files,
   FolderKanban,
   FolderOpen,
   KeyRound,
@@ -2276,6 +2277,20 @@ export const App: React.FC = () => {
                 >
                   <TerminalSquare size={15} aria-hidden="true" />
                   <span>Terminal</span>
+                </button>
+              )}
+
+              {selectedProject && activeTab === 'workspace' && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost project-files-trigger"
+                  aria-label="Files"
+                  aria-haspopup="dialog"
+                  title="Browse project files and changes"
+                  onClick={() => openFileBrowser('files')}
+                >
+                  <Files size={15} aria-hidden="true" />
+                  <span>Files</span>
                 </button>
               )}
 

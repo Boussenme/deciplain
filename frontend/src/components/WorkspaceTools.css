@@ -130,7 +130,7 @@ dialog.workspace-browser-dialog { width: min(880px, calc(100% - 32px)); }
 }
 
 @media (max-width: 520px) {
-  .project-terminal-trigger > span { display: none; }
+  :is(.project-terminal-trigger, .project-files-trigger) > span { display: none; }
 }
 
 .ls-chat-topbar .project-terminal-trigger svg { color: var(--text-secondary); }

@@ -24,7 +24,7 @@ Use **+** to open another shell and the session list to switch between them.
 Hiding the console leaves your shells running. Closing a shell or switching to another project ends its session.
 **Agent output** and **Problems** are available in the console and from the command search.
 
-To inspect project files, open **Details → Files & Checks → Browse files and changes**. For Git projects, **Changes**
+To inspect project files, click **Files** in the conversation header. For Git projects, **Changes**
 shows the working tree compared with the last commit. For other projects, it shows changes reported or saved by Deciplain,
 with a comparison when an earlier version is available.
 
