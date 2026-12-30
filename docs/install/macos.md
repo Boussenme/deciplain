@@ -1,7 +1,7 @@
 # Install on macOS
 
-You need **macOS 11 or later** and one of these browsers: Chrome, Edge, Brave, Chromium, Vivaldi or Firefox. Safari alone
-is not enough, because Deciplain cannot open its window with it.
+You need **macOS 11 or later**. On macOS 14 or later, Deciplain can open its own window using the system WebKit engine.
+On macOS 11–13, or if that window cannot start, Deciplain uses Chrome, Edge, Brave, Chromium, Vivaldi or Firefox.
 
 This is an early version. It passes our automatic checks, but nobody has confirmed it on a real Mac yet, so you may meet
 problems.
@@ -21,7 +21,7 @@ problems.
 5. **Allow it, only once.** Open **System Settings → Privacy & Security**, scroll down to the message about Deciplain,
    click **Open Anyway** and confirm.
 
-Deciplain opens in a browser window. It has no icon in the Dock. Later, open it from Applications.
+Open Deciplain again from Applications. With its own window open, use the Dock to switch back to it.
 
 That is everything you need. Next: [First start](../getting-started/first-start.md) shows what to click.
 

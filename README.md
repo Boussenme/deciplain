@@ -48,8 +48,8 @@ official download source:
 | macOS 11 or later, experimental | `Deciplain-<version>-macos-arm64-experimental.dmg` (Apple Silicon) or `…-macos-x86_64-experimental.dmg` (Intel) | [Install on macOS](https://deciplain.boussen.me/install/macos/) |
 | Linux x86-64 | `deciplain-<version>.tar.gz` | [Install on Linux](https://deciplain.boussen.me/install/linux/) |
 
-On Windows, Deciplain opens in its own window through Microsoft Edge WebView2, which is part of Windows, or in a browser
-window when WebView2 is unavailable. On Linux and macOS it opens in a window of an installed browser. Coding agents are
+Deciplain opens in its own window through WebKitGTK on Linux, WKWebView on macOS 14 or later, and Microsoft Edge WebView2 on
+Windows. An installed browser is available as a fallback. Coding agents are
 not available on Windows.
 
 The Windows and macOS packages include their own Python. On Linux:

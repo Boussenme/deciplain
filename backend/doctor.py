@@ -18,7 +18,7 @@ import shutil
 import subprocess
 import sys
 from typing import Any, Dict, List, Mapping, Optional
-from backend.platform_support import LINUX, host_platform, is_posix
+from backend.platform_support import LINUX, MACOS, host_platform, is_posix
 from backend.platform_support.desktop import desktop_session_available
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -235,15 +235,21 @@ def run_diagnostics(*, state_root: Optional[Path] = None, keyring: Any = None, o
     if own["available"]:
         checks.append(_check("own_window", "desktop", "ok", f"Deciplain's own window: {own['engine']} {own['version']}"))
     elif own["engine"]:  # a system with an own window, on a computer that lacks its web view
+        window_hint = {
+            LINUX: "Install the GTK and WebKitGTK bindings for your Linux distribution, then open Deciplain from the desktop.",
+            MACOS: "Use macOS 14 or later and open the packaged Deciplain app from Applications.",
+        }.get(host_platform(), INSTALL_HINTS["own_window"])
+        if not has_display and host_platform() == LINUX:
+            window_hint = "Open Deciplain from your desktop session."
         checks.append(_check("own_window", "desktop", "info", "Deciplain opens in a browser window here", own["reason"],
-                             INSTALL_HINTS["own_window"], "Deciplain's own window"))
+                             window_hint, "Deciplain's own window"))
     browser = find_app_window_browser()
     firefox = None if browser else find_separate_profile_browser()
     if own["available"] and not browser and not firefox:
         checks.append(_check("browser", "desktop", "info", "No supported browser for a separate window",
                              "Not needed while Deciplain's own window works."))
     elif browser:
-        checks.append(_check("browser", "desktop", "ok", f"App window browser: {Path(browser).name}"))
+        checks.append(_check("browser", "desktop", "ok", f"Browser for fallback: {Path(browser).name}"))
     elif firefox:
         checks.append(_check("browser", "desktop", "ok", f"Window browser: {Path(firefox).name}",
                              "Opens in a window with its own clean profile (Firefox has no app-window mode)."))

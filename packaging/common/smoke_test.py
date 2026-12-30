@@ -7,8 +7,9 @@ Checks, in order, and stops at the first failure:
   2. the launcher starts the local server without a browser (--no-browser) and verifies its identity;
   3. --status reports it running; 4. --stop stops it; 5. --status reports it stopped;
   6. optionally, the package's own launcher command (for example Deciplain.app/Contents/MacOS/Deciplain) runs doctor.
-The bundled runtime is started with -I, so the CI machine's own Python and packages cannot leak in. No browser, no
-network service, no key and no model are used. Writes a JSON report (default: smoke_report.json)."""
+The bundled runtime is started with -I, so the CI machine's own Python and packages cannot leak in. With --native-window,
+the test also opens, reopens and closes the packaged app window before stopping the local server. No external network service,
+key or model is used. Writes a JSON report (default: smoke_report.json)."""
 from __future__ import annotations
 
 import argparse
@@ -54,6 +55,7 @@ def main() -> int:
     ap.add_argument("--python", required=True, help="the package's own Python executable")
     ap.add_argument("--app", required=True, help="the package's application folder")
     ap.add_argument("--launcher", help="the package's own launcher command, checked with its 'doctor' argument")
+    ap.add_argument("--native-window", action="store_true", help="also require the package's native window to open and close")
     ap.add_argument("--report", default="smoke_report.json")
     a = ap.parse_args()
     py, app = str(Path(a.python).resolve()), str(Path(a.app).resolve())
@@ -92,8 +94,25 @@ def main() -> int:
         assert rc == 0, f"exit {rc}\n{out[-2000:]}\n{err[-2000:]}"
         return out.strip().splitlines()[-1]
 
-    steps = [("diagnostics_ready", doctor), ("server_start_no_browser", start), ("status_running", status(True)),
-             ("server_stop", stop), ("status_stopped", status(False))]
+    def native_window():
+        try:
+            for _ in range(2):
+                rc, out, err = _run(launcher + ["--window", "app", "--enroll"], app)
+                assert rc == 0, f"exit {rc}\n{err[-2000:]}"
+                result = _json_tail(out)
+                assert result.get("window") == "app" and result.get("browser_launched") is False, result
+        except BaseException:
+            _run(launcher + ["--close-window"], app, timeout=60)
+            raise
+        else:
+            rc, out, err = _run(launcher + ["--close-window"], app, timeout=60)
+            assert rc == 0 and _json_tail(out).get("window_closed") is True, f"window close: {out[-1000:]}\n{err[-1000:]}"
+            return result.get("window_engine", "native window")
+
+    steps = [("diagnostics_ready", doctor), ("server_start_no_browser", start), ("status_running", status(True))]
+    if a.native_window:
+        steps.extend([("native_window_open_reopen_close", native_window), ("server_survives_window_close", status(True))])
+    steps.extend([("server_stop", stop), ("status_stopped", status(False))])
     if a.launcher:
         steps.append(("package_launcher_doctor", own_launcher))
     ok = True

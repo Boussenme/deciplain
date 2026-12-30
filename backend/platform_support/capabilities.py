@@ -39,7 +39,7 @@ _FEATURES: Dict[str, Dict[str, Tuple[bool, str]]] = {
                            WINDOWS: (True, "detached process, own process group")},
     "launcher_pairing": {LINUX: (True, "Unix socket + SO_PEERCRED"), MACOS: (True, "Unix socket + LOCAL_PEERCRED"),
                          WINDOWS: (True, "owner-only named pipe + peer SID check")},
-    "browser_window": {LINUX: (True, "Chromium --app or Firefox"), MACOS: (True, "Chromium --app or Firefox"),
+    "browser_window": {LINUX: (True, "own window (WebKitGTK), else Chromium --app or Firefox"), MACOS: (True, "own window (WKWebView, macOS 14+), else Chromium --app or Firefox"),
                        WINDOWS: (True, "own window (Edge WebView2), else Chromium --app (Edge, Chrome, Brave, "
                                         "Vivaldi) or Firefox")},
     "folder_dialog": {LINUX: (True, "kdialog, zenity or the desktop portal"), MACOS: (True, "AppleScript choose folder"),

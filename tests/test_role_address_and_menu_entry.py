@@ -42,9 +42,10 @@ class MenuEntryTests(unittest.TestCase):
         self.root = Path(tmp.name)
         self.apps = self.root / "applications"
 
-    def install(self, browser):
+    def install(self, browser, *, native=False):
         # Without a session bus nothing is sent to a real desktop.
         with mock.patch.object(launcher, "find_app_window_browser", return_value=browser), \
+             mock.patch.object(launcher.desktop_window, "runtime_status", return_value={"installed": native}), \
              mock.patch.dict("os.environ", {"DBUS_SESSION_BUS_ADDRESS": ""}):
             return launcher.install_kde_desktop_entry(state_root=self.root / "state", applications_dir=self.apps)
 
@@ -65,6 +66,12 @@ class MenuEntryTests(unittest.TestCase):
             self.install(browser)
             self.assertEqual([p.name for p in self.apps.glob("*.desktop")], ["luna-sol-orchestrator.desktop"])
             self.assertIn("\nStartupWMClass=luna-sol-orchestrator\n", (self.apps / "luna-sol-orchestrator.desktop").read_text(encoding="utf-8"))
+
+    def test_native_window_uses_own_class_with_browser_fallback_entry(self) -> None:
+        self.install("/usr/bin/google-chrome", native=True)
+        entry = (self.apps / "luna-sol-orchestrator.desktop").read_text(encoding="utf-8")
+        self.assertIn("\nStartupWMClass=luna-sol-orchestrator\n", entry)
+        self.assertTrue((self.apps / "chrome-127.0.0.1__-Default.desktop").is_file())
 
     def test_removal_takes_only_our_files(self) -> None:
         self.apps.mkdir()

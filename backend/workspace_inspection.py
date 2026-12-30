@@ -19,6 +19,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 
 from backend.orchestrator_security import sanitize_api_payload, sanitize_text_for_api
+from backend.platform_support.file_security import nofollow_flag
 from integration.project_verifier import DEFAULT_EXCLUDE_PATHS
 
 
@@ -109,12 +110,12 @@ class Workspace:
         if os.open in os.supports_dir_fd and hasattr(os, "O_NOFOLLOW") and hasattr(os, "O_DIRECTORY"):
             with ExitStack() as stack:
                 try:
-                    dir_flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY
+                    dir_flags = os.O_RDONLY | nofollow_flag() | os.O_DIRECTORY
                     fd = os.open(self.root, dir_flags)
                     stack.callback(os.close, fd)
                     for index, part in enumerate(parts):
                         flags = dir_flags if directory or index < len(parts) - 1 else (
-                            os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+                            os.O_RDONLY | nofollow_flag() | os.O_NONBLOCK
                         )
                         fd = os.open(part, flags, dir_fd=fd)
                         stack.callback(os.close, fd)

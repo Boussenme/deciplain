@@ -221,7 +221,7 @@ jobs:
       - name: Python packages
         run: python -m pip install -r requirements.txt
       - name: Platform layer tests
-        run: python -m unittest -v tests.test_platform_layer tests.test_platform_x2
+        run: python -m unittest -v tests.test_platform_layer tests.test_platform_x2 tests.test_desktop_window_posix
       - name: macOS mechanism checks (peer credentials, locks, links, Keychain round trip)
         run: python -I tools/platform_smoke/macos_smoke.py --evidence ci
       - name: Build the interface
@@ -241,7 +241,7 @@ jobs:
           APP="$RUNNER_TEMP/Deciplain.app"
           codesign --verify --deep --strict "$APP"
           python -B packaging/common/smoke_test.py --python "$APP/Contents/Resources/python/bin/python3" \
-            --app "$APP/Contents/Resources/app" --launcher "$APP/Contents/MacOS/Deciplain" --report macos_smoke_${{ matrix.arch }}.json
+            --app "$APP/Contents/Resources/app" --launcher "$APP/Contents/MacOS/Deciplain" --native-window --report macos_smoke_${{ matrix.arch }}.json
       - name: Sandboxes with the app's own Python (the checks above use the runner's Python)
         run: |
           "$RUNNER_TEMP/Deciplain.app/Contents/Resources/python/bin/python3" -I -B -X utf8 packaging/macos/sandbox_test.py \

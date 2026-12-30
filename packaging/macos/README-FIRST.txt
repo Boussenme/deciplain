@@ -4,8 +4,8 @@ Deciplain for macOS is experimental
 2. The app is not yet signed with an Apple Developer ID, so the first time macOS will refuse to open it.
    Open System Settings > Privacy & Security, scroll down, and click "Open Anyway" next to the message about
    Deciplain. You only need to do this once.
-3. Deciplain opens its window in Google Chrome, Microsoft Edge, Brave, Chromium or Firefox. Safari cannot be used
-   for the app window.
+3. On macOS 14 or later, Deciplain opens its own window using WebKit. On older systems, use Google Chrome,
+   Microsoft Edge, Brave, Chromium or Firefox for the app window.
 
 This build has passed automated checks on GitHub's macOS machines, but it has not been verified on real Macs.
 AI-written code changes are checked in a macOS sandbox before they are applied. Coding agents (Codex, Claude Code,

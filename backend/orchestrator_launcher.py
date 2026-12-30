@@ -835,17 +835,18 @@ def _start_own_window(state_root: Path, url: str) -> "subprocess.Popen[bytes]":
 
 
 def _wait_for_own_window(state_root: Path, proc: Optional["subprocess.Popen[bytes]"],
-                         timeout_seconds: float = WINDOW_READY_TIMEOUT_SECONDS) -> Optional[int]:
+                         timeout_seconds: float = WINDOW_READY_TIMEOUT_SECONDS) -> Any:
     """The window's handle once it can load the page, or None when its web view could not start."""
-    from backend.platform_support import window_windows
+    controls = desktop_window.window_controls()
 
     deadline = time.monotonic() + timeout_seconds
     while time.monotonic() < deadline:
-        hwnd = window_windows.find_window(state_root)
-        if hwnd is not None and window_windows.window_is_ready(hwnd):
-            return hwnd
-        if hwnd is None and (proc is None or proc.poll() is not None):
-            return None
+        handle = controls.find_window(state_root)
+        if handle is not None and controls.window_is_ready(handle):
+            return handle
+        if handle is None and (proc is None or proc.poll() is not None):
+            if not getattr(controls, "window_starting", lambda _root: False)(state_root):
+                return None
         time.sleep(0.03)
     return None
 
@@ -855,27 +856,31 @@ def _open_in_own_window(*, state_root: Path, host: str, port: int, url: str, rep
     """Opens (or brings back) Deciplain's own window. The window and the server start side by side; the sign-in is
     armed only when the window can load the page, so its 15 seconds never run out during a slow first start.
     Returns (server, handoff, problem); handoff is None when the caller should open a browser window instead."""
-    from backend.platform_support import window_windows
+    controls = desktop_window.window_controls()
 
     ensure_private_dir(state_root)
-    proc = None if window_windows.find_window(state_root) is not None else _start_own_window(state_root, url)
+    starting = getattr(controls, "window_starting", lambda _root: False)(state_root)
+    proc = None if controls.find_window(state_root) is not None or starting else _start_own_window(state_root, url)
     try:
         srv = ensure_server_running(state_root=state_root, host=host, port=port, repo_root=repo_root)
     except Exception:
         if proc is not None:  # no server: do not leave a window waiting for one
             proc.terminate()
         raise
-    hwnd = _wait_for_own_window(state_root, proc)
-    if hwnd is None:
+    handle = _wait_for_own_window(state_root, proc)
+    if handle is None:
         if proc is not None and proc.poll() is None:
             proc.terminate()
         return srv, None, "Deciplain's own window could not start (see window.log in the state folder)."
+    if getattr(handle, "origin", url) != url:
+        return srv, None, "Deciplain's window is already open on a different local address."
     if enroll_mode:
         handoff: Dict[str, Any] = {"armed": False, "fallback_manual_unlock": True,
                                    "reason": "ENROLL_MODE: opening Deciplain's window for one-time manual unlock & pairing."}
     else:
         handoff = _arm_sign_in(state_root=state_root, host=host, port=port, keyring=keyring, own_window=True)
-    window_windows.show_window(hwnd)
+    if controls.show_window(handle) is False:
+        return srv, None, "Deciplain's window closed before it could be opened."
     return srv, handoff, ""
 
 
@@ -894,7 +899,7 @@ def launch_desktop_session(
 ) -> Dict[str, Any]:
     """Full daily desktop launch flow: verify/start server -> Ed25519 arm (if not enroll_mode) -> open the window.
 
-    `window`: "auto" opens Deciplain's own window where the system has a web view for it (Windows with WebView2) and a
+    `window`: "auto" opens Deciplain's own window where the system has a web view for it and a
     browser window everywhere else; "browser" always opens a browser window; "app" refuses to fall back to a browser."""
     bind_host = assert_loopback_bind_host(host)
     bind_port = int(port)
@@ -1003,8 +1008,9 @@ def render_kde_desktop_entry(
     resolved_root = state_root.expanduser().resolve()
     cwd = (repo_root or Path(__file__).resolve().parent.parent).resolve()
     py_bin = python_executable or sys.executable
-    # X11 windows carry CHROME_APP_CLASS, which is also this file's name; Wayland windows carry the browser's own name.
-    window_name = wayland_window_name(find_app_window_browser(), bind_host) or CHROME_APP_CLASS
+    # The native GTK window carries the menu entry's class. Chromium supplies its own class on Wayland.
+    native = host_platform() == LINUX and desktop_window.runtime_status().get("installed", False)
+    window_name = CHROME_APP_CLASS if native else (wayland_window_name(find_app_window_browser(), bind_host) or CHROME_APP_CLASS)
     return "\n".join(
         [
             "[Desktop Entry]",
@@ -1160,7 +1166,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--window",
         choices=("auto", "app", "browser"),
         default="auto",
-        help="auto: Deciplain's own window where available (Windows with WebView2), else a browser window. "
+        help="auto: Deciplain's own window where a system web view is available, else a browser window. "
              "browser: always a browser window. app: only the own window.",
     )
     p.add_argument("--close-window", action="store_true",
@@ -1195,9 +1201,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print(json.dumps({"running": ident is not None, "identity": ident}, indent=2))
             return 0
         if args.close_window:
-            from backend.platform_support import window_windows
-
-            print(json.dumps({"window_closed": window_windows.close_window(state_root)}, indent=2))
+            print(json.dumps({"window_closed": desktop_window.window_controls().close_window(state_root)}, indent=2))
             return 0
         if args.stop:
             res = stop_verified_server(state_root=state_root, host=args.host, port=args.port)
@@ -1211,7 +1215,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             open_browser=not bool(args.no_browser),
             window=args.window,
         )
-        if res.get("browser_launched"):
+        if res.get("window") in ("app", "browser"):
             from backend.tray import start_icon
 
             res["tray_icon_started"] = start_icon(state_root, args.host, args.port)

@@ -14,19 +14,19 @@ Deciplain uses a few small programs. This installs them. Copy **only the line fo
 **Debian 12 or newer, Ubuntu 24.04 or newer**, and systems based on them
 
 ```sh
-sudo apt install python3 python3-venv python3-dbus bubblewrap git wget
+sudo apt install python3 python3-venv python3-dbus python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 bubblewrap git wget
 ```
 
 **Fedora 42 or newer**
 
 ```sh
-sudo dnf install python3 python3-dbus bubblewrap git wget
+sudo dnf install python3 python3-dbus python3-gobject gtk3 webkit2gtk4.1 bubblewrap git wget
 ```
 
 **Arch Linux** (not tested yet)
 
 ```sh
-sudo pacman -S python python-dbus bubblewrap git wget
+sudo pacman -S python python-dbus python-gobject gtk3 webkit2gtk-4.1 bubblewrap git wget
 ```
 
 - It asks for the **password of your computer**. You see nothing while you type it; that is normal. Press Enter.
@@ -73,8 +73,9 @@ The rest of this page is only for people who want the details.
 - **Check the file:** you do not have to, but you can
   [make sure the download is the file we published](files-and-checks.md#check-the-download).
 - **What step 1 installs:** Python 3.11 or newer, access to your system's password store, bubblewrap (the sandbox that
-  keeps AI-written code away from your files), git and wget.
-- **Browser:** Deciplain opens its window with Chrome, Chromium, Brave, Edge, Vivaldi or Firefox.
+  keeps AI-written code away from your files), the desktop window engine, git and wget.
+- **Desktop window:** Deciplain uses GTK and the system WebKitGTK engine installed in step 1. When the engine is unavailable, Deciplain can open in Chrome,
+  Chromium, Brave, Edge, Vivaldi or Firefox. You can explicitly choose the browser with `deciplain --window browser`.
 - **Password store:** your keys are kept in KDE Wallet, GNOME Keyring or KeePassXC. Most desktops already have one.
 - **Coding agents** are optional: install Codex, Claude Code or Antigravity yourself and sign in with your own account.
 - Deciplain is installed for your user only. Installing, updating and uninstalling never touch your projects or

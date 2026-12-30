@@ -58,7 +58,7 @@ say which checks each build passed.
 - **Network:** a coding agent cannot reach services on your own Mac, but it can reach other devices on your local
   network. AI-written code has no network at all, so a project whose tests start a local server fails verification on
   macOS ([details](sandboxes.md#coding-agents)).
-- **Window:** Deciplain opens in an installed browser. macOS has no window of its own yet.
+- **Window:** The app includes an experimental WKWebView window on macOS 14 or later. Older systems use an installed browser.
 - **Speed on Apple Silicon:** two response-time tests missed their limits in the final full test run of 0.1.0-rc.3. Accepting a
   message took 535 ms (limit 500 ms), and reading the state of a reply took 73 ms (limit 25 ms). Only the time limits
   failed; no wrong result was seen. Four tests were running at once on three processors; in an earlier run with only
@@ -148,7 +148,7 @@ The full list is in the [changelog](https://github.com/Boussenme/deciplain/blob/
 | Owner-only data folder | POSIX permissions | Protected access lists | POSIX permissions |
 | Launcher pairing with peer check | Unix socket | Named pipe | Unix socket |
 | Background project workers | Yes | Experimental | Experimental |
-| Window | Browser window | Experimental: own window through WebView2, or a browser window (CI) | Browser window |
+| Window | WebKitGTK, with an isolated browser as fallback | Experimental: WebView2, with an isolated browser as fallback | Experimental: WKWebView on macOS 14 or later, with an isolated browser as fallback |
 | Folder dialog, notifications | Yes | Experimental | Experimental |
 | AI-written code changes | bubblewrap sandbox | Experimental: AppContainer and Job Object (CI) | Experimental: Seatbelt (CI) |
 | Coding agents | bubblewrap sandbox | **Not available**: Codex and Claude Code cannot run inside an AppContainer (see [Sandboxes](sandboxes.md#why-windows-refuses-coding-agents)) | Experimental: Seatbelt with internet only (CI: the real commands start; no signed-in run yet) |

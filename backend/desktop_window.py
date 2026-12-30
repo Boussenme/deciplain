@@ -6,8 +6,8 @@ Started by backend.orchestrator_launcher, which also starts the local server and
 process only shows the page: it has no access to keys, never talks to the server itself, and gives the page no bridge
 to Python or to the computer. The interface and the server are exactly the ones a browser window shows.
 
-Windows: Microsoft Edge WebView2 (backend/platform_support/window_windows.py). Other systems, or a Windows computer
-without the WebView2 runtime: runtime_status() says so and the launcher opens a browser window as before.
+Linux uses WebKitGTK, macOS uses WKWebView, and Windows uses Microsoft Edge WebView2. If the platform web view
+is unavailable, the launcher can open the browser profile.
 
 This module holds what does not depend on the system: which addresses may load, the saved window size, and the
 command line. It keeps its imports small because it stays in memory as long as the window is open."""
@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional, Sequence
 from urllib.parse import urlsplit
 
-from backend.platform_support import WINDOWS, host_platform
+from backend.platform_support import LINUX, MACOS, WINDOWS, host_platform
 
 WINDOW_PROFILE_DIRNAME = "window_profile"  # the web view's own profile, apart from browser_profile
 WINDOW_STATE_FILENAME = "window_state.json"
@@ -35,6 +35,9 @@ EXIT_ENGINE_FAILED = 3  # the launcher opens a browser window instead
 ALLOW, BLOCK, EXTERNAL = "allow", "block", "external"
 _LOOPBACK_HOSTS = ("127.0.0.1", "::1")
 _DEVICE_ID_RE = re.compile(r"dev_[0-9a-f]{24}")
+# Only reload an already open view if its session has expired or the server was restarted.
+SIGN_IN_AGAIN_SCRIPT = ("fetch('/api/orchestrator/auth/session',{cache:'no-store'}).then(r=>r.json())"
+                        ".then(s=>{if(s.authenticated===false)location.reload()}).catch(()=>{})")
 
 
 def app_origin(url: str) -> str:
@@ -146,13 +149,46 @@ def save_window_state(state_root: Path, rect: Sequence[int], maximized: bool) ->
 
 # ------------------------------------------------------------------------------------------------ the system's window
 
+def _adapter():
+    platform = host_platform()
+    if platform == LINUX:
+        # A user installation may supply matching introspection metadata for the installed system libraries.
+        metadata = Path(__file__).resolve().parents[1] / "_linux_typelibs"
+        if metadata.is_dir():
+            paths = os.environ.get("GI_TYPELIB_PATH", "").split(os.pathsep)
+            if str(metadata) not in paths:
+                os.environ["GI_TYPELIB_PATH"] = os.pathsep.join([str(metadata), *(path for path in paths if path)])
+        from backend.platform_support import window_linux
+
+        return window_linux
+    if platform == MACOS:
+        from backend.platform_support import window_macos
+
+        return window_macos
+    if platform == WINDOWS:
+        from backend.platform_support import window_windows
+
+        return window_windows
+    return None
+
+
+def window_controls():
+    """Window activation uses Win32 messages or an owner-only Unix socket."""
+    if host_platform() == WINDOWS:
+        from backend.platform_support import window_windows
+
+        return window_windows
+    from backend.platform_support import window_posix
+
+    return window_posix
+
+
 def runtime_status() -> Dict[str, Any]:
     """Whether Deciplain can open its own window here: {"available", "engine", "version", "reason"}."""
-    if host_platform() != WINDOWS:
-        return {"available": False, "engine": None, "version": None, "reason": "not implemented for this system yet"}
-    from backend.platform_support import window_windows
-
-    return window_windows.runtime_status()
+    adapter = _adapter()
+    if adapter is None:
+        return {"available": False, "engine": None, "version": None, "reason": "no embedded window for this system"}
+    return adapter.runtime_status()
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -165,10 +201,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if not status["available"]:
         print(status["reason"], file=sys.stderr)
         return EXIT_ENGINE_FAILED
-    from backend.platform_support import window_windows
+    adapter = _adapter()
+    state_root = Path(args.state_root).resolve()
+    if host_platform() == WINDOWS:
+        code = adapter.AppWindow(origin=origin, state_root=state_root).run()
+        os._exit(code)  # WebView2 could still call back while Python shuts down.
 
-    code = window_windows.AppWindow(origin=origin, state_root=Path(args.state_root).resolve()).run()
-    os._exit(code)  # the window is closed; skip Python's own shutdown, which WebView2 could still call back into
+    from backend.platform_support.window_posix import WindowControl
+
+    try:
+        control = WindowControl(state_root, origin)
+    except BlockingIOError:  # another launcher is already opening this profile
+        return EXIT_CLOSED
+    try:
+        return adapter.AppWindow(origin=origin, state_root=state_root, control=control).run()
+    finally:
+        control.close()
 
 
 if __name__ == "__main__":

@@ -30,8 +30,8 @@ provider, the coding-agent tools you sign in to, and, if you choose, Notion.
 
 | Part | Where | What it does |
 |---|---|---|
-| Launcher | `backend/orchestrator_launcher.py` | Starts the local server if it is not running, verifies its identity, hands the window a one-time sign-in through the trusted device, opens the app window: Deciplain's own window on Windows, else a Chromium-family app window, else Firefox with its own profile. Also installs the menu entry. |
-| Own window (Windows) | `backend/desktop_window.py`, `backend/platform_support/window_windows.py` | Shows the interface in Microsoft Edge WebView2. A separate process with no access to keys and no bridge between the page and Python; it loads only the local server's address. |
+| Launcher | `backend/orchestrator_launcher.py` | Starts and verifies the local server, opens the app window, and arms trusted-device sign-in when the window is ready. Falls back to an isolated Chromium or Firefox profile if needed. Also installs the menu entry. |
+| Desktop window | `backend/desktop_window.py` and the platform window adapters | Shows the local interface in WebKitGTK on Linux, WKWebView on macOS 14 or later, or WebView2 on Windows. The page has no native bridge and the renderer process has no direct access to provider credentials. |
 | Local server | `backend/orchestrator_server.py`, `backend/product_app.py`, `backend/orchestrator_api.py` | FastAPI on 127.0.0.1 only. Serves the interface (`frontend/dist`) and the API, including server-sent events for live progress. |
 | Security layer | `backend/orchestrator_security.py`, `backend/trusted_device_store.py`, `backend/kde_keyring.py` | Trusted devices, sessions, step-up confirmation for protected actions, project allowlist, redaction. |
 | Interface | `frontend/` (React, TypeScript, Vite) | Conversation, projects, decisions, controls, AI providers, connected accounts, help and the first-run guide. |

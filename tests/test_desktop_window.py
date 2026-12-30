@@ -176,6 +176,7 @@ class LaunchTests(unittest.TestCase):
             return {"armed": True}
 
         with mock.patch.object(dw, "runtime_status", return_value={"available": available, "engine": "webview2", "version": "1", "reason": "no runtime"}), \
+                mock.patch.object(dw, "window_controls", return_value=ww), \
                 mock.patch.object(ww, "find_window", return_value=None), \
                 mock.patch.object(ww, "show_window", create=True, side_effect=lambda h: ev.append(f"show {h}")), \
                 mock.patch.object(launcher, "_start_own_window", side_effect=lambda *_a: ev.append("window") or proc), \

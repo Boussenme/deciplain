@@ -32,6 +32,11 @@ mkdir -p "$APP/Contents/MacOS" "$RES"
 tar -xzf "$WORK/$TARBALL" -C "$RES"          # -> Resources/python
 PYBIN=$RES/python/bin/python3
 "$PYBIN" -m pip install --disable-pip-version-check --no-input --quiet --no-cache-dir -r "$SRC/requirements.txt"
+# The dedicated window uses the system WebKit. These universal2 wheels include CPython 3.13
+# support for both release architectures and leave browser fallback available on older macOS.
+PYOBJC=12.2.1
+"$PYBIN" -m pip install --disable-pip-version-check --no-input --quiet --no-cache-dir --only-binary=:all: \
+	"pyobjc-core==$PYOBJC" "pyobjc-framework-Cocoa==$PYOBJC" "pyobjc-framework-WebKit==$PYOBJC"
 "$PYBIN" "$COMMON/stage_app.py" "$SRC" "$RES/app" >/dev/null
 # The launcher runs Python isolated (-I); this .pth puts the application on its path, relative to site-packages.
 SITE=$("$PYBIN" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')
@@ -40,7 +45,7 @@ printf '../../../../app\n' > "$SITE/deciplain-app.pth"
 
 cat > "$APP/Contents/MacOS/Deciplain" <<'LAUNCH'
 #!/bin/sh
-# Opens Deciplain: starts its local server if needed and opens the app window in a Chromium-family browser or Firefox.
+# Opens Deciplain: starts its local server and opens the app window. Older systems use a browser.
 # "Deciplain doctor" checks the computer instead (changes nothing).
 CONTENTS=$(cd "$(dirname "$0")/.." && pwd)
 MODULE=backend.orchestrator_launcher
@@ -66,6 +71,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 	<key>LSMinimumSystemVersion</key><string>11.0</string>
 	<key>LSUIElement</key><true/>
 	<key>NSHighResolutionCapable</key><true/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key><true/>
+	</dict>
 </dict>
 </plist>
 PLIST
