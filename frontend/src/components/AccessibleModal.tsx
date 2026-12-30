@@ -8,6 +8,7 @@ interface AccessibleModalProps {
   onClose: () => void;
   children: React.ReactNode;
   footer?: React.ReactNode;
+  className?: string;
 }
 
 export const AccessibleModal: React.FC<AccessibleModalProps> = ({
@@ -16,6 +17,7 @@ export const AccessibleModal: React.FC<AccessibleModalProps> = ({
   onClose,
   children,
   footer,
+  className,
 }) => {
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
@@ -37,7 +39,7 @@ export const AccessibleModal: React.FC<AccessibleModalProps> = ({
   return (
     <dialog
       ref={dialogRef}
-      className="modal-dialog"
+      className={className ? `modal-dialog ${className}` : 'modal-dialog'}
       aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault();

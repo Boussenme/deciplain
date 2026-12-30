@@ -408,6 +408,7 @@ interface ProjectDetailsPanelProps {
   activeTab: ProjectDetailsTab;
   onSelectTab: (tab: ProjectDetailsTab) => void;
   onClose: () => void;
+  onBrowseFiles: () => void;
   onInspectTask: (taskId?: string, artifactId?: string) => void;
   onOpenFullTasks: () => void;
   onOpenControls: (section?: 'execution' | 'budget' | 'audit') => void;
@@ -440,6 +441,7 @@ export const ProjectDetailsPanel: React.FC<ProjectDetailsPanelProps> = ({
   activeTab,
   onSelectTab,
   onClose,
+  onBrowseFiles,
   onInspectTask,
   onOpenFullTasks,
   onOpenControls,
@@ -836,6 +838,11 @@ export const ProjectDetailsPanel: React.FC<ProjectDetailsPanelProps> = ({
           </section>
         ) : activeTab === 'files' ? (
           <>
+            <section className="ls-details-section" aria-label="Project folder">
+              <button type="button" className="btn btn-secondary btn-sm" onClick={onBrowseFiles}>
+                <FolderOpen size={15} aria-hidden="true" /> Browse files and changes
+              </button>
+            </section>
             <section className="ls-details-section" aria-label="Verification checks">
               <div className="ls-details-section-head">
                 <span className="section-label">Verification Checks</span>

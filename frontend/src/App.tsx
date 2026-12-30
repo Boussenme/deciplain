@@ -29,6 +29,7 @@ import {
   Server,
   Sparkles,
   SunMoon,
+  TerminalSquare,
 } from 'lucide-react';
 import {
   OrchestratorApiError,
@@ -77,7 +78,7 @@ import { getThemeChoice, setThemeChoice, ThemeChoice } from './theme';
 import { AutoLockSetting } from './components/AutoLockSetting';
 import { UnlockScreen } from './components/UnlockScreen';
 import { ActiveGenerationState, WorkspaceView } from './components/WorkspaceView';
-import { WorkspaceTools } from './components/WorkspaceTools';
+import { ProjectFileBrowser, WorkspaceConsole, type ConsoleTab, type FileBrowserTab } from './components/WorkspaceTools';
 import { TasksGraphView } from './components/TasksGraphView';
 import { SystemGovernanceView } from './components/SystemGovernanceView';
 // The model archive is private benchmark tooling. It is absent from the public
@@ -240,6 +241,9 @@ export const App: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => readPrefNumber(PREF_SIDEBAR_W_KEY, 236, 190, 300));
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [consoleTab, setConsoleTab] = useState<ConsoleTab | null>(null);
+  const [fileBrowserTab, setFileBrowserTab] = useState<FileBrowserTab | null>(null);
+  const terminalButtonRef = useRef<HTMLButtonElement>(null);
   const detailsSheetRef = useRef<HTMLDivElement | null>(null);
   const [renamingConvId, setRenamingConvId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
@@ -274,7 +278,7 @@ export const App: React.FC = () => {
     const previouslyFocused = document.activeElement as HTMLElement | null;
     const raf = window.requestAnimationFrame(() => detailsSheetRef.current?.focus());
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && detailsSheetRef.current && !e.defaultPrevented) {
+      if (e.key === 'Escape' && detailsSheetRef.current && !e.defaultPrevented && !document.querySelector('dialog[open]')) {
         e.preventDefault();
         setDetailsOpen(false);
       }
@@ -385,6 +389,7 @@ export const App: React.FC = () => {
       cancelled = true;
     };
   }, [session?.authenticated]);
+
   const closeFirstRun = useCallback((completed: boolean) => {
     setFirstRunOpen(false);
     try {
@@ -406,6 +411,25 @@ export const App: React.FC = () => {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [session?.authenticated]);
+
+  const closeConsole = useCallback(() => {
+    setConsoleTab(null);
+    terminalButtonRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  useEffect(() => {
+    if (!session?.authenticated || !selectedProjectId || activeTab !== 'workspace') return;
+    const toggleTerminal = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || !event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.key !== '`') return;
+      if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (consoleTab === 'terminal') closeConsole();
+      else setConsoleTab('terminal');
+    };
+    window.addEventListener('keydown', toggleTerminal, true);
+    return () => window.removeEventListener('keydown', toggleTerminal, true);
+  }, [session?.authenticated, selectedProjectId, activeTab, consoleTab, closeConsole]);
 
   // Keyboard resizing for the separators (Arrow keys ±16px, Shift ±48px, Home/End to limits).
   const resizeWithKeyboard = (pane: 'sidebar' | 'details', e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -854,6 +878,8 @@ export const App: React.FC = () => {
     freshConversationProjectRef.current = null;
     secondaryLoadedForRef.current = null;
     setSelectedProjectId(projectId);
+    setConsoleTab(null);
+    setFileBrowserTab(null);
     setSelectedConversationId(null);
     setActiveGeneration(null);
     setOverview(null);
@@ -1652,6 +1678,17 @@ export const App: React.FC = () => {
     setDeskMenu('commands');
   };
 
+  const openConsole = (tab: ConsoleTab) => {
+    navigate('workspace');
+    setDetailsOpen(false);
+    setConsoleTab(tab);
+  };
+
+  const openFileBrowser = (tab: FileBrowserTab) => {
+    setDeskMenu(null);
+    setFileBrowserTab(tab);
+  };
+
   const commandItems = [
     ...(selectedProject
       ? [
@@ -1666,6 +1703,14 @@ export const App: React.FC = () => {
             },
           },
           { name: 'Tasks & Dependency Graph', detail: selectedProject.label, run: () => navigate('tasks') },
+          { name: 'Toggle Terminal', detail: 'Show or hide the project shell', run: () => {
+            if (activeTab === 'workspace' && consoleTab === 'terminal') { setDeskMenu(null); closeConsole(); }
+            else openConsole('terminal');
+          } },
+          { name: 'Show Agent Output', detail: 'Follow the latest coding agent events', run: () => openConsole('output') },
+          { name: 'Show Problems', detail: 'See project errors and warnings', run: () => openConsole('problems') },
+          { name: 'Browse Project Files', detail: 'Open files and read previews', run: () => openFileBrowser('files') },
+          { name: 'Review Project Changes', detail: 'Inspect changed files and diffs', run: () => openFileBrowser('changes') },
           { name: 'Project controls', detail: 'Background work, AI access & spending, diagnostics', run: () => openControls('execution') },
         ]
       : []),
@@ -2220,6 +2265,23 @@ export const App: React.FC = () => {
               {selectedProject && activeTab === 'workspace' && (
                 <button
                   type="button"
+                  ref={terminalButtonRef}
+                  className={`btn btn-sm project-terminal-trigger ${consoleTab === 'terminal' ? 'btn-secondary' : 'btn-ghost'}`}
+                  aria-expanded={consoleTab !== null}
+                  aria-controls="project-console"
+                  aria-label={consoleTab === 'terminal' ? 'Hide terminal' : 'Open terminal'}
+                  aria-keyshortcuts="Control+`"
+                  title={consoleTab === 'terminal' ? 'Hide terminal (Ctrl+`)' : 'Open terminal (Ctrl+`)'}
+                  onClick={() => consoleTab === 'terminal' ? closeConsole() : openConsole('terminal')}
+                >
+                  <TerminalSquare size={15} aria-hidden="true" />
+                  <span>Terminal</span>
+                </button>
+              )}
+
+              {selectedProject && activeTab === 'workspace' && (
+                <button
+                  type="button"
                   className={`btn btn-sm ${detailsOpen ? 'btn-secondary' : 'btn-ghost'}`}
                   aria-expanded={detailsOpen}
                   aria-label={detailsOpen ? 'Collapse project details' : 'Open project details'}
@@ -2292,7 +2354,8 @@ export const App: React.FC = () => {
             )}
 
             {selectedProjectId && (
-              <WorkspaceTools key={selectedProjectId} projectId={selectedProjectId} visible={activeTab === 'workspace'} />
+              <WorkspaceConsole key={selectedProjectId} projectId={selectedProjectId} visible={activeTab === 'workspace'}
+                active={consoleTab} onSelect={setConsoleTab} onClose={closeConsole} />
             )}
 
             {activeTab === 'projects' && (
@@ -2430,6 +2493,7 @@ export const App: React.FC = () => {
                 activeTab={detailsTab}
                 onSelectTab={setDetailsTab}
                 onClose={() => setDetailsOpen(false)}
+                onBrowseFiles={() => openFileBrowser('files')}
                 onInspectTask={openEvidence}
                 onOpenFullTasks={() => navigate('tasks')}
                 onOpenControls={openControls}
@@ -2474,6 +2538,7 @@ export const App: React.FC = () => {
                 activeTab={detailsTab}
                 onSelectTab={setDetailsTab}
                 onClose={() => setDetailsOpen(false)}
+                onBrowseFiles={() => openFileBrowser('files')}
                 onInspectTask={openEvidence}
                 onOpenFullTasks={() => navigate('tasks')}
                 onOpenControls={openControls}
@@ -2492,6 +2557,11 @@ export const App: React.FC = () => {
           </div>
         )}
       </div>
+
+      {selectedProjectId && fileBrowserTab && (
+        <ProjectFileBrowser key={selectedProjectId} projectId={selectedProjectId} active={fileBrowserTab}
+          onSelect={setFileBrowserTab} onClose={() => setFileBrowserTab(null)} />
+      )}
 
       {/* Dialogs (Switch project / Command palette / Settings) */}
       {deskMenu && (

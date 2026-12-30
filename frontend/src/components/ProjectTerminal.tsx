@@ -27,6 +27,8 @@ function terminalTheme() {
 function ShellView({ projectId, shell, visible }: { projectId: string; shell: Shell; visible: boolean }) {
   const host = useRef<HTMLDivElement>(null);
   const fitNow = useRef<() => void>(() => {});
+  const focusShell = useRef<() => void>(() => {});
+  const firstFocus = useRef(true);
   const [notice, setNotice] = useState('');
   const [inputError, setInputError] = useState('');
   const [exited, setExited] = useState(false);
@@ -58,6 +60,7 @@ function ShellView({ projectId, shell, visible }: { projectId: string; shell: Sh
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(element);
+    focusShell.current = () => terminal.focus();
     terminal.attachCustomKeyEventHandler(event => {
       if (event.key !== 'Escape' || !event.shiftKey) return true;
       if (event.type === 'keydown') {
@@ -140,6 +143,7 @@ function ShellView({ projectId, shell, visible }: { projectId: string; shell: Sh
       shell.io.signal.removeEventListener('abort', stopIO);
       stopIO();
       fitNow.current = () => {};
+      focusShell.current = () => {};
       window.clearTimeout(timer);
       window.clearTimeout(resizeTimer);
       observer.disconnect();
@@ -150,7 +154,12 @@ function ShellView({ projectId, shell, visible }: { projectId: string; shell: Sh
   }, [projectId, shell.session_id, shell.io]);
 
   useEffect(() => {
-    if (visible) fitNow.current();
+    if (!visible) return;
+    fitNow.current();
+    if (firstFocus.current) {
+      firstFocus.current = false;
+      focusShell.current();
+    }
   }, [visible]);
 
   return (
@@ -228,7 +237,7 @@ export function ProjectTerminal({ projectId, visible }: { projectId: string; vis
 
   return (
     <div className="workspace-terminal" hidden={!visible}>
-      <div className="workspace-tool-toolbar">
+      {shells.length > 0 && <div className="workspace-tool-toolbar">
         <div className="workspace-shell-tabs" aria-label="Open terminal sessions">
           {shells.map(shell => (
             <div className={`workspace-shell-tab${active === shell.session_id ? ' selected' : ''}`} key={shell.session_id}>
@@ -240,13 +249,14 @@ export function ProjectTerminal({ projectId, visible }: { projectId: string; vis
         <button type="button" className="btn btn-secondary btn-sm" disabled={starting || closing !== null} onClick={() => void openShell()}>
           <Plus size={14} aria-hidden /> {starting ? 'Opening…' : 'New terminal'}
         </button>
-      </div>
+      </div>}
       {error && <p className="workspace-tool-error" role="alert">{error}</p>}
       {shells.length === 0 ? (
-        <div className="workspace-tool-empty">
-          <p>Open a shell in this project's folder.</p>
-          <p className="workspace-tool-note">Commands run as your local computer account and can access files outside the project.</p>
-          <p className="workspace-tool-note">Switching projects closes the current project's terminals.</p>
+        <div className="workspace-terminal-empty">
+          <button type="button" className="btn btn-primary btn-sm" disabled={starting} onClick={() => void openShell()}>
+            <Plus size={14} aria-hidden /> {starting ? 'Opening…' : 'New terminal'}
+          </button>
+          <p>Opens in the project folder and runs with your account permissions.</p>
         </div>
       ) : (
         <>

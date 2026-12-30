@@ -18,13 +18,14 @@ completed tasks, the approved decisions and the open questions, so you can chang
 
 ## Workspace tools
 
-Use the tabs below the conversation to see recent **Agent output** and **Problems**, browse **Files**, or inspect
-**Changes**. For Git projects, Changes shows the working tree compared with the last commit. For other projects,
-it shows changes reported or saved by Deciplain, with a comparison when an earlier version is available.
+Use **Terminal** in the conversation header or press <kbd>Ctrl</kbd>+<kbd>`</kbd> to show or hide the console.
+On Linux and macOS, choose **New terminal** to start a shell in the project folder with your local account permissions.
+Hiding the console leaves your shells running. Closing a shell or switching to another project ends its session.
+**Agent output** and **Problems** are available in the console and from the command search.
 
-On Linux and macOS, choose **Terminal** and then **New terminal** to run a shell in the project folder. Commands
-run with your local account permissions. You can open several shells and collapse the panel while they run.
-Closing a shell or switching to another project ends its terminal session.
+To inspect project files, open **Details → Files & Checks → Browse files and changes**. For Git projects, **Changes**
+shows the working tree compared with the last commit. For other projects, it shows changes reported or saved by Deciplain,
+with a comparison when an earlier version is available.
 
 ## From one message to finished work
 

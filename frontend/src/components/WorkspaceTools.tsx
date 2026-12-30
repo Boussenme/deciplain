@@ -1,21 +1,31 @@
 import React, { Suspense, useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, FileText, Folder, RefreshCw, TerminalSquare } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronUp, FileText, Folder, RefreshCw, X } from 'lucide-react';
 import { orchestratorApi } from '../orchestratorApi';
 import type { WorkspaceChange, WorkspaceEvent, WorkspaceFileEntry } from '../orchestratorTypes';
+import { AccessibleModal } from './AccessibleModal';
 import './WorkspaceTools.css';
 
 const ProjectTerminal = React.lazy(() => import('./ProjectTerminal').then(module => ({ default: module.ProjectTerminal })));
 
-type ToolTab = 'output' | 'problems' | 'terminal' | 'files' | 'changes';
-const tabs: { id: ToolTab; label: string }[] = [
+export type ConsoleTab = 'terminal' | 'output' | 'problems';
+export type FileBrowserTab = 'files' | 'changes';
+const consoleTabs: { id: ConsoleTab; label: string }[] = [
+  { id: 'terminal', label: 'Terminal' },
   { id: 'output', label: 'Agent output' },
   { id: 'problems', label: 'Problems' },
-  { id: 'terminal', label: 'Terminal' },
+];
+const fileTabs: { id: FileBrowserTab; label: string }[] = [
   { id: 'files', label: 'Files' },
   { id: 'changes', label: 'Changes' },
 ];
 
 const errorText = (reason: unknown) => reason instanceof Error ? reason.message : 'The request could not be completed.';
+const agentNames: Record<string, string> = { claude_code: 'Claude Code', antigravity: 'Antigravity', codex: 'Codex' };
+
+function eventLabel(entry: WorkspaceEvent) {
+  const value = entry.severity || entry.agent_kind || entry.kind;
+  return agentNames[value] || value.toLowerCase().replace(/_/g, ' ').replace(/^./, char => char.toUpperCase());
+}
 
 function EventPanel({ projectId, kind }: { projectId: string; kind: 'output' | 'problems' }) {
   const [entries, setEntries] = useState<WorkspaceEvent[]>([]);
@@ -60,7 +70,7 @@ function EventPanel({ projectId, kind }: { projectId: string; kind: 'output' | '
   }, [entries, follow]);
 
   const query = search.trim().toLowerCase();
-  const filtered = entries.filter(entry => `${entry.summary} ${entry.kind} ${entry.task_id || ''} ${entry.agent_kind || ''} ${entry.severity || ''}`.toLowerCase().includes(query));
+  const filtered = entries.filter(entry => `${entry.summary} ${eventLabel(entry)} ${entry.kind} ${entry.task_id || ''}`.toLowerCase().includes(query));
 
   return (
     <div className="workspace-tool-view">
@@ -76,7 +86,7 @@ function EventPanel({ projectId, kind }: { projectId: string; kind: 'output' | '
           <div className="workspace-event" key={entry.id}>
             <time dateTime={entry.created_at_utc}>{new Date(entry.created_at_utc).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</time>
             <div>
-              <span className="workspace-event-kind">{[entry.severity, entry.agent_kind || entry.kind, entry.task_id].filter(Boolean).join(' · ')}</span>
+              <span className="workspace-event-kind">{[eventLabel(entry), entry.task_id].filter(Boolean).join(' · ')}</span>
               <span className="workspace-event-summary">{entry.summary}</span>
             </div>
           </div>
@@ -86,9 +96,10 @@ function EventPanel({ projectId, kind }: { projectId: string; kind: 'output' | '
   );
 }
 
-function TextPreview({ projectId, path, diff }: { projectId: string; path: string; diff: boolean }) {
+function TextPreview({ projectId, path, diff, onBack }: { projectId: string; path: string; diff: boolean; onBack: () => void }) {
   const [preview, setPreview] = useState<{ text: string | null; truncated: boolean } | null>(null);
   const [error, setError] = useState('');
+  const backButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     let alive = true;
     setPreview(null);
@@ -98,14 +109,26 @@ function TextPreview({ projectId, path, diff }: { projectId: string; path: strin
     return () => { alive = false; };
   }, [projectId, path, diff]);
 
+  useEffect(() => {
+    const button = backButton.current;
+    if (button && window.matchMedia('(max-width: 600px)').matches) button.focus({ preventScroll: true });
+  }, []);
+
   return (
     <div className="workspace-preview">
-      <div className="workspace-preview-title" title={path}>{path}</div>
+      <div className="workspace-preview-heading">
+        <button ref={backButton} type="button" className="btn btn-ghost btn-sm workspace-preview-back" onClick={onBack}><ArrowLeft size={14} aria-hidden /> Back</button>
+        <div className="workspace-preview-title" title={path}>{path}</div>
+      </div>
       {error ? <p className="workspace-tool-error" role="alert">{error}</p> : !preview ? <p className="workspace-tool-empty">Loading…</p> : (
         <>
           {preview.truncated && <p className="workspace-tool-note">Only part of this file is shown.</p>}
           {preview.text === null ? <p className="workspace-tool-empty">{diff ? 'No saved comparison is available for this change.' : 'This file cannot be shown as text.'}</p> : (
-            <pre tabIndex={0} aria-label={diff ? 'File diff' : 'File contents'}>{preview.text || '(Empty)'}</pre>
+            <pre tabIndex={0} className={diff ? 'workspace-diff' : undefined} aria-label={diff ? 'File diff' : 'File contents'}>{diff ? preview.text.replace(/\n$/, '').split('\n').map((line, index) => {
+              const kind = line.startsWith('+++') || line.startsWith('---') || line.startsWith('@@') ? 'header'
+                : line.startsWith('+') ? 'added' : line.startsWith('-') ? 'removed' : '';
+              return <span key={index} className={kind ? `workspace-diff-${kind}` : undefined}>{line}</span>;
+            }) : preview.text || '(Empty)'}</pre>
           )}
         </>
       )}
@@ -123,6 +146,7 @@ function FilesPanel({ projectId }: { projectId: string }) {
   const [refresh, setRefresh] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const selectedRow = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     let alive = true;
@@ -155,10 +179,10 @@ function FilesPanel({ projectId }: { projectId: string }) {
         <button type="button" className="btn btn-icon" aria-label="Refresh files" disabled={loading} onClick={reload}><RefreshCw size={14} aria-hidden /></button>
       </div>
       {error && <p className="workspace-tool-error" role="alert">{error}</p>}
-      <div className="workspace-file-split">
+      <div className={`workspace-file-split${selected ? ' has-preview' : ''}`}>
         <div className="workspace-file-list" aria-label="Project files">
           {entries.map(entry => (
-            <button type="button" key={entry.path} aria-pressed={entry.kind === 'file' ? selected === entry.path : undefined} onClick={() => entry.kind === 'directory' ? openDirectory(entry.path) : setSelected(entry.path)}>
+            <button type="button" key={entry.path} ref={selected === entry.path ? selectedRow : undefined} aria-pressed={entry.kind === 'file' ? selected === entry.path : undefined} onClick={() => entry.kind === 'directory' ? openDirectory(entry.path) : setSelected(entry.path)}>
               {entry.kind === 'directory' ? <Folder size={15} aria-hidden /> : <FileText size={15} aria-hidden />}
               <span>{entry.name}</span>
             </button>
@@ -168,7 +192,11 @@ function FilesPanel({ projectId }: { projectId: string }) {
           {next !== null && <button type="button" disabled={loading} onClick={() => setOffset(next)}>Show more files</button>}
           {truncated && next === null && <p className="workspace-tool-note">This listing is limited.</p>}
         </div>
-        {selected ? <TextPreview projectId={projectId} path={selected} diff={false} /> : <div className="workspace-preview workspace-tool-empty">Select a file to inspect it.</div>}
+        {selected ? <TextPreview key={`${selected}:${refresh}`} projectId={projectId} path={selected} diff={false} onBack={() => {
+          const row = selectedRow.current;
+          setSelected('');
+          requestAnimationFrame(() => row?.focus());
+        }} /> : <div className="workspace-preview workspace-tool-empty">Select a file to inspect it.</div>}
       </div>
     </div>
   );
@@ -184,6 +212,7 @@ function ChangesPanel({ projectId }: { projectId: string }) {
   const [selected, setSelected] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const selectedRow = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     let alive = true;
@@ -206,11 +235,11 @@ function ChangesPanel({ projectId }: { projectId: string }) {
         <button type="button" className="btn btn-icon" aria-label="Refresh changes" disabled={loading} onClick={() => { setOffset(0); setSelected(''); setRefresh(value => value + 1); }}><RefreshCw size={14} aria-hidden /></button>
       </div>
       {error && <p className="workspace-tool-error" role="alert">{error}</p>}
-      <div className="workspace-file-split">
+      <div className={`workspace-file-split${selected ? ' has-preview' : ''}`}>
         <div className="workspace-file-list" aria-label="Changed files">
           {entries.map(entry => (
-            <button type="button" key={entry.path} aria-pressed={selected === entry.path} onClick={() => setSelected(entry.path)}>
-              <span>{entry.path}</span><span className="workspace-change-status">{entry.status}</span>
+            <button type="button" key={entry.path} ref={selected === entry.path ? selectedRow : undefined} aria-pressed={selected === entry.path} onClick={() => setSelected(entry.path)}>
+              <span>{entry.path}</span><span className="workspace-change-status">{changeLabel(entry.status)}</span>
             </button>
           ))}
           {loading && <p className="workspace-tool-empty">Loading changes…</p>}
@@ -218,43 +247,92 @@ function ChangesPanel({ projectId }: { projectId: string }) {
           {next !== null && <button type="button" disabled={loading} onClick={() => setOffset(next)}>Show more changes</button>}
           {truncated && next === null && <p className="workspace-tool-note">This listing is limited.</p>}
         </div>
-        {selected ? <TextPreview key={`${selected}:${refresh}`} projectId={projectId} path={selected} diff /> : <div className="workspace-preview workspace-tool-empty">Select a change to inspect it.</div>}
+        {selected ? <TextPreview key={`${selected}:${refresh}`} projectId={projectId} path={selected} diff onBack={() => {
+          const row = selectedRow.current;
+          setSelected('');
+          requestAnimationFrame(() => row?.focus());
+        }} /> : <div className="workspace-preview workspace-tool-empty">Select a change to inspect it.</div>}
       </div>
     </div>
   );
 }
 
-export function WorkspaceTools({ projectId, visible }: { projectId: string; visible: boolean }) {
-  const [open, setOpen] = useState(false);
-  const [active, setActive] = useState<ToolTab>('output');
+function changeLabel(status: string) {
+  if (status === 'reported') return 'Reported';
+  if (status === '??') return 'Untracked';
+  if (['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU'].includes(status)) return 'Conflict';
+  if (status.includes('R')) return 'Renamed';
+  if (status.includes('D')) return 'Deleted';
+  if (status.includes('A')) return 'Added';
+  if (status.includes('M')) return 'Modified';
+  if (status.includes('C')) return 'Copied';
+  if (status.includes('T')) return 'Type changed';
+  return status;
+}
+
+function ToolTabs<T extends string>({ tabs, active, onSelect, name, id }: {
+  tabs: { id: T; label: string }[]; active: T; onSelect: (tab: T) => void; name: string; id: string;
+}) {
+  return (
+    <div className="workspace-tools-tabs" role="tablist" aria-label={name} onKeyDown={event => {
+      const index = tabs.findIndex(tab => tab.id === active);
+      const next = event.key === 'ArrowRight' ? (index + 1) % tabs.length
+        : event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length
+        : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : -1;
+      if (next < 0) return;
+      event.preventDefault();
+      onSelect(tabs[next].id);
+      document.getElementById(`${id}-${tabs[next].id}`)?.focus();
+    }}>
+      {tabs.map(tab => (
+        <button key={tab.id} id={`${id}-${tab.id}`} type="button" role="tab" aria-selected={active === tab.id}
+          aria-controls={`${id}-body`} tabIndex={active === tab.id ? 0 : -1} onClick={() => onSelect(tab.id)}>{tab.label}</button>
+      ))}
+    </div>
+  );
+}
+
+export function WorkspaceConsole({ projectId, visible, active, onSelect, onClose }: {
+  projectId: string; visible: boolean; active: ConsoleTab | null; onSelect: (tab: ConsoleTab) => void; onClose: () => void;
+}) {
   const [expanded, setExpanded] = useState(false);
-  const [terminalVisited, setTerminalVisited] = useState(false);
-  const toggle = (tab: ToolTab) => {
-    if (tab === 'terminal') setTerminalVisited(true);
-    setActive(tab);
-    setOpen(current => tab !== active || !current);
-  };
+  const [terminalLoaded, setTerminalLoaded] = useState(false);
+  useEffect(() => { if (active === 'terminal') setTerminalLoaded(true); }, [active]);
+  const shown = visible && active !== null;
+  useEffect(() => {
+    if (shown) document.querySelector<HTMLButtonElement>('#project-console [aria-selected="true"]')?.focus({ preventScroll: true });
+  }, [shown]);
 
   return (
-    <aside className={`workspace-tools${open ? ' is-open' : ''}${expanded && open ? ' is-tall' : ''}`} aria-label="Workspace tools" hidden={!visible}>
-      <div className="workspace-tools-bar">
-        <TerminalSquare size={15} aria-hidden className="workspace-tools-mark" />
-        <div className="workspace-tools-tabs" aria-label="Workspace panels">
-          {tabs.map(tab => (
-            <button key={tab.id} type="button" className={open && active === tab.id ? 'is-active' : ''} aria-expanded={open && active === tab.id} onClick={() => toggle(tab.id)}>{tab.label}</button>
-          ))}
-        </div>
-        {open && <button type="button" className="workspace-small-icon" aria-label={expanded ? 'Restore panel height' : 'Expand panel height'} onClick={() => setExpanded(value => !value)}>{expanded ? <ChevronDown size={16} aria-hidden /> : <ChevronUp size={16} aria-hidden />}</button>}
-        <button type="button" className="workspace-small-icon" aria-label={open ? 'Collapse workspace tools' : 'Open workspace tools'} aria-expanded={open} onClick={() => setOpen(value => !value)}>{open ? <ChevronDown size={16} aria-hidden /> : <ChevronUp size={16} aria-hidden />}</button>
-      </div>
-      <div className="workspace-tools-body" hidden={!open}>
-        {visible && open && (active === 'output' || active === 'problems') && <EventPanel key={active} projectId={projectId} kind={active} />}
-        {terminalVisited && <Suspense fallback={active === 'terminal' ? <p className="workspace-tool-empty">Loading terminal…</p> : null}>
-          <ProjectTerminal projectId={projectId} visible={visible && open && active === 'terminal'} />
+    <aside id="project-console" className={`workspace-tools workspace-console${expanded ? ' is-tall' : ''}`} aria-label="Project console" hidden={!shown}>
+      {shown && <div className="workspace-tools-bar">
+        <ToolTabs tabs={consoleTabs} active={active} onSelect={onSelect} name="Console views" id="console-tab" />
+        <button type="button" className="workspace-small-icon" aria-label={expanded ? 'Restore panel height' : 'Expand panel height'} title={expanded ? 'Restore panel height' : 'Expand panel height'} onClick={() => setExpanded(value => !value)}>{expanded ? <ChevronDown size={16} aria-hidden /> : <ChevronUp size={16} aria-hidden />}</button>
+        <button type="button" className="workspace-small-icon" aria-label="Hide console" title="Hide console" onClick={onClose}><X size={16} aria-hidden /></button>
+      </div>}
+      <div className="workspace-tools-body" id="console-tab-body" role="tabpanel" aria-labelledby={shown ? `console-tab-${active}` : undefined}>
+        {shown && (active === 'output' || active === 'problems') && <EventPanel key={active} projectId={projectId} kind={active} />}
+        {terminalLoaded && <Suspense fallback={shown && active === 'terminal' ? <p className="workspace-tool-empty">Loading terminal…</p> : null}>
+          <ProjectTerminal projectId={projectId} visible={shown && active === 'terminal'} />
         </Suspense>}
-        {visible && open && active === 'files' && <FilesPanel projectId={projectId} />}
-        {visible && open && active === 'changes' && <ChangesPanel projectId={projectId} />}
       </div>
     </aside>
+  );
+}
+
+export function ProjectFileBrowser({ projectId, active, onSelect, onClose }: {
+  projectId: string; active: FileBrowserTab; onSelect: (tab: FileBrowserTab) => void; onClose: () => void;
+}) {
+  return (
+    <AccessibleModal open title="Project files" className="workspace-browser-dialog" onClose={onClose}>
+      <section className="workspace-tools workspace-browser" aria-label="Project file browser">
+        <div className="workspace-tools-bar">
+          <ToolTabs tabs={fileTabs} active={active} onSelect={onSelect} name="File views" id="browser-tab" />
+        </div>
+        <div className="workspace-tools-body" id="browser-tab-body" role="tabpanel" aria-labelledby={`browser-tab-${active}`}>
+          {active === 'files' ? <FilesPanel projectId={projectId} /> : <ChangesPanel projectId={projectId} />}
+        </div>
+      </section>
+    </AccessibleModal>
   );
 }
