@@ -18,6 +18,7 @@
 .build-run-steps .is-now { color: var(--text-primary); font-weight: 600; }
 .build-run-tasks li { display: flex; align-items: flex-start; gap: 8px; padding: 2px 0; color: var(--text-secondary); }
 .build-run-tasks svg { flex: none; margin-top: 4px; }
+.build-run-level { display: block; color: var(--text-muted); font-size: var(--fs-xs); font-weight: 400; }
 .build-run-tasks .is-done { color: var(--text-muted); }
 .build-run-quiet { color: var(--text-muted); font-size: var(--fs-xs); }
 .build-run-actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -25,3 +26,13 @@
 .build-run-spin { animation: build-run-turn 1.6s linear infinite; }
 @keyframes build-run-turn { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .build-run-spin { animation: none; } }
+.build-run-tasks .is-now { color: var(--text-primary); font-weight: 600; }
+.build-live { padding-top: 10px; border-top: 1px solid var(--border-color); }
+.build-live > * + * { margin-top: 8px; }
+.build-live-steps li { display: flex; gap: 10px; padding: 1px 0; color: var(--text-secondary); }
+.build-live-steps time { flex: none; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.build-live summary { cursor: pointer; color: var(--text-secondary); }
+.build-live-files { max-height: 220px; margin-top: 6px; overflow-y: auto; }
+.build-live-files li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 2px 0; }
+.build-live-files button { padding: 0; border: 0; background: none; color: var(--text-primary); font: inherit; text-align: left; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; cursor: pointer; }
+.build-live-file { max-height: 60vh; margin: 0; padding: 12px; overflow: auto; border-radius: var(--radius-md, 10px); background: var(--bg-panel); font-size: var(--fs-xs); line-height: 1.5; white-space: pre; }

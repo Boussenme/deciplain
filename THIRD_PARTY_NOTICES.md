@@ -53,6 +53,18 @@ Build tools (Vite, TypeScript, @vitejs/plugin-react) are used to build the inter
 
 The WebView2 Runtime itself is part of Windows or installed by the user from Microsoft; Deciplain does not distribute it.
 
+## Guides for the coding tools
+
+The folder `integration/skills/` holds guides from other projects, unchanged. `sources.json` there names the project, version and checksum of each
+one, and `LICENSES.txt` holds the licence texts.
+
+| Project | License |
+|---|---|
+| anthropics/skills (frontend-design) | Apache-2.0 |
+| vercel-labs/web-interface-guidelines | MIT |
+| obra/superpowers | MIT |
+| affaan-m/ECC | MIT |
+
 ## Fonts in the application and on the website
 
 Deciplain includes **Hanken Grotesk** and **JetBrains Mono** (both SIL Open Font License 1.1).

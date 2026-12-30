@@ -59,7 +59,7 @@ from integration.pilot_project import (
 )
 from integration.project_store import ProjectStateStore
 from integration.project_verifier import IsolatedProjectVerifier, ProjectVerificationContract
-from integration.workflow_engine import LunaSolWorkflowEngine, UnresolvedPaidLiability, validate_luna_plan
+from integration.workflow_engine import LunaSolWorkflowEngine, validate_luna_plan
 
 MOCK_API_KEY = "fg-mock-live-test-secret-0123456789abcdef"
 
@@ -840,30 +840,26 @@ class Phase2CLiveLocalReadinessTests(unittest.TestCase):
             self.assertEqual(len(rec_post["promoted_crash_liabilities"]), 1)
             self.assertGreater(store.get_effective_liability_micro_usd(pid), 0)
 
-            # Attempting to re-dispatch the exact same (project, plan, attempt 1) on the same reservation DB MUST be blocked!
+            # The same request again, on the same reservation DB: once more after a cut-off (the owner's decision of 28 Dec 2026), then never again.
             tr_dup = LiveFloodgateWorkflowTransport(
                 project_id=pid, workspace_dir=ws, frozen_config=self.cfg, project_store=store,
                 reservation_db_path=root / "res_post.db", operator_boundary=boundary,
                 api_key=MOCK_API_KEY, base_url=srv.base_url,
                 verified_tariffs=build_frozen_reference_verified_tariffs(), clock_fn=clock,
             )
-            # The unknown charge blocks any request first; once a person settled it, the duplicate guard still blocks this one.
-            with self.assertRaises(UnresolvedPaidLiability):
-                tr_dup.invoke(
-                    role="sol", model=self.cfg.sol.primary, turn_type="plan",
-                    task_id=None, attempt_index=1, prompt_payload={"objective": "x"},
-                )
-            store.reconcile_external_outcome(
-                outcome_id=rec_post["promoted_crash_liabilities"][0], reconciled_status="RECONCILED_COMMITTED",
-                reconciled_by="owner_alice",
+            again = tr_dup.invoke(
+                role="sol", model=self.cfg.sol.primary, turn_type="plan",
+                task_id=None, attempt_index=1, prompt_payload={"objective": "x"},
             )
+            self.assertTrue(again.completed)
+            self.assertEqual(len(store.list_external_outcomes(pid, only_unresolved=True)), 1)  # the cut-off one stays on the list
             with self.assertRaises(LiveAuthorizationError) as ctx_dup:
                 tr_dup.invoke(
                     role="sol", model=self.cfg.sol.primary, turn_type="plan",
                     task_id=None, attempt_index=1, prompt_payload={"objective": "x"},
                 )
             self.assertIn("DUPLICATE_PAID_DISPATCH_BLOCKED", str(ctx_dup.exception))
-            self.assertEqual(len(srv.received_requests), 1)  # Still 1 — zero duplicate billable POST!
+            self.assertEqual(len(srv.received_requests), 2)  # an answered request is never sent twice
 
     def test_06_trusted_local_operator_cli_end_to_end_and_auth_boundary(self) -> None:
         """Verifies trusted 0600 operator key boundary and all core operator CLI commands without manual SQLite edits."""

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ChevronRight, KeyRound, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { ChevronRight, KeyRound, LockKeyholeOpen, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { OrchestratorApiError, orchestratorApi } from '../orchestratorApi';
 import { AuthSessionState } from '../orchestratorTypes';
 import { CopyableCommandBlock } from './CopyableCommandBlock';
@@ -14,16 +14,16 @@ interface UnlockScreenProps {
 
 function formatUnlockError(raw: string): string {
   if (raw.includes('UNLOCK_TOKEN_EXPIRED')) {
-    return 'That unlock token has expired. Issue a fresh token from your terminal (no server restart needed) and paste it below.';
+    return 'That code is too old. Run the command again and paste the new code.';
   }
   if (raw.includes('UNLOCK_TOKEN_ALREADY_USED')) {
-    return 'That single-use unlock token was already used. Issue a fresh token from your terminal to sign in again.';
+    return 'That code was already used. Run the command again and paste the new code.';
   }
   if (raw.includes('UNLOCK_RATE_LIMITED')) {
-    return 'Too many failed unlock attempts. Wait a minute before trying again.';
+    return 'Too many tries. Wait a minute and try again.';
   }
   if (raw.includes('UNLOCK_TOKEN_INVALID')) {
-    return 'Unrecognized unlock token. Check the token printed in your local server terminal.';
+    return 'That code is not right. Copy it again from the terminal.';
   }
   return raw;
 }
@@ -45,9 +45,7 @@ export const UnlockScreen: React.FC<UnlockScreenProps> = ({
     setRetryFeedback(null);
     const unlocked = await onRetryTrustedUnlock();
     if (!unlocked) {
-      setRetryFeedback(
-        'No active trusted launcher handoff was ready. Open Deciplain from your applications menu to arm a fresh 15-second handoff, or use emergency terminal recovery below.'
-      );
+      setRetryFeedback('That did not work from this window. Close it and open Deciplain from your applications menu (Start menu on Windows). Your work stays as it is.');
     }
   };
 
@@ -55,7 +53,7 @@ export const UnlockScreen: React.FC<UnlockScreenProps> = ({
     e.preventDefault();
     const trimmed = token.trim();
     if (!trimmed) {
-      setError('Paste the single-use unlock token printed in your local server terminal.');
+      setError('Paste the code that the command printed.');
       return;
     }
     setSubmitting(true);
@@ -71,7 +69,7 @@ export const UnlockScreen: React.FC<UnlockScreenProps> = ({
       } else if (err instanceof Error) {
         setError(formatUnlockError(err.message));
       } else {
-        setError('Unable to unlock local session.');
+        setError('Deciplain could not be opened with this code.');
       }
     } finally {
       setSubmitting(false);
@@ -109,15 +107,15 @@ export const UnlockScreen: React.FC<UnlockScreenProps> = ({
             <h1 id="unlock-heading" style={{ margin: '0 0 6px', lineHeight: 1 }}>
               <DeciplainLockup height={34} />
             </h1>
-            <p style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
-              Local workspace on <span className="mono">127.0.0.1</span>
-            </p>
           </div>
         </div>
 
-        <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-          Open <strong>Deciplain</strong> from your applications menu (Start menu on Windows) to sign back in automatically without restarting background workers, or retry below if you just clicked the launcher.
-        </p>
+        <div>
+          <h2 style={{ margin: '0 0 6px', fontSize: 'var(--fs-lg)' }}>Deciplain is locked</h2>
+          <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+            Your work is safe. Work that was running goes on, also while this page is shown.
+          </p>
+        </div>
 
         {backendNotice && (
           <div className="banner banner-warn" role="status">
@@ -138,8 +136,8 @@ export const UnlockScreen: React.FC<UnlockScreenProps> = ({
               style={{ width: '100%', padding: '10px 14px' }}
               data-testid="retry-trusted-unlock-btn"
             >
-              <RefreshCw size={14} aria-hidden="true" />
-              <span>{retryingTrustedUnlock ? 'Checking trusted device...' : 'Retry Trusted Unlock'}</span>
+              <LockKeyholeOpen size={14} aria-hidden="true" />
+              <span>{retryingTrustedUnlock ? 'Opening…' : 'Open Deciplain'}</span>
             </button>
             {retryFeedback && (
               <div className="banner banner-info" role="status" style={{ fontSize: 'var(--fs-xs)' }}>
@@ -152,16 +150,16 @@ export const UnlockScreen: React.FC<UnlockScreenProps> = ({
         <details className="tech-details">
           <summary>
             <ChevronRight size={13} aria-hidden="true" />
-            <span>Emergency recovery: unlock with a single-use terminal token</span>
+            <span>Another way: a code from the terminal</span>
           </summary>
           <div className="tech-details-body" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <p style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-secondary)', lineHeight: 1.48 }}>
-              Use this recovery path only when the system keyring is unavailable or the desktop launcher cannot arm a trusted handoff.
+              Only needed when your computer’s password store (keyring) does not work. Run the command below in a terminal and paste the code it prints.
             </p>
             <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                 <label htmlFor="unlock-token-input" style={{ fontSize: 'var(--fs-xs)', fontWeight: 600, color: 'var(--text-secondary)' }}>
-                  Terminal unlock token
+                  Code from the terminal
                 </label>
                 <input
                   id="unlock-token-input"
@@ -191,12 +189,12 @@ export const UnlockScreen: React.FC<UnlockScreenProps> = ({
                 style={{ width: '100%', padding: '9px 14px' }}
               >
                 <KeyRound size={14} aria-hidden="true" />
-                <span>{submitting ? 'Unlocking...' : 'Unlock with Recovery Token'}</span>
+                <span>{submitting ? 'Opening…' : 'Open with this code'}</span>
               </button>
             </form>
 
             <CopyableCommandBlock
-              label="Mint emergency recovery token (does not restart server or workers)"
+              label="Prints a code that works once"
               command="python3 -m integration.operator_cli session issue-unlock"
             />
           </div>
@@ -204,7 +202,7 @@ export const UnlockScreen: React.FC<UnlockScreenProps> = ({
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
           <ShieldCheck size={13} color="var(--accent-green)" aria-hidden="true" />
-          <span>Loopback-only · HttpOnly session · Protected by the system keyring &amp; in-app confirmation.</span>
+          <span>Deciplain runs only on this computer. Nobody can open it from another device. Protected by the system keyring.</span>
         </div>
       </section>
     </main>

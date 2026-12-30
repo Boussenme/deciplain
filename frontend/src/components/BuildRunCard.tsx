@@ -1,12 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Circle, FolderOpen, LoaderCircle } from 'lucide-react';
+import { Check, Circle, ExternalLink, FolderOpen, LoaderCircle, SlidersHorizontal, Square } from 'lucide-react';
 import { orchestratorApi } from '../orchestratorApi';
-import type { BuildRun, BuildRunState } from '../orchestratorTypes';
+import type { BuildLive, BuildRun, BuildRunState } from '../orchestratorTypes';
 import { ARCHITECT } from '../roleNames';
+import { LiveWork } from './LiveWork';
 import './BuildRunCard.css';
 
 const TOOL_NAMES: Record<string, string> = { codex: 'Codex', claude_code: 'Claude Code', antigravity: 'Antigravity' };
+const LEVEL_LABEL = { easy: 'Easy task', normal: 'Normal task', design: 'Design task', hard: 'Hard task' };
 const POLL_MS = 3000;
+/** The phases in which work goes on, or goes on by itself later. */
+const CAN_STOP = ['PLANNING', 'WAITING_TURN', 'BUILDING', 'LAST_LOOK', 'WAITING_PROVIDER', 'WAITING_LIMIT', 'WAITING_INTERNET'];
 
 const pause = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
@@ -25,16 +29,36 @@ export async function stopWaitingWork(projectId: string): Promise<void> {
 
 const COST_TEXT = 'A request failed, and the provider did not say whether it cost money. Nothing more is sent until you have looked at your account there.';
 
-type Action = 'checked' | 'continue' | 'again' | 'providers' | 'decisions' | 'tasks' | 'governance';
+type Action = 'checked' | 'continue' | 'now' | 'again' | 'providers' | 'decisions' | 'tasks' | 'governance';
 const ACTION_LABEL: Record<Action, string> = {
   checked: 'I checked, go on',
   continue: 'Continue',
+  now: 'Try now',
   again: 'Try again',
   providers: 'Choose another model',
   decisions: 'Answer',
   tasks: 'See what happened',
   governance: 'Open Project controls',
 };
+
+function gaveUpText(state: BuildRunState): string {
+  switch (state.reason) {
+    case 'ANSWER_UNREADABLE':
+      return `The files of one task are good and passed their tests, but Deciplain could not read the ${ARCHITECT}’s answer about them, so the work stopped. The files are saved. Continue goes on from them.`;
+    case 'REFUSED':
+      return `One task passed its tests, but the ${ARCHITECT} did not accept it, also after a correction${state.reason_text ? `: “${state.reason_text}”` : '.'} The files are saved. Continue goes on from them.`;
+    default:
+      return 'One task did not pass its checks, also after corrections, so the work stopped safely. Finished tasks are kept.';
+  }
+}
+
+/** " at 18:05", in the owner's own time. Nothing when it is due already. */
+function clockOf(epoch?: number): string {
+  if (!epoch || epoch * 1000 <= Date.now()) return ' in a moment';
+  const at = new Date(epoch * 1000);
+  const today = at.toDateString() === new Date().toDateString();
+  return ` ${today ? 'at' : `on ${at.toLocaleDateString('en', { weekday: 'long' })} at`} ${at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+}
 
 /** A sentence and what can be done about it, for a run that does not go on by itself. */
 function problemOf(state: BuildRunState): { text: string; actions: Action[] } | null {
@@ -47,13 +71,23 @@ function problemOf(state: BuildRunState): { text: string; actions: Action[] } | 
       return { text: `The ${ARCHITECT}’s model did not give a task list that Deciplain can use, also after being asked again. Small free models often have this problem.`, actions: ['providers', 'again'] };
     case 'NO_MODEL':
       return { text: `The ${ARCHITECT}’s model stopped answering. Finished tasks are kept.`, actions: ['continue', 'providers'] };
+    case 'WAITING_PROVIDER':
+      return { text: `The AI provider is busy or does not answer right now. Your work is safe, and you do not need to do anything: Deciplain tries again by itself${clockOf(state.next_try_at_epoch)}.`, actions: ['now', 'providers'] };
+    case 'WAITING_LIMIT':
+      return { text: `Your ${state.tool || 'coding tool'} limit is used up. Nothing is wrong and your work is safe: Deciplain goes on by itself${clockOf(state.next_try_at_epoch)}. To go on sooner, allow another coding tool for this project.`, actions: ['governance'] };
     case 'GAVE_UP':
-      return { text: 'One task did not pass its checks, also after corrections, so the work stopped safely. Finished tasks are kept.', actions: ['tasks', 'continue'] };
+      return { text: gaveUpText(state), actions: ['tasks', 'continue'] };
+    case 'WAITING_INTERNET':
+      return { text: 'There is no internet connection right now. Your work is safe, and you do not need to do anything: Deciplain goes on by itself when the internet is back.', actions: [] };
     case 'NOT_RUNNING':
+      if (state.reason === 'OWN_ERROR') {
+        return { text: 'Deciplain itself made an error and stopped here. It is not your fault, and it was not your computer or your internet. Finished tasks are kept. Continue tries it again. If it stops again, a newer version of Deciplain is needed.', actions: ['continue'] };
+      }
       return { text: 'The work was interrupted, for example because the computer was turned off. Finished tasks are kept.', actions: ['continue'] };
     case 'PAUSED':
-    case 'STOPPED':
       return { text: 'You paused the work in this project.', actions: ['continue'] };
+    case 'STOPPED':
+      return { text: 'The work is stopped. Finished tasks are kept. Continue goes on with the task that was running, from its start. You can also write here first what should be different.', actions: ['continue'] };
     case 'ON_HOLD':
       return { text: 'This project is on hold.', actions: ['governance'] };
     case 'WITHDRAWN':
@@ -97,7 +131,7 @@ export const ModelOffCard: React.FC<{ projectId: string; role: string; busy: boo
   };
   return (
     <div className="build-run" data-testid="model-off">
-      <p>{openCosts.length ? COST_TEXT : `The ${role}’s model stopped answering, so it is switched off in this project.`}</p>
+      <p>{openCosts.length ? COST_TEXT : `The ${role}’s model does not answer right now. Try it again in a few minutes, or choose another model.`}</p>
       <div className="build-run-actions">
         <button type="button" className="btn btn-secondary btn-sm" disabled={busy || asking} onClick={() => void ask()} data-testid="ask-again-btn">
           {asking ? 'Asking…' : openCosts.length ? 'I checked, go on' : 'Try it again'}
@@ -110,8 +144,57 @@ export const ModelOffCard: React.FC<{ projectId: string; role: string; busy: boo
 };
 
 /** Under the closing message: a new project's folder is not easy to find by hand. */
-export const OpenFolderButton: React.FC<{ projectId: string }> = ({ projectId }) => {
+/** What was built, in the owner's browser. Deciplain does whatever has to happen before that. */
+export const OpenProjectButtons: React.FC<{ projectId: string }> = ({ projectId }) => {
   const [note, setNote] = useState('');
+  const [address, setAddress] = useState('');
+  const [opening, setOpening] = useState(false);
+  const [control, setControl] = useState(false);
+  const [starting, setStarting] = useState(false);
+  useEffect(() => {
+    let on = true;
+    orchestratorApi
+      .hasControlPage(projectId)
+      .then((r) => on && setControl(r.available))
+      .catch(() => undefined);
+    return () => {
+      on = false;
+    };
+  }, [projectId]);
+  const showControl = async () => {
+    setNote('');
+    setAddress('');
+    setStarting(true);
+    try {
+      const r = await orchestratorApi.openControlPage(projectId);
+      setNote(r.kind === 'problem' ? `The control page could not start. ${r.problem ?? ''}` : r.opened ? 'The control page is open in your browser.' : 'The control page is at this address:');
+      setAddress(r.url ?? '');
+    } catch {
+      setNote('The control page could not be opened. Please try again.');
+    } finally {
+      setStarting(false);
+    }
+  };
+  const show = async () => {
+    setNote('');
+    setAddress('');
+    setOpening(true);
+    try {
+      const r = await orchestratorApi.openProject(projectId);
+      if (r.kind === 'page') {
+        setNote(r.opened ? 'Opened in your browser.' : 'It is ready at this address:');
+        setAddress(r.url ?? '');
+      } else if (r.kind === 'folder') {
+        setNote(r.opened ? 'This project has no page to show, so its folder was opened.' : 'This project has no page to show. Its folder is in the message above.');
+      } else {
+        setNote(`The pages could not be built. ${r.problem ?? ''}`);
+      }
+    } catch {
+      setNote('It could not be opened. Please try again.');
+    } finally {
+      setOpening(false);
+    }
+  };
   const open = async () => {
     setNote('');
     try {
@@ -122,18 +205,28 @@ export const OpenFolderButton: React.FC<{ projectId: string }> = ({ projectId })
   };
   return (
     <div className="build-run-actions build-run-folder">
+      <button type="button" className="btn btn-primary btn-sm" disabled={opening} onClick={() => void show()} data-testid="open-project-btn">
+        {opening ? <LoaderCircle size={13} className="build-run-spin" aria-hidden="true" /> : <ExternalLink size={13} aria-hidden="true" />} {opening ? 'Opening…' : 'Open my project'}
+      </button>
+      {control && (
+        <button type="button" className="btn btn-secondary btn-sm" disabled={starting} onClick={() => void showControl()} data-testid="open-control-btn">
+          <SlidersHorizontal size={13} aria-hidden="true" /> {starting ? 'Starting…' : 'Control page'}
+        </button>
+      )}
       <button type="button" className="btn btn-secondary btn-sm" onClick={() => void open()} data-testid="open-folder-btn">
         <FolderOpen size={13} aria-hidden="true" /> Open the folder
       </button>
-      {note && <span className="build-run-quiet" role="status">{note}</span>}
+      {note && <span className="build-run-quiet break-anywhere" role="status">{note}{address && <> <a href={address} target="_blank" rel="noreferrer">{address}</a></>}</span>}
     </div>
   );
 };
 
 export const BuildRunCard: React.FC<Props> = ({ run, messageId, busy, onOpenProject, onAllow, onTryAgain, onOpen, onWorkChanged }) => {
   const [state, setState] = useState<BuildRunState | null>(run.final ?? null);
+  const [now, setNow] = useState<BuildLive | null>(null);
   const [error, setError] = useState('');
   const [starting, setStarting] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const [look, setLook] = useState(0);
   const live = useRef(true);
 
@@ -146,7 +239,10 @@ export const BuildRunCard: React.FC<Props> = ({ run, messageId, busy, onOpenProj
     const tick = async () => {
       try {
         const r = await orchestratorApi.getBuildRun(run.project_id, messageId);
-        if (on) setState(r.state);
+        if (on) {
+          setState(r.state);
+          setNow(r.live ?? null);
+        }
       } catch {
         // a missed look is not news; the next one tells
       }
@@ -197,6 +293,24 @@ export const BuildRunCard: React.FC<Props> = ({ run, messageId, busy, onOpenProj
     }
   };
 
+  const stop = async () => {
+    setStopping(true);
+    setError('');
+    try {
+      await orchestratorApi.controlProjectWorker(run.project_id, 'stop');
+      // the coding tool ends at once; an answer that a model is writing now is waited for, but not for long here
+      for (let i = 0; i < 12 && (await orchestratorApi.getWorker(run.project_id)).service_running; i += 1) await pause(500);
+    } catch (e) {
+      if (live.current) setError((e instanceof Error ? e.message : 'The work could not be stopped.').replace(/^[A-Z][A-Z0-9_]{3,}:\s*/, ''));
+    } finally {
+      if (live.current) {
+        setStopping(false);
+        setLook((n) => n + 1);
+        onWorkChanged(run.project_id);
+      }
+    }
+  };
+
   if (run.status === 'REPLACED') return <p className="build-run-quiet">A newer request took this one’s place.</p>;
   if (run.status === 'MOVED') {
     return (
@@ -233,14 +347,14 @@ export const BuildRunCard: React.FC<Props> = ({ run, messageId, busy, onOpenProj
   const problem = state ? problemOf(state) : null;
   const planned = (state?.total ?? 0) > 0;
   const finished = phase === 'FINISHED';
-  const now = finished ? 3 : planned ? 2 : 1;
+  const step = finished ? 3 : planned ? 2 : 1;
   const steps = ['Think it through', 'Make the task list', planned ? `Build and test (${state?.done} of ${state?.total})` : 'Build and test', 'Finished'];
   const tools = (run.tools ?? []).map((t) => TOOL_NAMES[t] ?? t);
   return (
     <div className="build-run" role="status" data-testid="build-run" data-phase={phase}>
       <ol className="build-run-steps">
         {steps.map((label, i) => {
-          const mark = i < now || finished ? 'done' : i === now && !problem ? 'now' : 'later';
+          const mark = i < step || finished ? 'done' : i === step && !problem ? 'now' : 'later';
           return (
             <li key={i} className={`is-${mark}`}>
               {mark === 'done' ? <Check size={14} aria-hidden="true" /> : mark === 'now' ? <LoaderCircle size={14} className="build-run-spin" aria-hidden="true" /> : <Circle size={14} aria-hidden="true" />}
@@ -252,20 +366,28 @@ export const BuildRunCard: React.FC<Props> = ({ run, messageId, busy, onOpenProj
       {planned && !finished && (
         <ul className="build-run-tasks">
           {state?.tasks.map((t) => (
-            <li key={t.task_id} className={t.status === 'COMPLETED' ? 'is-done' : ''}>
-              {t.status === 'COMPLETED' ? <Check size={12} aria-label="Done" /> : <Circle size={12} aria-label="Not done yet" />}
-              <span className="break-anywhere">{t.title}</span>
+            <li key={t.task_id} className={t.status === 'COMPLETED' ? 'is-done' : t.task_id === now?.task_id ? 'is-now' : ''}>
+              {t.status === 'COMPLETED' ? <Check size={12} aria-label="Done" /> : t.task_id === now?.task_id ? <LoaderCircle size={12} className="build-run-spin" aria-label="Now" /> : <Circle size={12} aria-label="Not done yet" />}
+              <span className="break-anywhere">
+                {t.title}
+                {t.level && (
+                  <span className="build-run-level">
+                    {LEVEL_LABEL[t.level]}{t.model ? ` · ${t.tool ? `${t.tool}, ` : ''}AI model: ${t.model}` : ''}{t.level_reason && t.status !== 'COMPLETED' ? ` · ${t.level_reason}` : ''}
+                  </span>
+                )}
+              </span>
             </li>
           ))}
         </ul>
       )}
+      {!finished && !problem && now && (now.who || now.files_total > 0) && <LiveWork live={now} projectId={run.project_id} messageId={messageId} />}
       {!finished && !problem && (
         <p className="build-run-quiet">
-          {phase === 'WAITING_TURN' ? 'Other work in this project comes first. This starts after it.' : 'You do not need to do anything. You can close this window; the work goes on.'}
+          {phase === 'WAITING_TURN' ? 'Other work in this project comes first. This starts after it.' : phase === 'LAST_LOOK' && state?.next_try_at_epoch ? `Everything is built, but it is not checked as a whole yet: no coding tool could look at it. Deciplain tries again by itself${clockOf(state.next_try_at_epoch)}.` : phase === 'LAST_LOOK' ? 'Now: a last look at the whole result. A coding tool compares it with your request and looks at the pages. If something is missing, the work goes on by itself.' : 'You do not need to do anything. You can close this window; the work goes on.'}
           {tools.length > 0 && ` ${tools.join(' and ')} can write the code, with your account.`}
         </p>
       )}
-      {problem && (
+      {problem && !stopping && (
         <>
           <p>{problem.text}</p>
           <div className="build-run-actions">
@@ -275,13 +397,20 @@ export const BuildRunCard: React.FC<Props> = ({ run, messageId, busy, onOpenProj
                 type="button"
                 className="btn btn-secondary btn-sm"
                 disabled={starting || (a === 'again' && busy)}
-                onClick={() => (a === 'continue' || a === 'checked' ? void goOn(a === 'checked') : a === 'again' ? onTryAgain() : onOpen(a))}
+                onClick={() => (a === 'continue' || a === 'now' || a === 'checked' ? void goOn(a === 'checked') : a === 'again' ? onTryAgain() : onOpen(a))}
               >
-                {(a === 'continue' || a === 'checked') && starting ? 'Starting…' : ACTION_LABEL[a]}
+                {(a === 'continue' || a === 'now' || a === 'checked') && starting ? 'Starting…' : ACTION_LABEL[a]}
               </button>
             ))}
           </div>
         </>
+      )}
+      {run.status === 'STARTED' && (stopping || CAN_STOP.includes(phase)) && (
+        <div className="build-run-actions">
+          <button type="button" className="btn btn-secondary btn-sm" disabled={stopping} onClick={() => void stop()} title="Stop the work now. Finished tasks are kept, and you can go on later." data-testid="stop-work-btn">
+            {stopping ? <LoaderCircle size={13} className="build-run-spin" aria-hidden="true" /> : <Square size={12} aria-hidden="true" />} {stopping ? 'Stopping…' : 'Stop'}
+          </button>
+        </div>
       )}
       {error && <p className="build-run-error" role="alert">{error}</p>}
     </div>

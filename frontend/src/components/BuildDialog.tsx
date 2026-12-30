@@ -220,6 +220,9 @@ export const BuildDialog: React.FC<Props> = ({ projectId, initialText, planText,
                   With your own tests in <code>tests/</code>. The {ARCHITECT} cannot change them.
                 </p>
               )}
+              {!contract && paths.includes('web/') && (
+                <p className="notion-quiet">A website may use ready-made packages from the internet. It is built after every step.</p>
+              )}
               {setup.folder.has_javascript_project && (
                 <p className="notion-quiet">Deciplain runs Python tests only. JavaScript tests of this project are not run.</p>
               )}

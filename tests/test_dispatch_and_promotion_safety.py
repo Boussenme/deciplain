@@ -12,6 +12,7 @@ No network, no paid model call, no external agent.
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -22,10 +23,11 @@ import tempfile
 import threading
 import time
 import unittest
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 from unittest import mock
 
 from tests.synthetic_fixtures import synthetic_system_config
+from integration.build_request import record_build_request
 from integration.live_floodgate_transport import LiveFloodgateWorkflowTransport, build_frozen_reference_verified_tariffs
 from integration.live_project_auth import (
     LiveAuthorizationError,
@@ -181,6 +183,36 @@ class DispatchLiabilityTests(unittest.TestCase):
                 self.assertIn("return 1", (self.ws / "src" / "a.py").read_text())
                 self.tearDown(); self.doCleanups(); self.setUp()
 
+    def test_01b_the_next_request_in_a_project_is_planned_under_the_same_owner_policy(self) -> None:
+        """Every request after the first one needs a new plan. Planning and execution still never share a grant."""
+        def grant() -> Set[str]:
+            return set(self.store.get_active_live_project_authorization("demo", grant_category="workflow")["approved_actions"])
+
+        engine = self._engine()
+        for _ in range(6):
+            self._steps(engine)
+        self.assertEqual([t["status"] for t in self.store.list_tasks("demo")], ["COMPLETED"])
+        self.assertEqual(self.posts.count("plan"), 1)
+        record_build_request(self.store, project_id="demo", text="Make it faster.", text_sha256=hashlib.sha256(b"Make it faster.").hexdigest(),
+                             actor="owner", provenance="OWNER_CHAT_MESSAGE")
+        self.failures = {"plan": [ZERO_PROOF] * 2}  # it also survives a retry
+        seen = [grant()]
+        for _ in range(6):
+            self._steps(engine)
+            seen.append(grant())
+        self.assertEqual(self.posts.count("plan"), 4)
+        self.assertEqual([t["status"] for t in self.store.list_tasks("demo")], ["COMPLETED", "COMPLETED"])
+        planning = {"plan", "plan_correction"}
+        self.assertTrue(all(g <= planning or not g & planning for g in seen), seen)
+        # without planning in the owner's policy there is no planning grant, whoever asks
+        self.store.save_project_execution_policy(create_signed_project_execution_policy(
+            boundary=self.boundary, frozen_config=self.cfg, project_id="demo", workspace_dir=self.ws,
+            approved_actions=["conversation", "oneshot", "post_execution_eval"], approved_external_agents=[],
+            owner_proof=self.boundary.issue_proof(actor_id="owner", action="create_project_execution_policy", target_id="demo")))
+        sync_grants_from_active_project_policy(store=self.store, boundary=self.boundary, frozen_config=self.cfg, project_id="demo",
+                                               workspace_dir=self.ws, for_action="plan")
+        self.assertEqual(grant(), {"oneshot", "post_execution_eval"})
+
     def test_02_proven_unbilled_503s_keep_the_frozen_three_attempts(self) -> None:
         self.failures = {"oneshot": [ZERO_PROOF] * 2}
         self.assertEqual(self._steps(self._engine())[0]["action"], "TASK_COMPLETED")
@@ -277,7 +309,9 @@ class DispatchLiabilityTests(unittest.TestCase):
         self.assertEqual(sum(isinstance(e, UnresolvedPaidLiability) for e in results), n - 1, results)
         self.assertEqual(sorted(self._statuses()), ["RECONCILED_ZERO_COST"] * (n - 1) + ["UNRESOLVED_LIABILITY"])
 
-    def test_08_crash_after_sending_blocks_before_and_after_recovery(self) -> None:
+    def test_08_crash_after_sending_waits_for_the_recovery_and_then_asks_once_more(self) -> None:
+        """The owner's decision of 28 Dec 2026: when the computer was turned off while a provider was answering, the work goes on by
+        itself, although that one answer may be paid twice. Before the recovery the request may still be running: nothing is sent."""
         def die(_info: Dict[str, Any]) -> None:
             raise _Crash()
 
@@ -286,10 +320,15 @@ class DispatchLiabilityTests(unittest.TestCase):
         self.assertEqual((self.posts, self._statuses()), (["plan"], ["DISPATCH_PENDING"]))
         self.assertEqual(len(self.store.list_blocking_liabilities("demo")), 1)  # even if nobody ran the recovery
         self.assertEqual(self._steps(self._engine())[0]["status"], HALTED)
+        with self.assertRaises(_Crash):  # and a second time
+            engine, rec = self._restarted()
+            self.assertEqual(len(rec["promoted_crash_liabilities"]), 1)
+            self._steps(self._engine(post_post_hook=die))
+        self.assertEqual(self.posts, ["plan"] * 2)
         engine, rec = self._restarted()
-        self.assertEqual(len(rec["promoted_crash_liabilities"]), 1)
-        self.assertEqual({r["status"] for r in self._steps(engine, 2)}, {HALTED})
-        self.assertEqual((self.posts, self._statuses()), (["plan"], ["UNRESOLVED_LIABILITY"]))
+        self.assertEqual(self._steps(engine)[0]["action"], "TASK_COMPLETED")
+        self.assertEqual(self.posts[:3], ["plan"] * 3)  # one request for each start, none in between
+        self.assertEqual(self._statuses()[:3], ["UNRESOLVED_LIABILITY"] * 2 + ["COMMITTED"])  # both stay listed as unknown costs
 
     def test_09_a_connection_lost_mid_request_is_an_unknown_charge(self) -> None:
         with mock.patch("client.floodgate.FloodgateClient.generate_response", side_effect=ConnectionError("lost")):
@@ -299,6 +338,22 @@ class DispatchLiabilityTests(unittest.TestCase):
         with self.assertRaises(UnresolvedPaidLiability):
             self._invoke(self._transport(), attempt=2)
         self.assertEqual(self.posts, [])
+
+    def test_12_a_request_that_never_left_the_computer_cost_nothing(self) -> None:
+        """28 Dec 2026, the shirt blog: the internet was away for a moment, and all work stopped for a request that was never sent."""
+        reachable, tr = self.srv.base_url, self._transport()
+        tr.base_url = "http://127.0.0.1:9/v1"  # nobody listens there
+        res = self._invoke(tr)
+        self.assertEqual((res.completed, self.posts, self._statuses()), (False, [], ["RECONCILED_ZERO_COST"]))
+        tr.base_url = reachable
+        self.assertTrue(self._invoke(tr, attempt=2).completed)
+
+    def test_13_a_lost_reply_is_listed_but_does_not_stop_the_work(self) -> None:
+        cut = {"status": 200, "mode": "sse", "sse_chunks": _live_harness._make_chat_sse_chunks("m", "hello")[:1]}
+        self.failures = {"plan": [cut]}
+        self.assertFalse(self._invoke(self._transport()).completed)
+        self.assertEqual((self._statuses(), self.store.list_blocking_liabilities("demo")), (["UNRESOLVED_LIABILITY"], []))
+        self.assertTrue(self._invoke(self._transport(), attempt=2).completed)
 
     def test_11_a_stop_that_is_only_requested_already_prevents_sending(self) -> None:
         def stop(_info: Dict[str, Any]) -> None:

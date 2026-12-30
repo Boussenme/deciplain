@@ -40,10 +40,13 @@ class _SpaStaticFiles(StaticFiles):
         await super().__call__(scope, receive, send)
 
     async def get_response(self, path, scope):
+        # index.html names the current hashed bundle. The browser asks for it each time and always gets it whole: its date and
+        # size can be the same in two builds, and "not modified" would then keep an older build on the screen.
+        asset = path.startswith("assets" + os.sep)
+        if not asset:
+            scope = {**scope, "headers": [(k, v) for k, v in scope["headers"] if k.lower() not in (b"if-none-match", b"if-modified-since")]}
         response = await super().get_response(path, scope)
-        # index.html names the current hashed bundle. Without an explicit rule the browser may keep
-        # reusing its copy and show an older build, so everything except hashed assets revalidates.
-        if not path.startswith("assets" + os.sep):
+        if not asset:
             response.headers["Cache-Control"] = "no-cache"
         return response
 

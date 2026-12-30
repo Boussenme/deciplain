@@ -27,6 +27,7 @@ from datetime import datetime
 from typing import Callable, Optional, Dict, Any, Tuple, List
 import requests
 from requests.adapters import HTTPAdapter
+from urllib3.exceptions import ConnectTimeoutError, NewConnectionError
 from urllib3.exceptions import ReadTimeoutError as Urllib3ReadTimeoutError
 from urllib3.util.retry import Retry
 from urllib3.connection import HTTPConnection as _Urllib3HTTPConnection, HTTPSConnection as _Urllib3HTTPSConnection
@@ -1264,6 +1265,30 @@ def _classify_stream_error_billing(
         "estimated_cost_usd": token_est_usd,
         "usage": usage_vals,
     }
+
+
+def _nothing_was_sent(diagnostics: Any) -> Dict[str, Any]:
+    if isinstance(diagnostics, dict):
+        diagnostics["connection_never_opened"] = True
+    return {"outcome": "ZERO_BILLED", "confirmed_cost_usd": 0.0, "is_actual_billed": True, "billed_quota_units": 0,
+            "estimated_cost_usd": 0.0, "usage": {}}
+
+
+def _never_connected(exc: BaseException) -> bool:
+    """True when no connection was opened at all (no internet, the name was not found, refused): nothing reached the provider.
+
+    Only the exact exception types count, so a doubtful case keeps its unknown cost."""
+    seen: set = set()
+    todo: List[Any] = [exc]
+    while todo:
+        cur = todo.pop()
+        if not isinstance(cur, BaseException) or id(cur) in seen:
+            continue
+        seen.add(id(cur))
+        if isinstance(cur, (requests.exceptions.ConnectTimeout, NewConnectionError, ConnectTimeoutError)):
+            return True
+        todo += [getattr(cur, "reason", None), *cur.args]
+    return False
 
 
 def _is_wrapped_read_timeout(exc: BaseException) -> bool:
@@ -4311,6 +4336,8 @@ class FloodgateClient(BaseLLMClient):
                     last_error = f"Timeout error (Ambiguous outcome): {redact_sensitive_text(e, api_key=self.config.floodgate_api_key)}"
                     if isinstance(self.last_http_diagnostics, dict):
                         self.last_http_diagnostics["timeout_error"] = last_error
+                    if _never_connected(e):
+                        failure_classification = _nothing_was_sent(self.last_http_diagnostics)
                     break
                 except requests.exceptions.RequestException as e:
                     latency_ms = (time.monotonic() - request_start_time) * 1000.0
@@ -4333,6 +4360,8 @@ class FloodgateClient(BaseLLMClient):
                         last_error = f"Network request error (Ambiguous outcome): {clean_exc}"
                     if isinstance(self.last_http_diagnostics, dict):
                         self.last_http_diagnostics["network_error"] = last_error
+                    if _never_connected(e):
+                        failure_classification = _nothing_was_sent(self.last_http_diagnostics)
                     break
                 except Exception as e:
                     latency_ms = (time.monotonic() - request_start_time) * 1000.0

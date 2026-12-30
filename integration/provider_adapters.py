@@ -34,6 +34,9 @@ DEFAULT_TIMEOUTS: Dict[str, float] = {
     "initial_response": 180.0,
     "stream_inactivity": 120.0,
     "overall_deadline": 900.0,
+    # No part of the answer (text or the model's thinking) for this long: the request is stuck. Signs of life without content, which
+    # some gateways send for many minutes, do not count. 0 = no such limit; the caller decides (a slow model at home may need long).
+    "no_progress": 0.0,
 }
 DISCOVERY_TIMEOUT_SECONDS = 20.0
 MAX_MODEL_LIST_BYTES = 20_000_000  # after decompression
@@ -63,6 +66,9 @@ class ProviderCallResult:
     upstream_close_attempted: bool = False
     elapsed_seconds: float = 0.0
     events: int = 0
+    first_part_seconds: Optional[float] = None  # until the first piece of the answer or of the model's thinking came
+    thinking_seen: int = 0  # characters of thinking that came along; the thinking itself is not kept
+    stuck: bool = False  # ended by this computer because no part of an answer came
 
     def to_dict(self) -> Dict[str, Any]:
         return {k: getattr(self, k) for k in self.__dataclass_fields__ if k != "text"}
@@ -262,12 +268,16 @@ class _Watch:
     """Closes the response when the owner cancels or the overall deadline passes."""
 
     def __init__(self, deadline_s: float, cancel_event: Optional[threading.Event],
-                 register_cancel_hook: Optional[Callable[[Callable[[], None]], None]]) -> None:
+                 register_cancel_hook: Optional[Callable[[Callable[[], None]], None]], no_progress_s: float = 0.0) -> None:
         self.resp: Any = None
         self.lock = threading.Lock()
         self.cancelled = False
         self.deadline_hit = False
         self.closed = False
+        self.no_progress_s = max(0.0, no_progress_s)
+        self.stuck = False
+        self.last_progress = time.monotonic()
+        self.ended = threading.Event()
         self.cancel_event = cancel_event
         self.timer = threading.Timer(max(deadline_s, 0.01), self._deadline)
         self.timer.daemon = True
@@ -276,11 +286,30 @@ class _Watch:
 
     def start(self) -> None:
         self.timer.start()
+        if self.no_progress_s:
+            self.last_progress = time.monotonic()
+            threading.Thread(target=self._look_for_progress, daemon=True).start()
+
+    def progress(self) -> None:
+        self.last_progress = time.monotonic()
+
+    def _look_for_progress(self) -> None:
+        while True:
+            left = self.last_progress + self.no_progress_s - time.monotonic()
+            if left <= 0:
+                with self.lock:
+                    if self.ended.is_set():
+                        return
+                    self.stuck = True
+                    self._close_locked()
+                return
+            if self.ended.wait(left):
+                return
 
     def attach(self, resp: Any) -> None:
         with self.lock:
             self.resp = resp
-            if self.cancelled or self.deadline_hit or (self.cancel_event is not None and self.cancel_event.is_set()):
+            if self.cancelled or self.deadline_hit or self.stuck or (self.cancel_event is not None and self.cancel_event.is_set()):
                 self.cancelled = self.cancelled or bool(self.cancel_event is not None and self.cancel_event.is_set())
                 self._close_locked()
 
@@ -304,6 +333,7 @@ class _Watch:
             self._close_locked()
 
     def stop(self) -> None:
+        self.ended.set()
         self.timer.cancel()
 
     def is_cancelled(self) -> bool:
@@ -386,14 +416,21 @@ class ProtocolAdapter:
                          options=dict(options or {}))
         hdrs = self.headers(api_key, streaming=streaming)
         result = ProviderCallResult(outcome="network_error")
-        watch = _Watch(t["overall_deadline"], cancel_event, register_cancel_hook)
+        watch = _Watch(t["overall_deadline"], cancel_event, register_cancel_hook, t["no_progress"] if streaming else 0.0)
+        stuck_words = f"Timeout: no part of an answer came for {t['no_progress']:.0f} seconds, so this request was ended."
         started = time.monotonic()
         text_parts: List[str] = []
+
+        def came() -> None:
+            watch.progress()
+            if result.first_part_seconds is None:
+                result.first_part_seconds = round(time.monotonic() - started, 3)
 
         def emit(piece: str) -> None:
             if not piece:
                 return
             text_parts.append(piece)
+            came()
             if on_text_delta is not None:
                 on_text_delta(piece)
 
@@ -411,13 +448,16 @@ class ProtocolAdapter:
                     url, data=json.dumps(body).encode("utf-8"), headers=hdrs, stream=True,
                     # A read never waits past the overall limit: before the reply's headers arrive there is no
                     # response yet that the watch could close.
-                    timeout=(t["connect"], min(max(t["initial_response"], t["stream_inactivity"]), t["overall_deadline"])),
+                    timeout=(t["connect"], min(max(t["initial_response"], t["stream_inactivity"]), t["overall_deadline"],
+                                               watch.no_progress_s or t["overall_deadline"])),
                     allow_redirects=False, proxies=_proxies_for(url),
                 )
             except requests.exceptions.RequestException as exc:
                 result.connection_established = not _not_connected(exc)
                 if watch.deadline_hit:
                     result.outcome, result.error = "timeout", "The overall time limit for this request passed."
+                elif watch.stuck or (watch.no_progress_s and result.connection_established and isinstance(exc, requests.exceptions.Timeout)):
+                    result.outcome, result.error, result.stuck = "timeout", stuck_words, True
                 elif isinstance(exc, requests.exceptions.Timeout):
                     result.outcome, result.error = "timeout", redact(exc, api_key)[:400]
                 elif watch.is_cancelled():
@@ -457,20 +497,25 @@ class ProtocolAdapter:
                         result.events += 1
                         if watch.is_cancelled():
                             break
+                        thought = result.thinking_seen
                         if self.handle_event(ev, data, result, emit):
                             done = True
                             break
+                        if result.thinking_seen != thought:
+                            came()
                     if watch.is_cancelled():
                         result.outcome, result.error = "cancelled", "Stopped by the owner while the reply was arriving."
                     elif watch.deadline_hit:
                         result.outcome, result.error = "timeout", "The overall time limit for this request passed."
+                    elif watch.stuck and not done:
+                        result.outcome, result.error, result.stuck = "timeout", stuck_words, True
                     elif result.outcome == "protocol_error":
                         pass
                     elif done:
                         result.outcome = "completed"
                     else:
                         result.outcome = "protocol_error"
-                        result.error = result.error or "The reply stream ended before the provider marked it finished."
+                        result.error = result.error or "The reply was incomplete: it ended before the provider marked it finished."
                 else:
                     raw = resp.content
                     result.response_started = bool(raw)
@@ -490,6 +535,8 @@ class ProtocolAdapter:
             except requests.exceptions.RequestException as exc:
                 if watch.is_cancelled():
                     result.outcome, result.error = "cancelled", "Stopped by the owner while the reply was arriving."
+                elif watch.stuck:
+                    result.outcome, result.error, result.stuck = "timeout", stuck_words, True
                 elif watch.deadline_hit or isinstance(exc, requests.exceptions.Timeout):
                     result.outcome, result.error = "timeout", (
                         "The overall time limit for this request passed." if watch.deadline_hit
@@ -499,6 +546,8 @@ class ProtocolAdapter:
             except Exception as exc:  # a broken connection surfaces as different exception types per platform
                 if watch.is_cancelled():
                     result.outcome, result.error = "cancelled", "Stopped by the owner while the reply was arriving."
+                elif watch.stuck:
+                    result.outcome, result.error, result.stuck = "timeout", stuck_words, True
                 elif watch.deadline_hit:
                     result.outcome, result.error = "timeout", "The overall time limit for this request passed."
                 elif isinstance(exc, (socket.timeout, TimeoutError)) or "Timeout" in type(exc).__name__:
@@ -660,8 +709,10 @@ class OpenAIChatAdapter(ProtocolAdapter):
             if not isinstance(ch, dict):
                 continue
             delta = ch.get("delta") or {}
-            if isinstance(delta, dict) and isinstance(delta.get("content"), str):
-                emit(delta["content"])
+            if isinstance(delta, dict):
+                result.thinking_seen += sum(len(delta[k]) for k in ("reasoning_content", "reasoning") if isinstance(delta.get(k), str))
+                if isinstance(delta.get("content"), str):
+                    emit(delta["content"])
             if ch.get("finish_reason"):
                 result.finish_reason = str(ch["finish_reason"])
         self._usage(doc.get("usage"), result)
@@ -781,6 +832,8 @@ class AnthropicMessagesAdapter(ProtocolAdapter):
             delta = doc.get("delta") or {}
             if isinstance(delta, dict) and delta.get("type") == "text_delta" and isinstance(delta.get("text"), str):
                 emit(delta["text"])
+            elif isinstance(delta, dict) and isinstance(delta.get("thinking"), str):
+                result.thinking_seen += len(delta["thinking"])
         elif typ == "message_delta":
             delta = doc.get("delta") or {}
             if isinstance(delta, dict) and delta.get("stop_reason"):

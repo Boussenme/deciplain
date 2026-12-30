@@ -29,6 +29,7 @@ import threading
 import time
 import uuid
 from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
+from integration.deciplain_home import contract_path as rules_path
 from integration.role_names import ARCHITECT
 from backend.platform_support.file_security import open_nofollow
 from backend.platform_support.local_db import keep_log_between_connections
@@ -439,6 +440,52 @@ class ApprovalLockBusyError(RuntimeError):
 
 class ProjectNotComplete(RuntimeError):
     """The project may not be recorded as COMPLETED_VERIFIED: something required is unresolved."""
+
+
+# How a request can end that did reach the provider, without a usable answer and without word about its cost.
+# cut_off: Deciplain itself ended while the provider was answering, for example because the computer was turned off. The owner decided on
+# 28 Dec 2026 that the work asks again by itself then, although that one answer may be paid twice; it stays on the list of unknown costs.
+PROVIDER_BROKE_OFF = frozenset({"protocol_error", "timeout", "network_error", "http_error", "cut_off"})
+
+
+def json_answer(text: str) -> Any:
+    """The JSON a model answered with. Smaller models often put a sentence or a code fence around it; what is inside is
+    checked by the caller all the same. Raises ValueError when there is none."""
+    cleaned = (text or "").strip()
+    try:
+        return json.loads(cleaned)
+    except ValueError:
+        return json.loads(cleaned[cleaned.index("{"):cleaned.rindex("}") + 1])
+
+
+def review_answer(text: str) -> Any:
+    """The Architect's review. Models sometimes leave out the very last "}" of a long answer. It is added only when nothing else
+    is missing: the verdict, the list of blockers and the next action must all be there, so half an answer never approves anything."""
+    try:
+        return json_answer(text)
+    except ValueError:
+        cleaned = (text or "").strip()
+        if not (cleaned.startswith("{") and cleaned.endswith("}")):
+            raise
+        doc = json.loads(cleaned + "}")
+        if not (isinstance(doc.get("approved"), bool) and isinstance(doc.get("blockers"), list) and doc.get("next_action")):
+            raise ValueError("the answer is not complete")
+        return doc
+
+
+def review_form_fault(doc: Any) -> Optional[Tuple[str, str]]:
+    """(code, what is wrong) if a review does not have the form it must have. Says nothing about what it decided."""
+    if not isinstance(doc, dict):
+        return "SOL_REVIEW_INVALID_OUTPUT", "non-object JSON review response rejected fail-closed."
+    if not isinstance(doc.get("approved"), bool):
+        return "SOL_REVIEW_INVALID_SCHEMA", "missing explicit boolean 'approved' verdict."
+    if doc.get("blockers") is not None and not isinstance(doc["blockers"], list):
+        return "SOL_REVIEW_INVALID_SCHEMA", "'blockers' must be a JSON list when present."
+    if not isinstance(doc.get("reviewed_agent_kind"), str) or not doc["reviewed_agent_kind"].strip():
+        return "SOL_REVIEW_MISSING_AGENT_KIND", "missing required 'reviewed_agent_kind' field."
+    if str(doc.get("next_action") or "").strip().lower() not in ("", "promote", "correct", "escalate_owner"):
+        return "SOL_REVIEW_INVALID_NEXT_ACTION", f"next_action={str(doc['next_action']).strip().lower()!r}."
+    return None
 
 
 class ProjectStateStore:
@@ -1214,6 +1261,10 @@ class ProjectStateStore:
             self._ensure_column(conn, "tasks", "scope_hash", "TEXT NOT NULL DEFAULT ''")
             self._ensure_column(conn, "tasks", "scheduled_correction_count", "INTEGER NOT NULL DEFAULT 0")
             self._ensure_column(conn, "tasks", "recommended_execution_agent", "TEXT")
+            # How hard the Architect thinks the task is. Not part of the scope hash: it chooses a model, it does not change the work.
+            self._ensure_column(conn, "tasks", "work_level", "TEXT")
+            self._ensure_column(conn, "tasks", "work_level_reason", "TEXT")
+            self._ensure_column(conn, "tasks", "recommended_model", "TEXT")
             self._ensure_column(conn, "verification_results", "artifact_sha256", "TEXT NOT NULL DEFAULT ''")
             self._ensure_column(conn, "human_decisions", "question_context_json", "TEXT NOT NULL DEFAULT '{}'")
             self._ensure_column(conn, "human_decisions", "consequences_text", "TEXT NOT NULL DEFAULT ''")
@@ -1363,6 +1414,31 @@ class ProjectStateStore:
         try:
             conn.execute(f"UPDATE projects SET status = {_RETRY_FAILED_PLAN} WHERE project_id = ?", (project_id,))
             conn.commit()
+        finally:
+            conn.close()
+
+    def retry_failed_tasks(self, project_id: str) -> List[str]:
+        """The owner pressed Continue after a task had failed for good: it gets a new try (with its one correction), and the work goes on.
+        A task that the owner rejected stays as it is. Only the owner's own start calls this, never a message or a restart."""
+        now = utc_now_iso()
+        conn = self._connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE;")
+            ids = [r["task_id"] for r in conn.execute(
+                """SELECT task_id FROM tasks t WHERE project_id = ? AND status = 'FAILED_ESCALATED' AND COALESCE((
+                     SELECT d.status FROM human_decisions d WHERE d.project_id = t.project_id AND d.task_id = t.task_id ORDER BY d.rowid DESC LIMIT 1
+                   ), '') != 'REJECTED' ORDER BY rowid""", (project_id,)).fetchall()]
+            for tid in ids:
+                conn.execute("UPDATE tasks SET status = 'PENDING', correction_count = 0, updated_at_utc = ? WHERE project_id = ? AND task_id = ?", (now, project_id, tid))
+            if ids:
+                conn.execute("UPDATE projects SET status = 'PLAN_VALIDATED', updated_at_utc = ? WHERE project_id = ? AND status = 'HALTED_ESCALATED'",
+                             (now, project_id))
+            conn.execute("COMMIT;")
+            return ids
+        except Exception:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK;")
+            raise
         finally:
             conn.close()
 
@@ -1588,6 +1664,37 @@ class ProjectStateStore:
                 now,
             ),
         )
+        ProjectStateStore._write_work_level(conn, project_id, str(t["task_id"]), t.get("work_level"), t.get("work_level_reason"), now)
+        ProjectStateStore._write_model_choice(conn, project_id, str(t["task_id"]), t.get("recommended_model"))
+
+    @staticmethod
+    def _write_model_choice(conn: sqlite3.Connection, project_id: str, task_id: str, model: Any) -> None:
+        conn.execute("UPDATE tasks SET recommended_model = ? WHERE project_id = ? AND task_id = ? AND status != 'COMPLETED'",
+                     (str(model or "").strip()[:100] or None, project_id, task_id))
+
+    @staticmethod
+    def _write_work_level(conn: sqlite3.Connection, project_id: str, task_id: str, level: Any, reason: Any, now: str) -> bool:
+        """Only for a task that is not finished. False when nothing was changed."""
+        if level not in ("easy", "normal", "design", "hard"):
+            return False
+        return conn.execute(
+            "UPDATE tasks SET work_level = ?, work_level_reason = ?, updated_at_utc = ? WHERE project_id = ? AND task_id = ? AND status != 'COMPLETED'",
+            (level, str(reason or "").strip()[:160] or None, now, project_id, task_id)).rowcount == 1
+
+    def set_work_levels(self, project_id: str, levels: Dict[str, Tuple[str, str]]) -> List[str]:
+        """task id -> (level, reason). Returns the tasks that got one."""
+        conn = self._connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE;")
+            done = [tid for tid, (lv, why) in levels.items() if self._write_work_level(conn, project_id, tid, lv, why, utc_now_iso())]
+            conn.execute("COMMIT;")
+            return done
+        except Exception:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK;")
+            raise
+        finally:
+            conn.close()
 
     def append_planned_tasks(
         self,
@@ -1679,6 +1786,31 @@ class ProjectStateStore:
                 )
             conn.execute("COMMIT;")
             return decoded
+        except Exception:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK;")
+            raise
+        finally:
+            conn.close()
+
+    def start_over(self, project_id: str) -> None:
+        """The owner emptied the project folder: what was planned and built before no longer counts. Records and costs stay."""
+        now = utc_now_iso()
+        conn = self._connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE;")
+            conn.execute("UPDATE tasks SET status = 'SUPERSEDED', updated_at_utc = ? WHERE project_id = ? AND status <> 'SUPERSEDED'", (now, project_id))
+            why = "the owner emptied the project folder"
+            conn.execute("UPDATE human_decisions SET status = 'STALE_REJECTED', decision_note = TRIM(COALESCE(decision_note, '') || ' | STALE_REJECTED: ' || ?), "
+                         "resolved_at_utc = COALESCE(resolved_at_utc, ?) WHERE project_id = ? AND status = 'PENDING'", (why, now, project_id))
+            conn.execute("UPDATE external_agent_handoffs SET status = 'STALE_REJECTED', rejection_reason = ?, updated_at_utc = ? "
+                         "WHERE project_id = ? AND status IN ('PENDING', 'CLAIMED')", (why, now, project_id))
+            conn.execute("UPDATE projects SET objective = '', status = 'INITIALIZED', updated_at_utc = ? WHERE project_id = ?", (now, project_id))
+            if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'work_items'").fetchone():
+                conn.execute("UPDATE work_items SET status = 'WITHDRAWN', status_reason = ?, finished_at_utc = ?, state_version = state_version + 1, "
+                             "updated_at_utc = ? WHERE project_id = ? AND status IN ('QUEUED', 'IN_PROGRESS', 'WAITING_FOR_OWNER', 'BLOCKED')",
+                             (why, now, now, project_id))
+            conn.execute("COMMIT;")
         except Exception:
             if conn.in_transaction:
                 conn.execute("ROLLBACK;")
@@ -2018,6 +2150,55 @@ class ProjectStateStore:
         finally:
             conn.close()
 
+    def planning_step_key(self, project_id: str, *, turn_type: str, task_id: Optional[str], reviewed_artifact_id: Optional[str] = None) -> str:
+        """Tells one planning step of a project from the next, for the guards against sending the same request twice.
+
+        A project is planned again for each new request. Only an answer that was received and saved makes the next planning
+        request a different one; everything else about the guards stays: a step that was sent is never sent again by itself.
+        The same holds for a review whose saved answer could not be used, or that the owner's Continue asks for again."""
+        if turn_type == "sol_review" and reviewed_artifact_id:
+            n = sum(1 for a in self.list_artifacts_about(project_id, reviewed_artifact_id) if a["turn_type"] == "sol_review")
+            return f":n{n}" if n else ""
+        if task_id is not None or turn_type not in ("plan", "plan_correction"):
+            return ""
+        conn = self._connect()
+        try:
+            n = int(conn.execute(
+                "SELECT COUNT(*) FROM model_artifacts WHERE project_id = ? AND task_id IS NULL AND turn_type IN ('plan', 'plan_correction')",
+                (project_id,),
+            ).fetchone()[0])
+        finally:
+            conn.close()
+        return f":n{n}" if n else ""
+
+    def list_artifacts_about(self, project_id: str, artifact_id: str) -> List[Dict[str, Any]]:
+        """Reports and reviews of one artifact, oldest first."""
+        conn = self._connect()
+        try:
+            return [dict(r) for r in conn.execute(
+                "SELECT artifact_id, turn_type FROM model_artifacts WHERE project_id = ? AND reviewed_artifact_id = ? ORDER BY rowid",
+                (project_id, artifact_id)).fetchall()]
+        finally:
+            conn.close()
+
+    def last_review_of(self, project_id: str, artifact_id: str) -> Optional[Dict[str, Any]]:
+        """What the Architect's last review of this work came to: {"verdict": APPROVED, REFUSED, ASKS_OWNER or UNUSABLE, "summary", "artifact"}."""
+        ids = [a["artifact_id"] for a in self.list_artifacts_about(project_id, artifact_id) if a["turn_type"] == "sol_review"]
+        if not ids:
+            return None
+        try:
+            art = self.get_artifact_with_hash_check(ids[-1])
+            doc = review_answer(art["payload_text"])
+        except ValueError:
+            doc = None
+        if review_form_fault(doc) is not None:
+            return {"verdict": "UNUSABLE", "summary": "", "artifact": art}
+        if str(doc.get("next_action") or "").strip().lower() == "escalate_owner":
+            verdict = "ASKS_OWNER"
+        else:
+            verdict = "APPROVED" if doc["approved"] and not doc.get("blockers") else "REFUSED"
+        return {"verdict": verdict, "summary": str(doc.get("summary") or ""), "artifact": art}
+
     def get_artifact_with_hash_check(self, artifact_id: str) -> Dict[str, Any]:
         """Fetches an artifact and mechanically verifies sha256(payload_text) == content_sha256."""
         conn = self._connect()
@@ -2123,7 +2304,7 @@ class ProjectStateStore:
         conn = self._connect()
         try:
             rows = conn.execute(
-                "SELECT task_id, passed, test_passed_count, test_total_count FROM verification_results WHERE project_id = ? ORDER BY rowid ASC",
+                "SELECT task_id, artifact_id, passed, test_passed_count, test_total_count FROM verification_results WHERE project_id = ? ORDER BY rowid ASC",
                 (project_id,),
             ).fetchall()
             return [dict(r) for r in rows]
@@ -2207,13 +2388,8 @@ class ProjectStateStore:
                 f"not proposed artifact ({proposed_artifact_id!r}, {proposed_artifact_sha256!r})."
             )
 
-        cleaned = (review_art["payload_text"] or "").strip()
-        if cleaned.startswith("```"):
-            cleaned = cleaned.split("\n", 1)[-1]
-            if cleaned.endswith("```"):
-                cleaned = cleaned[:-3].strip()
         try:
-            doc = json.loads(cleaned)
+            doc = review_answer(review_art["payload_text"])
         except Exception as exc:
             raise RuntimeError(f"SOL_REVIEW_INVALID_OUTPUT: stored review {review_artifact_id!r} is not valid JSON ({exc}).")
         if not isinstance(doc, dict):
@@ -2401,6 +2577,22 @@ class ProjectStateStore:
                 (project_id, task_id),
             ).fetchone()
             return self._decode_decision(dict(row)) if row is not None else None
+        finally:
+            conn.close()
+
+    def list_pending_human_decisions(self, project_id: str) -> List[Dict[str, Any]]:
+        """Questions and approvals that still hold up a task, oldest first."""
+        conn = self._connect()
+        try:
+            rows = conn.execute(
+                """
+                SELECT d.* FROM human_decisions d JOIN tasks t ON t.project_id = d.project_id AND t.task_id = d.task_id
+                WHERE d.project_id = ? AND d.status = 'PENDING' AND t.status IN ('WAITING_FOR_HUMAN', 'AWAITING_HUMAN_APPROVAL')
+                ORDER BY d.rowid ASC
+                """,
+                (project_id,),
+            ).fetchall()
+            return [dict(r) for r in rows]
         finally:
             conn.close()
 
@@ -3209,6 +3401,8 @@ class ProjectStateStore:
                         ),
                     )
                     added_task_ids.append(tid)
+                    self._write_work_level(conn, project_id, tid, t.get("work_level"), t.get("work_level_reason"), now)
+                    self._write_model_choice(conn, project_id, tid, t.get("recommended_model"))
                 else:
                     old_t = existing_tasks[tid]
                     changed = (new_hash != old_t["scope_hash"]) or (tid in affected_set)
@@ -3244,6 +3438,8 @@ class ProjectStateStore:
                             ),
                         )
                         revised_task_ids.append(tid)
+                        self._write_work_level(conn, project_id, tid, t.get("work_level"), t.get("work_level_reason"), now)
+                        self._write_model_choice(conn, project_id, tid, t.get("recommended_model"))
                         # Invalidate any pending/claimed external-agent handoffs bound to the superseded revision/scope!
                         conn.execute(
                             """
@@ -3758,6 +3954,58 @@ class ProjectStateStore:
         finally:
             conn.close()
 
+    def close_incident_after_answer(self, *, project_id: str, role: str, model_id: str, is_primary: bool) -> List[str]:
+        """The model that was out of use answered a real request: it is in use again. Returns the tasks that can go on.
+
+        The answer is the evidence, recorded as Deciplain's own observation (no owner is named)."""
+        now = utc_now_iso()
+        conn = self._connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE;")
+            conn.execute(
+                """
+                UPDATE model_incidents SET status = 'RESOLVED', recovery_note = ?, restored_at_utc = ?, updated_at_utc = ?
+                WHERE project_id = ? AND role = ? AND model_id = ? AND status != 'RESOLVED'
+                """,
+                ("It answered a request again after the outage.", now, now, project_id, role, model_id),
+            )
+            conn.execute(
+                """
+                UPDATE model_route_state
+                SET availability_status = 'REACHABLE', consecutive_recoverable_failures = 0, active_incident_id = NULL,
+                    recovery_status = 'RESTORED', pending_primary_restore = 0, updated_at_utc = ?
+                WHERE project_id = ? AND role = ? AND model_id = ?
+                """,
+                (now, project_id, role, model_id),
+            )
+            tasks = [r["task_id"] for r in conn.execute(
+                "SELECT task_id FROM tasks WHERE project_id = ? AND assigned_role = ? AND status = 'ROLE_UNAVAILABLE_BLOCKED'", (project_id, role)
+            ).fetchall()]
+            if is_primary:
+                col = "active_luna_model" if role == "luna" else "active_sol_model"
+                conn.execute(f"UPDATE projects SET {col} = ?, updated_at_utc = ? WHERE project_id = ?", (model_id, now, project_id))
+            conn.execute("COMMIT;")
+            return tasks
+        except Exception:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK;")
+            raise
+        finally:
+            conn.close()
+
+    def set_open_incident_status(self, *, project_id: str, role: str, model_id: str, availability_status: str) -> None:
+        """Another try showed a different reason why the model cannot be used (for example a refused key)."""
+        now = utc_now_iso()
+        conn = self._connect()
+        try:
+            conn.execute(
+                "UPDATE model_incidents SET availability_status = ?, updated_at_utc = ? WHERE project_id = ? AND role = ? AND model_id = ? AND status != 'RESOLVED'",
+                (availability_status, now, project_id, role, model_id),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
     def restore_primary_at_safe_boundary(
         self,
         *,
@@ -3949,7 +4197,7 @@ class ProjectStateStore:
 
         One transaction: if an outcome with the same `dispatch_key` exists that is pending, committed or of unknown
         cost, nothing is written and DuplicateProviderDispatch is raised. A request that certainly cost nothing
-        (RECONCILED_ZERO_COST) may be sent again. Used by provider profiles that have no reservation database.
+        (RECONCILED_ZERO_COST), or whose reply the provider broke off, may be sent again. Used by provider profiles that have no reservation database.
         """
         key = str(dispatch_key or "").strip()
         if not key:
@@ -3959,15 +4207,15 @@ class ProjectStateStore:
         conn = self._connect()
         try:
             conn.execute("BEGIN IMMEDIATE;")
-            dup = conn.execute(
+            dup = next((r for r in conn.execute(
                 """
-                SELECT outcome_id, outcome_status FROM external_outcomes
+                SELECT outcome_id, outcome_status, json_extract(details_json, '$.provider_result.outcome') AS ended
+                FROM external_outcomes
                 WHERE project_id = ? AND json_extract(details_json, '$.dispatch_key') = ?
                   AND outcome_status IN ('DISPATCH_PENDING', 'COMMITTED', 'UNRESOLVED_LIABILITY', 'RECONCILED_COMMITTED')
-                LIMIT 1
                 """,
                 (project_id, key),
-            ).fetchone()
+            ).fetchall() if not (r["outcome_status"] == "UNRESOLVED_LIABILITY" and r["ended"] in PROVIDER_BROKE_OFF)), None)
             if dup is not None:
                 conn.execute("ROLLBACK;")
                 raise DuplicateProviderDispatch(
@@ -3992,6 +4240,12 @@ class ProjectStateStore:
             raise
         finally:
             conn.close()
+
+    def count_lost_replies(self, project_id: str, request_key: str) -> int:
+        """How often this very request was sent before and its reply was lost or cut off (its cost is on the list as unknown)."""
+        return sum(1 for o in self.list_external_outcomes(project_id, only_unresolved=True)
+                   if o["details"].get("request_key") == request_key
+                   and str((o["details"].get("provider_result") or {}).get("outcome")) in PROVIDER_BROKE_OFF)
 
     def list_external_outcomes(
         self, project_id: str, *, only_unresolved: bool = False
@@ -4098,7 +4352,11 @@ class ProjectStateStore:
                 blocks = sent and (conversation_key is not None or det.get("turn_type") != "conversation")
             else:
                 # Offline fixtures reserve nothing and send nothing, so they cannot owe anything.
-                blocks = sent or int(r["reserved_micro_usd"] or 0) > 0 or int(r["actual_billed_micro_usd"] or 0) > 0
+                # A reply the provider broke off ends the request; its cost stays on the list as unknown, but the work
+                # goes on by itself (the owner's decision of 26 Dec 2026). The number of tries has its own limit (R3).
+                blocks = (sent or int(r["reserved_micro_usd"] or 0) > 0 or int(r["actual_billed_micro_usd"] or 0) > 0) and not (
+                    str((det.get("provider_result") or {}).get("outcome")) in PROVIDER_BROKE_OFF
+                )
             if blocks and (conversation_key is None or det.get("conversation_key") == conversation_key):
                 out.append(r["outcome_id"])
         return out
@@ -5399,13 +5657,33 @@ class ProjectStateStore:
         finally:
             conn.close()
 
-    def list_external_agent_events(self, run_id: str) -> List[Dict[str, Any]]:
+    def external_agent_reported_model(self, run_id: str) -> Optional[str]:
+        """The model that the coding tool itself named when this run began, or None. The run's own record has it only at the end."""
         conn = self._connect()
         try:
-            rows = conn.execute(
-                "SELECT * FROM external_agent_events WHERE run_id = ? ORDER BY seq ASC",
-                (run_id,),
-            ).fetchall()
+            for row in conn.execute("SELECT raw_redacted_json FROM external_agent_events WHERE run_id = ? ORDER BY seq ASC LIMIT 3", (run_id,)):
+                raw = json.loads(row["raw_redacted_json"] or "{}")
+                for part in (raw, raw.get("init")) if isinstance(raw, dict) else ():
+                    if isinstance(part, dict) and isinstance(part.get("model"), str) and part["model"].strip():
+                        return part["model"].strip()[:120]
+            return None
+        finally:
+            conn.close()
+
+    def list_external_agent_events(self, run_id: str, *, last_steps: Optional[int] = None) -> List[Dict[str, Any]]:
+        """`last_steps`: only the newest so many, without the tool's own bookkeeping ("system:" events)."""
+        conn = self._connect()
+        try:
+            if last_steps is None:
+                rows = conn.execute(
+                    "SELECT * FROM external_agent_events WHERE run_id = ? ORDER BY seq ASC",
+                    (run_id,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM external_agent_events WHERE run_id = ? AND event_type NOT LIKE 'system:%' ORDER BY seq DESC LIMIT ?",
+                    (run_id, int(last_steps)),
+                ).fetchall()[::-1]
             out: List[Dict[str, Any]] = []
             for r in rows:
                 d = dict(r)
@@ -6491,6 +6769,18 @@ class ProjectStateStore:
 
     # ---------------- Checkpoints & Crash/Restart Recovery ----------------
 
+    def list_checkpoints(self, project_id: str, phases: Sequence[str]) -> List[Dict[str, Any]]:
+        """The checkpoints of these phases, oldest first."""
+        conn = self._connect()
+        try:
+            rows = conn.execute(
+                f"SELECT * FROM recovery_checkpoints WHERE project_id = ? AND phase IN ({','.join('?' * len(phases))}) ORDER BY step_number ASC",
+                (project_id, *phases)).fetchall()
+            return [{**{k: r[k] for k in r.keys() if k != "state_snapshot_json"}, "state_snapshot": json.loads(r["state_snapshot_json"] or "{}")}
+                    for r in rows]
+        finally:
+            conn.close()
+
     def record_checkpoint(
         self,
         *,
@@ -6652,6 +6942,13 @@ class ProjectStateStore:
         finally:
             conn.close()
 
+    def count_global_rejection_holds(self, project_id: str) -> int:
+        conn = self._connect()
+        try:
+            return self._count_holds(conn, project_id)
+        finally:
+            conn.close()
+
     # ---- evaluations that are owed for a completed task
 
     def _pending_evaluations(self, conn: sqlite3.Connection, project_id: str) -> List[Dict[str, Any]]:
@@ -6799,6 +7096,7 @@ class ProjectStateStore:
                 oid = erow["outcome_id"]
                 if det.get("dispatched_to_network"):
                     det["crash_recovery_action"] = "PROMOTED_TO_UNRESOLVED_LIABILITY_POST_SOCKET_WRITE"
+                    det["provider_result"] = {"outcome": "cut_off"}
                     conn.execute(
                         """
                         UPDATE external_outcomes
@@ -6878,7 +7176,7 @@ class ProjectStateStore:
                                 review_ok = False
                                 rollback_reason = "RESTART_RECOVERY_REVIEW_BINDING_INVALID"
                         freeze_ok = True
-                        cpath_rec = eff_ws / "verification_contract.json"
+                        cpath_rec = rules_path(eff_ws)
                         if review_ok and cpath_rec.exists():
                             try:
                                 from integration.project_verifier import ProjectVerificationContract as _PVC
@@ -6958,7 +7256,7 @@ class ProjectStateStore:
                 for r in conn.execute(
                     """
                     SELECT run_id, task_id, task_revision, agent_kind, session_id, git_head_before,
-                           handoff_id, staging_dir_path
+                           handoff_id, staging_dir_path, continuation_mode
                     FROM external_agent_runs
                     WHERE project_id = ? AND status IN ('QUEUED', 'RUNNING')
                     ORDER BY rowid ASC
@@ -7183,9 +7481,10 @@ class ProjectStateStore:
                 inspect_git_workspace_state,
                 build_partial_diff_summary,
             )
+            from integration import head_start, work_table
             from integration.project_verifier import ProjectVerificationContract
 
-            cpath = eff_ws / "verification_contract.json"
+            cpath = rules_path(eff_ws)
             contract_obj = ProjectVerificationContract.from_json_file(cpath) if cpath.exists() else None
             live_hashes = (
                 _hash_workspace_tree(eff_ws, exclude_paths=contract_obj.exclude_paths)
@@ -7202,7 +7501,13 @@ class ProjectStateStore:
                 try:
                     if spath.exists() and contract_obj is not None:
                         t_row = self.get_task(project_id, er["task_id"])
-                        if t_row is not None and t_row["status"] != "COMPLETED":
+                        if work_table.is_free(eff_ws):  # Deciplain's own helps lie there still; they are not the tool's work
+                            work_table.put_away(spath)
+                        if er.get("continuation_mode") == head_start.MODE:  # its task has not had its turn yet
+                            if t_row is not None and t_row["status"] != "COMPLETED":
+                                kept = head_start.left_in(spath, eff_ws, scope=[*t_row["scope_paths"], *([contract_obj.own_tests_dir] if contract_obj.own_tests_dir else [])], contract=contract_obj, git_head=er.get("git_head_before"))
+                                head_start.keep(self.db_path.parent, t_row, kept, finished=False, run_id=er["run_id"])
+                        elif t_row is not None and t_row["status"] != "COMPLETED":
                             pfiles, unauth, _head_after, git_commit_det = collect_and_validate_staging_modifications(
                                 staging_dir=spath,
                                 baseline_hashes=live_hashes,
@@ -8553,6 +8858,26 @@ class ProjectStateStore:
             if conn.in_transaction:
                 conn.execute("ROLLBACK;")
             raise
+        finally:
+            conn.close()
+
+    def list_events_of_type(self, project_id: str, event_type: str) -> List[Dict[str, Any]]:
+        """The events of one type, oldest first."""
+        conn = self._connect()
+        try:
+            if not self._table_exists(conn, "orchestrator_events"):
+                return []
+            return [{**dict(r), "payload": json.loads(r["payload_json"] or "{}")} for r in conn.execute(
+                "SELECT * FROM orchestrator_events WHERE project_id = ? AND event_type = ? ORDER BY event_seq ASC", (project_id, event_type)).fetchall()]
+        finally:
+            conn.close()
+
+    def last_orchestrator_event_at(self, project_id: str, event_type: str, task_id: str) -> Optional[str]:
+        conn = self._connect()
+        try:
+            row = conn.execute("SELECT created_at_utc FROM orchestrator_events WHERE project_id = ? AND event_type = ? AND task_id = ? ORDER BY event_seq DESC LIMIT 1",
+                               (project_id, event_type, task_id)).fetchone()
+            return row[0] if row else None
         finally:
             conn.close()
 

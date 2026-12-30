@@ -1078,10 +1078,11 @@ class Phase4COfflineSimplificationTests(unittest.TestCase):
         self.assertNotIn("Enable Luna Chat", ws_tsx)
         self.assertNotIn("Light Chat ($0.05)", ws_tsx)
 
-        # Trusted Device focus/visibility retry + Retry Trusted Unlock button
+        # Trusted Device focus/visibility retry + the button on the locked page (27 Dec 2026: simple words, and it signs in by itself)
         self.assertIn("addEventListener('focus'", app_tsx)
         self.assertIn("addEventListener('visibilitychange'", app_tsx)
-        self.assertIn("Retry Trusted Unlock", unlock_tsx)
+        self.assertIn("Open Deciplain", unlock_tsx)
+        self.assertIn("armWindowSignIn", app_tsx)
 
         # Non-secret project/conversation preference persistence (never stores tokens/secrets)
         self.assertIn("luna_sol_ui_pref_last_project", app_tsx)

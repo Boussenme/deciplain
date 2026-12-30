@@ -22,8 +22,9 @@ Cost honesty. Deciplain never invents a price or a charge. Each request records 
 Only a reported cost in a currency the user's preset names is stored as a billed amount.
 
 Settlement follows the FloodGate client's rules: a request that certainly never reached the provider, was refused with
-400/401/403/404, or answered with a redirect cost nothing; a reply that completed is committed; anything else whose charge
-cannot be known (stopped mid-reply, time-out, 429/5xx without usage) stays an unresolved liability until the owner settles
+400/401/403/404, or answered with a redirect cost nothing; nor does one that the provider says it turned away because it was
+busy (owner's decision, 2026-12-26); a reply that completed is committed; anything else whose charge
+cannot be known (stopped mid-reply, time-out, other 429/5xx without usage) stays an unresolved liability until the owner settles
 it, unless the user declared that the provider never charges.
 
 `RoleRoutedTransport` sends each request to the transport of the provider its route is bound to. A configuration that
@@ -33,6 +34,7 @@ uses only the original FloodGate route never reaches this module: it keeps exact
 from __future__ import annotations
 
 from decimal import Decimal
+import ipaddress
 import json
 import os
 import threading
@@ -40,6 +42,7 @@ import time
 import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional
+from urllib.parse import urlsplit
 
 from integration.frozen_config import FrozenSystemConfig, RoleModelConfig
 from integration.live_floodgate_transport import (
@@ -61,14 +64,30 @@ from integration.live_project_auth import (
     TrustedLocalOperatorBoundary,
     verify_live_authorization_for_dispatch,
 )
+from integration.outage_retry import is_out_of_use
 from integration.project_store import DuplicateProviderDispatch, ProjectStateStore
 from integration.provider_adapters import AdapterRefused, ProviderCallResult, adapter_for, redact
 from integration.runtime_config import OperationalConfig, resolve_profile_credential
 from integration.workflow_engine import WorkflowTransportResponse, redact_incident_text
+from runner.r3_policy import R3_REQUIRED_FRESH_ATTEMPTS
 
 JSON_TURN_TYPES = ("plan", "plan_correction", "sol_review", "post_execution_eval", "replan_after_global_rejection",
                    "state_update", "luna_relay", "recovery_probe")
 ZERO_COST_HTTP_STATUSES = (400, 401, 403, 404)
+BUSY_HTTP_STATUSES = (429, 503)
+BUSY_REASONS = ("rate_limit_error", "rate_limit_exceeded")
+
+
+def turned_away_as_busy(result: ProviderCallResult) -> bool:
+    """The provider itself says that it did not take the request, because it has too many ("the queue is full, retry").
+    A bare 429 or 503 without that reason, or one that reports tokens, says nothing about the cost."""
+    if result.outcome != "http_error" or result.http_status not in BUSY_HTTP_STATUSES or any((result.usage or {}).values()):
+        return False
+    try:
+        error = json.loads(result.error or "")["error"]
+        return error.get("type") in BUSY_REASONS or error.get("code") in BUSY_REASONS
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return False
 
 
 class ProviderTransportError(FloodgateTransportError):
@@ -93,8 +112,8 @@ def scenario_key(*, project_id: str, task_id: Optional[str], task_revision: int,
     """What makes two requests "the same request". Identical to the FloodGate transport's reservation scenario."""
     if conversation_key is not None:
         return f"{project_id}:conv:{conversation_key}:{role}:conversation"
-    if turn_type == "sol_review" and prompt_payload.get("reviewed_artifact_id"):
-        return f"{project_id}:{task_id or 'project'}:rev{task_revision}:sol_review:{prompt_payload['reviewed_artifact_id']}"
+    if turn_type in ("sol_review", "luna_relay") and prompt_payload.get("reviewed_artifact_id"):
+        return f"{project_id}:{task_id or 'project'}:rev{task_revision}:{turn_type}:{prompt_payload['reviewed_artifact_id']}"
     if turn_type == "replan_after_global_rejection" and prompt_payload.get("hold_id"):
         clar_cnt = len(prompt_payload.get("clarification_turns") or ())
         inp_sig = str(prompt_payload.get("replan_input_sha256") or "")[:12]
@@ -135,6 +154,52 @@ def _usd_to_micro(amount: str) -> int:
     d = Decimal(amount) * Decimal(1_000_000)
     i = int(d)
     return i + (1 if d > i else 0)
+
+
+STUCK_AFTER_SECONDS = 120.0
+
+
+def stuck_after(*, store: ProjectStateStore, project_id: str, config: FrozenSystemConfig, profile: Mapping[str, Any], role: str,
+                model: RoleModelConfig, attempt_index: int) -> float:
+    """After how many seconds without any part of an answer a request is ended and asked again. 0: only the usual time limits.
+
+    28 Dec 2026: a gateway sent signs of life for ten minutes and then broke off. Two minutes for the first try and four for the next;
+    longer for a model that has needed longer before an answer that did come. The last try gets all the time there is when no other
+    model could take over. A model on this computer or at home may be slow, so it has no such limit."""
+    own = (model.timeouts_seconds or {}).get("no_progress")
+    if own is not None:
+        return max(0.0, float(own))
+    host = (urlsplit(str(profile.get("base_url") or "")).hostname or "").strip("[]")
+    try:
+        at_home = ipaddress.ip_address(host).is_private
+    except ValueError:
+        at_home = host == "localhost" or host.endswith((".local", ".lan", ".home.arpa")) or "." not in host
+    if at_home:
+        return 0.0
+    if attempt_index >= R3_REQUIRED_FRESH_ATTEMPTS:
+        others = [m for m in config.get_role(role).enabled_route_chain() if m.model_id != model.model_id]
+        if not any(not is_out_of_use(store.get_model_route_state(project_id, role, m.model_id)) for m in others):
+            return 0.0
+    waits = [float(w) for o in store.list_external_outcomes(project_id) if o["model_id"] == model.model_id
+             and (r := o["details"].get("provider_result") or {}).get("outcome") == "completed" and (w := r.get("first_part_seconds"))]
+    return max(STUCK_AFTER_SECONDS * (1 if attempt_index <= 1 else 2), 1.5 * max(waits[-20:], default=0.0))
+
+
+def _in_retry_words(result: ProviderCallResult, err_msg: Optional[str]) -> Optional[str]:
+    """A reply that began (HTTP 200) and then broke off, said in the words the retry policy knows for an outage.
+
+    26 Dec 2026: "The stream was interrupted by a temporary service issue. Please retry your request." was taken for a refusal, so the
+    chosen model was dropped after one try. An error as the very first event is the provider's answer to the request and stays as it is."""
+    if result.http_status != 200 or not err_msg:
+        return err_msg
+    low = err_msg.lower()
+    if result.outcome == "protocol_error" and result.events > 1 and "incomplete" not in low:
+        return f"The reply was incomplete: {err_msg}"
+    if result.outcome == "timeout" and "timeout" not in low and "timed out" not in low:
+        return f"The reply timed out: {err_msg}"
+    if result.outcome == "network_error" and "connection" not in low:
+        return f"The connection broke: {err_msg}"
+    return err_msg
 
 
 class ProviderWorkflowTransport:
@@ -235,6 +300,8 @@ class ProviderWorkflowTransport:
         except AdapterRefused as exc:
             refuse(str(exc), category=ERROR_CATEGORY_LOCAL_APP, origin="local_application")
 
+        no_progress = stuck_after(store=self.project_store, project_id=self.project_id, config=self.frozen_config, profile=profile,
+                                  role=role, model=model, attempt_index=int(attempt_index))
         own_mid = str(prompt_payload.get("owner_message_id") or "").strip() if turn_type == "conversation" else ""
         asst_mid = str(prompt_payload.get("assistant_message_id") or "").strip() if turn_type == "conversation" else ""
         conversation_key = ":".join(m for m in (own_mid, asst_mid) if m) or None
@@ -310,6 +377,8 @@ class ProviderWorkflowTransport:
         scen = scenario_key(project_id=self.project_id, task_id=task_id, task_revision=task_revision,
                             turn_type=turn_type, role=role, conversation_key=conversation_key,
                             prompt_payload=prompt_payload)
+        scen += self.project_store.planning_step_key(self.project_id, turn_type=turn_type, task_id=task_id,
+                                                     reviewed_artifact_id=prompt_payload.get("reviewed_artifact_id"))
         dispatch_key = f"{model.provider_binding}|{model.model_id}|{scen}|a{int(attempt_index)}"
         attempt_id = (f"live_{role}_{model.model_id}_{task_id or 'proj'}_r{task_revision}_{turn_type}_a{attempt_index}_"
                       f"{uuid.uuid4().hex[:6]}")
@@ -368,7 +437,7 @@ class ProviderWorkflowTransport:
                 bound_origin=profile["credential"].get("bound_origin") if secret["key"] else None,
                 model_id=model.model_id, system_prompt=sys_prompt, user_prompt=user_prompt, max_tokens=max_tokens,
                 temperature=extras.get("temperature"), streaming=bool(model.streaming),
-                options=dict(profile.get("options") or {}), timeouts=dict(model.timeouts_seconds or {}),
+                options=dict(profile.get("options") or {}), timeouts={**(model.timeouts_seconds or {}), "no_progress": no_progress},
                 on_text_delta=on_text_delta, cancel_event=cancel_event, register_cancel_hook=register_cancel_hook,
             )
         except AdapterRefused as exc:
@@ -386,6 +455,7 @@ class ProviderWorkflowTransport:
         completed_ok = result.outcome == "completed" and bool((result.text or "").strip())
         if result.outcome == "completed" and not completed_ok:
             err_msg = "EMPTY_MODEL_OUTPUT: the provider finished without any text."
+        err_msg = _in_retry_words(result, err_msg)
         if completed_ok:
             ok, why = check_live_answer(role=role, turn_type=turn_type, response_text=result.text,
                                         review_mode=bool(prompt_payload.get("review_mode")))
@@ -401,6 +471,8 @@ class ProviderWorkflowTransport:
         )
         tdiag = self._classify(result, completed_ok, err_msg, label, model, secret["key"])
         tdiag["cost"] = cost
+        if result.stuck:
+            tdiag["stuck"] = True
         self.last_transport_diagnostics = tdiag
         self.project_store.record_dispatch_telemetry(
             project_id=self.project_id, task_id=task_id, task_revision=task_revision, role=role, model_id=model.model_id,
@@ -448,6 +520,8 @@ class ProviderWorkflowTransport:
             return "RECONCILED_ZERO_COST", 0, f"the provider refused the request (HTTP {result.http_status})"
         if reported_micro is not None:
             return "COMMITTED", reported_micro, "interrupted; the provider reported the cost"
+        if turned_away_as_busy(result):
+            return "RECONCILED_ZERO_COST", 0, f"the provider was busy and did not take the request (HTTP {result.http_status})"
         if zero_usage:
             return "RECONCILED_ZERO_COST", 0, "the provider reported zero tokens"
         if declared_free:

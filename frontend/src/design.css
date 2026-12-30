@@ -486,6 +486,7 @@ body,
   flex: 1;
 }
 .desk-segments {
+  margin-left: auto;
   display: inline-flex;
   gap: 2px;
   padding: 2px;

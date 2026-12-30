@@ -89,9 +89,12 @@ Deciplain on another port: `deciplain --port 8010`.
 **"The local Deciplain background service failed to become ready in time"**: look at `server.log` in the state
 folder (`deciplain doctor` shows where it is).
 
-**The window asks for an unlock code**: the session ended. Sessions end after one hour without activity and after
-eight hours at most. Open Deciplain from the applications menu (or run `deciplain`) to sign in again through your
-trusted device; nothing else is lost.
+**The window says "Deciplain is locked"**: press **Open Deciplain**. Your work is safe, and work that was running goes
+on. The window locks only when you press **Lock now**, or when you chose a time in **Settings**. If the button does not
+help, open Deciplain from the applications menu (or run `deciplain`).
+
+**There is no icon near the clock** (Linux): the icon needs a desktop with a system tray, and the packages
+`python3-dbus` and `python3-gi`. GNOME shows such icons only with an extension. Deciplain works the same without it.
 
 **The keyring is locked or missing ("KEYRING_UNAVAILABLE")**: unlock your wallet or keyring (KDE Wallet, GNOME
 Keyring, KeePassXC) and try again. Without a Secret Service keyring you can give a provider key through an

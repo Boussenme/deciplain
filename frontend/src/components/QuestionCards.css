@@ -1,0 +1,27 @@
+/* The Architect's questions, one card at a time. */
+.question-cards { max-width: 640px; }
+.question-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.question-head h3 { margin: 0; font-size: var(--fs-md, 15px); font-weight: 600; color: var(--text-primary); }
+.question-head h3:focus { outline: none; }
+.question-head span { flex: none; }
+.question-choices { display: flex; flex-direction: column; gap: 6px; }
+.question-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm, 8px);
+  cursor: pointer;
+}
+.question-choice:hover { background: var(--bg-hover); }
+.question-choice.is-on { border-color: var(--accent-primary); background: var(--bg-hover); }
+.question-choice:has(input:focus-visible) { outline: 2px solid var(--accent-primary); outline-offset: 1px; }
+.question-choice input[type='radio'] { flex: none; margin: 4px 0 0; accent-color: var(--accent-primary); }
+.question-choice strong { font-weight: 600; color: var(--text-primary); }
+.question-choice em { margin-left: 8px; color: var(--text-muted); font-size: var(--fs-xs); font-style: normal; }
+.question-choice small { display: block; color: var(--text-secondary); font-size: var(--fs-xs); }
+.question-cards input.question-own { flex: 1; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; color: var(--text-primary); font: inherit; }
+.question-cards input.question-own:focus { outline: none; box-shadow: none; }
+.question-actions { align-items: center; }
+.question-steps { display: flex; gap: 8px; margin-left: auto; }

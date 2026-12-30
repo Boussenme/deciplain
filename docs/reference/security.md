@@ -33,8 +33,11 @@ static and serves no downloads: every file comes from GitHub Releases.
 - On Windows, Deciplain's own window loads only that loopback address. Links you click open in your usual browser;
   pages cannot open windows, use developer tools, send messages to the program around them, or get permissions such as
   camera or location. The window's process has no access to your keys.
-- Sessions end after one hour without interactive use, and after eight hours at most. Locking the app or revoking the
-  device ends them at once.
+- Deciplain's own window stays signed in, like other desktop programs, until you press **Lock now** or the trusted device
+  expires (90 days). In **Settings** you can let it lock by itself. Important actions still ask for your confirmation.
+  Other browsers, other websites and other devices cannot use this sign-in. A session from a one-time terminal code ends
+  after one hour without use, and after eight hours at most. Revoking the device ends its sessions at once.
+- If other people use your computer with your user account, turn on automatic locking or lock your screen.
 - The launcher pairs with the server over an owner-only local channel. It checks the peer, so another user on the same
   computer cannot take over a session.
 
@@ -61,6 +64,8 @@ bubblewrap, where a sandboxed run:
 - runs with capabilities dropped and resource limits.
 
 The project's tests run in a second sandbox with no network. A change is applied only after those tests pass.
+A new project on Linux with Node.js may use npm packages. They are downloaded in a sandbox of their own that sees only the package list and
+runs none of the packages' programs. The build then runs them in a sandbox without a network. With Claude Code, such a project also searches the web, with words from your request.
 
 **Where no sandbox passes its check, these features do not run.** Deciplain refuses rather than running them with
 weaker isolation.

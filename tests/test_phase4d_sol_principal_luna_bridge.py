@@ -524,7 +524,7 @@ class TestPhase4DSolPrincipalLunaBridge(unittest.TestCase):
             self.assertEqual(wf_grant["plan_revision"], 1)
             self.assertIn("sol_review", wf_grant["approved_actions"])
             self.assertIn("post_execution_eval", wf_grant["approved_actions"])
-            self.assertEqual(list(wf_grant["approved_model_routes"].keys()), ["sol"])
+            self.assertEqual(sorted(wf_grant["approved_model_routes"]), ["luna", "sol"])  # the Guide prepares the reviews
 
     # ------------------------------------------------------------------
     # Tests 4, 5, 6: IDE results return to Sol (both failing & passing);
@@ -646,6 +646,10 @@ class TestPhase4DSolPrincipalLunaBridge(unittest.TestCase):
                         response_origin="SIMULATED_OFFLINE_FIXTURE",
                         source_reference="offline:post_eval",
                     )
+                if (role, turn_type) == ("luna", "luna_relay"):
+                    return WorkflowTransportResponse(
+                        model_id=model.model_id, attempt_id="report", http_status=200, completed=True,
+                        response_text=json.dumps({"summary": "One function."}), response_origin="SIMULATED_OFFLINE_FIXTURE")
                 raise AssertionError(f"Unexpected dispatch: role={role}, turn_type={turn_type}")
 
             transport = _RecordingSyntheticTransport(_handler)
@@ -668,14 +672,14 @@ class TestPhase4DSolPrincipalLunaBridge(unittest.TestCase):
             self.assertEqual(res["luna_bridge_paid_calls"], 0)
             self.assertIn("Hello, {name}!", (ws / "src" / "greet.py").read_text(encoding="utf-8"))
 
-            # Verify BOTH attempts went to Sol via dedicated `sol_review` (NEVER `oneshot`!)
+            # The failed check goes straight back to the agent; only the attempt that passed is judged by Sol
             self.assertEqual(len(stub_ext.calls), 2)
-            # Second IDE attempt received Sol's diagnosis in previous_feedback!
-            self.assertIn("Sol engineering diagnosis", stub_ext.calls[1]["previous_feedback"])
+            self.assertTrue(stub_ext.calls[1]["previous_feedback"])
+            self.assertNotIn("Sol engineering diagnosis", stub_ext.calls[1]["previous_feedback"])
 
-            # Verify EVERY model dispatch was to Sol (`glm-5.4`), ZERO Luna calls, ZERO `oneshot`, ZERO `state_update`
+            # Before the review the Guide reads the work; ZERO `oneshot`, ZERO `state_update`
             self.assertEqual([(c["role"], c["model_id"], c["turn_type"]) for c in transport.calls], [
-                ("sol", "glm-5.4", "sol_review"),
+                ("luna", self.frozen.luna.primary.model_id, "luna_relay"),
                 ("sol", "glm-5.4", "sol_review"),
                 ("sol", "glm-5.4", "post_execution_eval"),
             ])

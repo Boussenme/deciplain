@@ -44,6 +44,11 @@ provider, the coding-agent tools you sign in to, and, if you choose, Notion.
 | Coding agents | `integration/external_agent_controller.py` and the `*_adapter.py` files | Run Codex, Claude Code or Antigravity on a private staging copy of the project, inside bubblewrap, with your own signed-in accounts (`backend/account_service.py`, `integration/executor_accounts.py`). |
 | Verification | `integration/project_verifier.py`, `integration/candidate_sandbox.py`, `integration/candidate_isolation.py`, `integration/sandbox_guard.py` | Runs the project's own tests on a temporary copy inside bubblewrap: no network, no credentials, no host files except read-only system folders, capabilities dropped, resource limits. Changes are applied only after they pass. |
 | Notion (optional) | `integration/notion_integration.py`, `integration/notion_sources.py` | Reads approved work from pages you share with your own integration; writes progress back. |
+| Waiting for the internet | `integration/internet.py` | Looks before every step whether a connection can be opened (nothing is sent). Without one, the background work waits instead of using up its tries. |
+| Head start | `integration/head_start.py` | Lets a second coding tool begin the second task on its own staging copy while the first task makes the pages. Its files wait in the state folder. At the task's normal turn the same tool gets them back beside the finished pages, and all normal checks run. Any problem means that the task is done from the beginning. |
+| Project overview | `integration/project_overview.py` | What the Architect gets of a big project when it plans: all file names, and the most telling texts that fit. |
+| Web projects | `integration/web_build.py` | For projects with `packages` in their rules: every new project where this works. Installs npm packages in one sandbox, with the internet but without running any of their programs, and builds the project in another one, with its code but without a network. The build is the check of each task. It also takes pictures of the pages for the coding tool. Linux only. |
+| Open my project | `backend/open_project.py` | A small server on this computer that shows the finished pages. It reads one folder, runs nothing, and uses the address `localhost`, so the pages do not get Deciplain's session. |
 | Platform layer | `backend/platform_support/` | Everything that differs between Linux, Windows and macOS: data folders, owner-only files, file locks, the keyring, background processes, the launcher's local pairing channel, the app window, folder dialogs, notifications and the sandbox. |
 | Doctor | `backend/doctor.py` | Checks the computer and explains how to fix what is missing. Never reads a key, never calls a model. |
 | Operator command line | `integration/operator_cli.py` | Terminal operations: register a project folder, issue a manual sign-in, manage Notion, inspect state. |
@@ -55,9 +60,14 @@ provider, the coding-agent tools you sign in to, and, if you choose, Notion.
 - **Trusted device.** The device key lives in the system keyring; the window's browser key is a non-extractable
   WebCrypto key. Only public keys are stored on disk. Launching from the menu signs the window in through the device
   ("handoff"); a terminal fallback (`deciplain cli session issue-unlock`) issues a single-use token.
-- **Sessions.** One hour of inactivity ends a session; only interactive requests count as activity (background polling
-  and live updates do not). A session never lasts longer than eight hours. Locking, revoking the device or device
-  expiry (90 days) ends it at once.
+- **Sessions.** The window of the trusted device stays signed in until the device expires (90 days). When its session is
+  lost, for example after an update, the window signs itself in again through the paired device key. The owner can turn on
+  automatic locking (15 minutes, 1 hour or 4 hours without use) in Settings; only interactive requests count as use.
+  A session from a one-time terminal code ends after one hour of inactivity and after eight hours at most. Locking,
+  revoking the device or device expiry ends a session at once, and after a lock only a click signs the window in again.
+- **Tray icon (Linux).** A separate small process without keys or a session. It uses the launcher's owner-only socket and
+  can read the state of the work, pause it, continue what was paused, and stop it. It cannot start or approve anything.
+  It also shows a desktop message when a project waits for an answer; the text of the question is not in it.
 - **Permissions are not budgets.** A project runs only under a permission you signed for its actions, folders and
   model routes. Changing a role's provider or model never widens an existing permission. Deciplain adds no usage
   limits, budgets or spending caps of its own; usage and billing stay with your provider account.
@@ -89,6 +99,7 @@ Packaged builds for Windows and macOS include a private Python runtime, so ordin
 | What | Where |
 |---|---|
 | Projects, history, decisions, signed configuration, trusted devices, browser profile, logs | Linux: `$XDG_STATE_HOME/deciplain` (normally `~/.local/state/deciplain`), mode 0700; installations made before the rename keep `~/.local/state/system_orchestrator`. Windows: `%LOCALAPPDATA%\Deciplain\state`, owner-only access list. macOS: `~/Library/Application Support/Deciplain/state`, mode 0700. |
+| The rules of each project: what its coding tools may change, and how the work is checked | `.deciplain` in your home folder. The variable `DECIPLAIN_HOME` names another place. |
 | Provider keys, device secret, optional Notion token | System keyring. Entries are labelled with the project's original internal name (`Luna/Sol …`), which is kept so existing installations keep working. |
 | The application | Linux: `~/.local/share/deciplain/versions/<version>` (installed with `install.sh`). Windows: `%LOCALAPPDATA%\Programs\Deciplain`. macOS: `/Applications/Deciplain.app`. Or your source checkout. |
 | Your projects | Wherever they are. Deciplain writes to a project folder only through a verified, permitted change. |

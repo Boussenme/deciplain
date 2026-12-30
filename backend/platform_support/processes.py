@@ -58,6 +58,14 @@ def terminate_process(pid: int) -> None:
     raise PlatformFeatureUnavailable("stopping a process", "No process mechanism for this system.")
 
 
+def command_of(pid: int) -> str:
+    """The command line of a running process, its parts separated by spaces (Linux). Empty when it cannot be read."""
+    try:
+        return Path(f"/proc/{int(pid)}/cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8", "replace").strip()
+    except OSError:
+        return ""
+
+
 def kill_signal() -> int:
     """The signal that ends a process at once."""
     return int(getattr(signal, "SIGKILL", signal.SIGTERM))

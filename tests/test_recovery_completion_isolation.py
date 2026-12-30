@@ -346,7 +346,29 @@ class RecoveryTests(_Base):
         self.assertIsNone(self.store.get_resumable_submission("demo", "T1"))
 
     def test_r15_unknown_charge_stops_everything_until_a_person_settles_it(self) -> None:
-        """Interrupted paid requests are never repeated by themselves, also not the evaluation of a finished task."""
+        """A request whose end nobody can explain is never repeated by itself, also not the evaluation of a finished task."""
+        for at in ("1:oneshot", "1:post_execution_eval", "2:post_execution_eval"):
+            with self.subTest(at=at):
+                if at != "1:oneshot":
+                    self.doCleanups()
+                    self.setUp()
+                self.sol.stop_at = [at]
+                self._approved(self.page)
+                self.assertTrue(self._process())
+                oid = self.store.record_external_outcome(project_id="demo", task_id="T1", role="sol", model_id="glm-5.4", attempt_id="a1",
+                                                         outcome_status="UNRESOLVED_LIABILITY", reserved_micro_usd=1000, details={"dispatched_to_network": True})
+                calls = list(self.sol.calls)
+                for _ in range(2):
+                    self.assertFalse(self._process())
+                self.assertEqual(self.sol.calls, calls)
+                self.assertEqual(self.store.get_project("demo")["status"], "HALTED_UNRESOLVED_FINANCIAL_LIABILITY", self.steps)
+                self.store.reconcile_external_outcome(outcome_id=oid, reconciled_status="RECONCILED_ZERO_COST", reconciled_by="owner", actual_billed_micro_usd=0)
+                self.assertFalse(self._process())
+                self._assert_finished_once()
+                self.assertEqual(self.sol.calls, self.COMPLETE_RUN)
+
+    def test_r15b_a_request_that_a_shutdown_cut_off_is_asked_once_more_by_itself(self) -> None:
+        """The owner's decision of 28 Dec 2026. Its cost stays on the list as unknown, and no finished step is done twice."""
         for at in ("1:oneshot", "1:post_execution_eval", "2:post_execution_eval"):
             with self.subTest(at=at):
                 if at != "1:oneshot":
@@ -357,15 +379,10 @@ class RecoveryTests(_Base):
                 self.assertTrue(self._process())
                 oid = self.store.record_external_outcome(project_id="demo", task_id="T1", role="sol", model_id="glm-5.4", attempt_id="a1",
                                                          outcome_status="DISPATCH_PENDING", reserved_micro_usd=1000, details={"dispatched_to_network": True})
-                calls = list(self.sol.calls)
-                for _ in range(2):
-                    self.assertFalse(self._process())
-                self.assertEqual(self.sol.calls, calls)
-                self.assertEqual(self.store.get_project("demo")["status"], "HALTED_UNRESOLVED_FINANCIAL_LIABILITY", self.steps)
-                self.store.reconcile_external_outcome(outcome_id=oid, reconciled_status="RECONCILED_ZERO_COST", reconciled_by="owner", actual_billed_micro_usd=0)
                 self.assertFalse(self._process())
                 self._assert_finished_once()
                 self.assertEqual(self.sol.calls, self.COMPLETE_RUN)
+                self.assertEqual([o["outcome_id"] for o in self.store.list_external_outcomes("demo", only_unresolved=True)], [oid])
 
     def test_r16_withdrawn_approval_is_respected_after_a_stop(self) -> None:
         approval = self._approved(self.page)

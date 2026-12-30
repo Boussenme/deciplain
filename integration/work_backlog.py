@@ -316,6 +316,17 @@ class WorkBacklog:
         finally:
             conn.close()
 
+    def drop_unplanned(self, work_item_id: str, reason: str) -> None:
+        """An item Deciplain added itself and could not plan must not keep the finished project open."""
+        now = utc_now_iso()
+        conn = self.store._connect()
+        try:
+            conn.execute("UPDATE work_items SET status = 'WITHDRAWN', status_reason = ?, finished_at_utc = ?, state_version = state_version + 1, "
+                         "updated_at_utc = ? WHERE work_item_id = ? AND status = 'PLAN_FAILED'", (reason[:300], now, now, work_item_id))
+            conn.commit()
+        finally:
+            conn.close()
+
     def withdraw_source(self, *, project_id: str, source: str, source_ref: str, reason: str) -> List[str]:
         """The owner withdrew approval (or the record vanished): stop unfinished work, keep all history.
 

@@ -1211,6 +1211,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             open_browser=not bool(args.no_browser),
             window=args.window,
         )
+        if res.get("browser_launched"):
+            from backend.tray import start_icon
+
+            res["tray_icon_started"] = start_icon(state_root, args.host, args.port)
         print(json.dumps(res, indent=2))
         return 0
     except Exception as exc:

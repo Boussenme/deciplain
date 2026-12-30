@@ -100,6 +100,7 @@ The installer writes only these paths:
 | What | Where |
 |---|---|
 | Projects, settings, history, browser profile, logs | `$XDG_STATE_HOME/deciplain` (normally `~/.local/state/deciplain`), mode 0700 |
+| The rules of each project: what its coding tools may change, and how the work is checked | `~/.deciplain` |
 | Provider keys and the device secret | The Secret Service keyring: KDE Wallet, GNOME Keyring or KeePassXC (entries named `Luna/Sol Provider Credential` and `Luna/Sol Trusted Device`) |
 
 ## From a source checkout

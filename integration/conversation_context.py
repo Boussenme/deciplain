@@ -20,6 +20,7 @@ import time
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from client.floodgate import redact_sensitive_text
+from integration.deciplain_home import contract_path as rules_path
 from integration.project_store import PROTECTED_HISTORICAL_DB_NAMES
 from integration.project_verifier import (
     DEFAULT_EXCLUDE_PATHS,
@@ -419,12 +420,12 @@ def _inspect_git_readonly(ws_real: Path) -> Dict[str, Any]:
 
 def _read_verification_contract_summary(ws_real: Path) -> Optional[Dict[str, Any]]:
     """Safely parses verification_contract.json summary if present and contained."""
-    candidate = ws_real / "verification_contract.json"
+    candidate = rules_path(ws_real)
     if not candidate.exists() or candidate.is_symlink():
         return None
     try:
         real = candidate.resolve()
-        if not str(real).startswith(str(ws_real) + os.sep):
+        if candidate.parent == ws_real and not str(real).startswith(str(ws_real) + os.sep):
             return None
         raw = real.read_text(encoding="utf-8")
         data = json.loads(raw)
@@ -676,11 +677,11 @@ def collect_scoped_conversation_context(
     linked_text_parts: List[str] = []
     for t in tasks:
         if linked_task_id and t.get("task_id") == linked_task_id:
-            linked_scope_paths.extend(str(p).strip().lstrip("./") for p in (t.get("scope_paths") or []))
+            linked_scope_paths.extend(str(p).strip().removeprefix("./") for p in (t.get("scope_paths") or []))
             linked_text_parts.append(str(t.get("title") or ""))
             linked_text_parts.append(str(t.get("description") or ""))
         elif t.get("status") in ("IN_PROGRESS", "NEEDS_CORRECTION", "AWAITING_HUMAN_APPROVAL", "WAITING_FOR_HUMAN"):
-            linked_scope_paths.extend(str(p).strip().lstrip("./") for p in (t.get("scope_paths") or []))
+            linked_scope_paths.extend(str(p).strip().removeprefix("./") for p in (t.get("scope_paths") or []))
 
     keywords = _extract_keywords(
         owner_message,

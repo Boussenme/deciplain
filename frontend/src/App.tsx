@@ -74,6 +74,7 @@ import {
   WorkerStatusResponse,
 } from './orchestratorTypes';
 import { getThemeChoice, setThemeChoice, ThemeChoice } from './theme';
+import { AutoLockSetting } from './components/AutoLockSetting';
 import { UnlockScreen } from './components/UnlockScreen';
 import { ActiveGenerationState, WorkspaceView } from './components/WorkspaceView';
 import { TasksGraphView } from './components/TasksGraphView';
@@ -518,10 +519,14 @@ export const App: React.FC = () => {
     setSseState('OFFLINE');
   }, []);
 
+  // A lost session (for example after an update restarted Deciplain) is renewed without the owner noticing. Only a lock, a
+  // window that is no longer trusted, or a sign-in that does not work shows the page to open it again.
+  const signInAgainRef = useRef<() => Promise<boolean>>(async () => false);
   const handleSessionLost = useCallback(() => {
-    clearSensitiveSessionState(
-      'Your local session ended, expired, or was revoked. Re-open from the Deciplain launcher or paste a fresh terminal unlock token.'
-    );
+    if (authAttemptInFlightRef.current) return;
+    void signInAgainRef.current().then((ok) => {
+      if (!ok) clearSensitiveSessionState(null);
+    });
   }, [clearSensitiveSessionState]);
 
   useEffect(() => {
@@ -530,7 +535,7 @@ export const App: React.FC = () => {
   }, [handleSessionLost]);
 
   // Dual-bound trusted-device handoff & session probe (unchanged security boundary)
-  const attemptSessionAndHandoff = useCallback(async (opts?: { isInitial?: boolean }): Promise<boolean> => {
+  const attemptSessionAndHandoff = useCallback(async (opts?: { isInitial?: boolean; unlock?: boolean }): Promise<boolean> => {
     if (authAttemptInFlightRef.current) return false;
     authAttemptInFlightRef.current = true;
     if (!opts?.isInitial) setRetryingTrustedUnlock(true);
@@ -541,13 +546,20 @@ export const App: React.FC = () => {
         setBackendNotice(null);
         return true;
       }
-      if (!s.explicitly_locked) {
+      if (!s.explicitly_locked || opts?.unlock) {
         let revokedDevice = false;
         try {
           const keyRec = await loadBrowserKeyRecord();
           if (keyRec && keyRec.origin === window.location.origin) {
             try {
-              const ch = await orchestratorApi.requestDeviceHandoffChallenge(keyRec.browser_key_id);
+              let ch: Awaited<ReturnType<typeof orchestratorApi.requestDeviceHandoffChallenge>>;
+              try {
+                ch = await orchestratorApi.requestDeviceHandoffChallenge(keyRec.browser_key_id);
+              } catch {
+                // The launcher did not just open this window, so it asks for a sign-in of its own.
+                if (!(await orchestratorApi.armWindowSignIn(keyRec.browser_key_id, Boolean(opts?.unlock))).armed) throw new Error('NOT_ARMED');
+                ch = await orchestratorApi.requestDeviceHandoffChallenge(keyRec.browser_key_id);
+              }
               const transcript = buildBrowserHandoffTranscript(
                 ch.handoff_id,
                 ch.device_id,
@@ -571,7 +583,7 @@ export const App: React.FC = () => {
                 revokedDevice = true;
                 await deleteBrowserKeyRecord(keyRec.browser_key_id);
                 setSession({ authenticated: false, actor_id: null, can_auto_sign_operator_proof: false });
-                setBackendNotice('This trusted device was revoked. Use emergency recovery or open Deciplain again from your applications menu.');
+                setBackendNotice('This window is no longer trusted. Open Deciplain from your applications menu.');
                 return false;
               }
             }
@@ -622,11 +634,7 @@ export const App: React.FC = () => {
         }
       }
       setSession(s);
-      if (s.explicitly_locked) {
-        setBackendNotice(
-          'Workspace is locked. Open Deciplain from your applications menu to unlock automatically, or use emergency recovery.'
-        );
-      }
+      setBackendNotice(null);
       return false;
     } catch (err: unknown) {
       setSession({ authenticated: false, actor_id: null, can_auto_sign_operator_proof: false });
@@ -640,6 +648,7 @@ export const App: React.FC = () => {
     }
   }, []);
 
+  signInAgainRef.current = () => attemptSessionAndHandoff({ isInitial: true });
   useEffect(() => {
     void attemptSessionAndHandoff({ isInitial: true });
   }, [attemptSessionAndHandoff]);
@@ -1232,7 +1241,12 @@ export const App: React.FC = () => {
               };
             })
           );
-        } else if (ev.event_type === 'LUNA_FALLBACK_ACTIVATED' && ev.message_id) {
+        } else if (ev.event_type === 'PROVIDER_BUSY_TRYING_AGAIN' && ev.message_id) {
+          setMessages((prev) =>
+            prev.map((m) => (m.message_id === ev.message_id ? { ...m, metadata: { ...(m.metadata || {}), provider_busy: true } } : m))
+          );
+        } else if ((ev.event_type === 'LUNA_FALLBACK_ACTIVATED' || ev.event_type === 'SOL_FALLBACK_ACTIVATED') && ev.message_id) {
+          const isSol = ev.event_type === 'SOL_FALLBACK_ACTIVATED';
           const toModelId = String(ev.payload?.to_model_id || '');
           if (toModelId) {
             setMessages((prev) =>
@@ -1242,10 +1256,11 @@ export const App: React.FC = () => {
                 return {
                   ...m,
                   model_id: toModelId,
-                  sender_actor: `luna:${toModelId}`,
+                  sender_actor: `${isSol ? 'sol' : 'luna'}:${toModelId}`,
                   metadata: {
                     ...(m.metadata || {}),
-                    luna_fallback_used: true,
+                    provider_busy: false,
+                    [isSol ? 'sol_fallback_used' : 'luna_fallback_used']: true,
                   },
                 };
               })
@@ -1497,9 +1512,7 @@ export const App: React.FC = () => {
     } catch {
       // Clear local state regardless
     }
-    clearSensitiveSessionState(
-      'Session locked across all open tabs. Re-open from the Deciplain desktop launcher or paste a fresh single-use terminal unlock token.'
-    );
+    clearSensitiveSessionState(null);
   };
 
   if (!sessionChecked) {
@@ -1518,7 +1531,7 @@ export const App: React.FC = () => {
         </a>
         <UnlockScreen
           backendNotice={backendNotice}
-          onRetryTrustedUnlock={() => attemptSessionAndHandoff()}
+          onRetryTrustedUnlock={() => attemptSessionAndHandoff({ unlock: true })}
           retryingTrustedUnlock={retryingTrustedUnlock}
           onUnlocked={(s) => {
             setSession(s);
@@ -2659,8 +2672,9 @@ export const App: React.FC = () => {
                 }}
               >
                 <LockKeyhole size={16} aria-hidden="true" />
-                <strong>Lock local session</strong>
+                <strong>Lock now</strong>
               </button>
+              <AutoLockSetting />
             </div>
           )}
         </DeskDialog>

@@ -400,6 +400,16 @@ class Phase4HProductExperienceTests(unittest.TestCase):
         self.assertTrue(after["sent"])
         self.assertEqual(len(dispatched), 6)
 
+        # A state that lasts is said once, however long it lasts (the service looks every few seconds) ...
+        for _ in range(720):
+            clock[0] += 5.0
+            self.assertFalse(notifier.notify(category="BUDGET_EXHAUSTED", project_id="proj_a", dedupe_key="evt1")["sent"])
+        self.assertEqual(len(dispatched), 6)
+        # ... and said again when it comes back after it was gone
+        clock[0] += 301.0
+        self.assertTrue(notifier.notify(category="BUDGET_EXHAUSTED", project_id="proj_a", dedupe_key="evt1")["sent"])
+        self.assertEqual(len(dispatched), 7)
+
         # Label sanitizer safety check
         self.assertEqual(sanitize_notification_project_label("/secret/path/My App!@#\n"), "My App")
 
@@ -467,7 +477,7 @@ class Phase4HProductExperienceTests(unittest.TestCase):
                 svc.start()
                 svc.run_single_cycle()
                 self.assertEqual(len(svc_dispatched), 1)
-                self.assertIn("Clarification needed", svc_dispatched[0]["title"])
+                self.assertIn("has a question", svc_dispatched[0]["title"])
                 self.assertNotIn("SENSITIVE_PROMPT_SECRET_XYZ", svc_dispatched[0]["body"])
             finally:
                 svc.shutdown(reason="test_done")

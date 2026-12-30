@@ -105,6 +105,7 @@ instead, start Deciplain with `--window browser`.
 |---|---|
 | The application | `%LOCALAPPDATA%\Programs\Deciplain` |
 | Projects, settings, history, logs | `%LOCALAPPDATA%\Deciplain\state`, readable only by your Windows account |
+| The rules of each project: what its coding tools may change, and how the work is checked | `%USERPROFILE%\.deciplain` |
 | Provider keys and the device secret | Windows Credential Manager → Windows Credentials, generic credentials whose names start with `luna-sol-orchestrator/` |
 
 ## Update and uninstall

@@ -65,7 +65,9 @@ import {
   TrustedDevicesListResponse,
   VerificationsResponse,
   WorkerStatusResponse,
+  BuildLive,
   BuildRun,
+  QuestionAnswers,
   BuildRunState,
   BuildSetup,
   WorkspaceAccessPayload,
@@ -227,6 +229,24 @@ export const orchestratorApi = {
   getDeviceEnrollStatus(deviceId: string, browserKeyId: string): Promise<DeviceEnrollStatusResponse> {
     const qs = new URLSearchParams({ device_id: deviceId, browser_key_id: browserKeyId });
     return requestJson<DeviceEnrollStatusResponse>(`/auth/device-enroll/status?${qs.toString()}`);
+  },
+
+  /** Asks for a new sign-in of this paired window. `unlock`: the owner clicked the button on the locked page. */
+  armWindowSignIn(browserKeyId: string, unlock: boolean): Promise<{ armed: boolean; keyring_problem: boolean }> {
+    return requestJson<{ armed: boolean; keyring_problem: boolean }>('/auth/device-handoff/arm', {
+      method: 'POST',
+      requireCsrf: false,
+      suppressUnauthorizedHook: true,
+      body: { browser_key_id: browserKeyId, unlock },
+    });
+  },
+
+  getAutoLock(): Promise<{ minutes: number; choices: number[] }> {
+    return requestJson<{ minutes: number; choices: number[] }>('/settings/auto-lock');
+  },
+
+  setAutoLock(minutes: number): Promise<{ minutes: number; choices: number[] }> {
+    return requestJson<{ minutes: number; choices: number[] }>('/settings/auto-lock', { method: 'POST', requireCsrf: true, body: { minutes } });
   },
 
   requestDeviceHandoffChallenge(browserKeyId: string): Promise<DeviceHandoffChallengeResponse> {
@@ -542,7 +562,7 @@ export const orchestratorApi = {
     projectId: string,
     conversationId: string,
     content: string,
-    opts?: { linkedTaskId?: string | null; linkedHoldId?: string | null; asyncStream?: boolean }
+    opts?: { linkedTaskId?: string | null; linkedHoldId?: string | null; asyncStream?: boolean; answers?: QuestionAnswers }
   ): Promise<PostMessageResponse> {
     return requestJson<PostMessageResponse>(
       `/projects/${encodeURIComponent(projectId)}/conversations/${encodeURIComponent(conversationId)}/messages`,
@@ -551,6 +571,7 @@ export const orchestratorApi = {
         requireCsrf: true,
         body: {
           content,
+          ...(opts?.answers ? { answers: opts.answers } : {}),
           linked_task_id: opts?.linkedTaskId ?? null,
           linked_hold_id: opts?.linkedHoldId ?? null,
           async_stream: opts?.asyncStream ?? false,
@@ -911,12 +932,28 @@ export const orchestratorApi = {
     return requestJson(`/projects/${encodeURIComponent(projectId)}/ask-models-again`, { method: 'POST', requireCsrf: true, body: { checked_requests: checkedRequests, step_up: stepUp } });
   },
 
+  openProject(projectId: string): Promise<{ kind: 'page' | 'folder' | 'problem'; opened: boolean; url?: string; folder?: string; problem?: string }> {
+    return requestJson(`/projects/${encodeURIComponent(projectId)}/open`, { method: 'POST', requireCsrf: true });
+  },
+
+  hasControlPage(projectId: string): Promise<{ available: boolean }> {
+    return requestJson(`/projects/${encodeURIComponent(projectId)}/control-page`);
+  },
+
+  openControlPage(projectId: string): Promise<{ kind: 'page' | 'problem'; opened: boolean; url?: string; problem?: string }> {
+    return requestJson(`/projects/${encodeURIComponent(projectId)}/control-page`, { method: 'POST', requireCsrf: true });
+  },
+
   openProjectFolder(projectId: string): Promise<{ opened: boolean; folder: string }> {
     return requestJson(`/projects/${encodeURIComponent(projectId)}/open-folder`, { method: 'POST', requireCsrf: true });
   },
 
-  getBuildRun(projectId: string, messageId: string): Promise<{ run: BuildRun; state: BuildRunState }> {
+  getBuildRun(projectId: string, messageId: string): Promise<{ run: BuildRun; state: BuildRunState; live?: BuildLive | null }> {
     return requestJson(`/projects/${encodeURIComponent(projectId)}/build-runs/${encodeURIComponent(messageId)}`);
+  },
+
+  getBuildRunFile(projectId: string, messageId: string, path: string): Promise<{ path: string; text: string | null; shortened: boolean }> {
+    return requestJson(`/projects/${encodeURIComponent(projectId)}/build-runs/${encodeURIComponent(messageId)}/file?path=${encodeURIComponent(path)}`);
   },
 
   startProjectWorker(

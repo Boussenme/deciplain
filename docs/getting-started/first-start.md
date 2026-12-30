@@ -84,8 +84,7 @@ That is everything you need. Next, try [Your first project](../tutorials/first-p
 
 ## If something does not work
 
-- **The window asks for an unlock code:** it was closed for safety, after one hour without use or eight hours in total.
-  Open Deciplain again from your menu. Nothing is lost.
+- **The window says "Deciplain is locked":** press **Open Deciplain**. Nothing is lost.
 - **No answer comes:** the reply says why. You can change the key or the model in **Settings → AI providers**.
 - **Anything else:** see [Troubleshooting](../troubleshooting.md).
 

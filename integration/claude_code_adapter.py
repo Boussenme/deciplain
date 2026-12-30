@@ -19,6 +19,7 @@ Security posture:
   - Uses `--restricted` + `--tools Read,Edit,Write,Glob,Grep` (no `Bash`, no `WebFetch`,
     confines file edits to staging working directory, ignores user/project settings,
     refuses `bypassPermissions` and refuses writes to `.git` or settings files).
+  - `WebSearch` is added only for a project whose rules have "packages" in `permitted_capabilities`.
   - Never enables `--dangerously-skip-permissions` or `--allow-dangerously-skip-permissions`.
   - Never switches accounts or bypasses Claude Pro/Max or API usage limits.
 """
@@ -40,6 +41,8 @@ from integration.external_agent_controller import (
     redact_event_object,
 )
 from integration.project_store import utc_now_iso
+from integration import workshop
+from integration.work_table import CLAUDE_SETTINGS
 from integration.workflow_engine import redact_incident_text
 
 DEFAULT_CLAUDE_RESTRICTED_TOOLS = "Read,Edit,Write,Glob,Grep"
@@ -50,6 +53,8 @@ class ClaudeCodeAgentAdapter:
     """Governed adapter wrapping the local `claude` CLI (or an offline mock executable in tests)."""
 
     agent_kind: str = "claude_code"
+    commands_off = True  # DEFAULT_CLAUDE_RESTRICTED_TOOLS: no shell among its tools, because its sign-in lies in the same sandbox
+    can_use_workshop = True
 
     def __init__(
         self,
@@ -135,6 +140,8 @@ class ClaudeCodeAgentAdapter:
             raise FileNotFoundError("Claude Code CLI binary ('claude') not found on PATH.")
 
         prompt = format_governed_agent_prompt(spec)
+        tools = f"{self.allowed_tools},WebSearch" if spec.web_search else self.allowed_tools
+        allowed = [*(["WebSearch"] if spec.web_search else []), *([f"mcp__{workshop.NAME}__run", f"mcp__{workshop.NAME}__look"] if spec.workshop else [])]
         argv = [
             bin_path,
             "-p",
@@ -147,16 +154,32 @@ class ClaudeCodeAgentAdapter:
             "--permission-prompts",
             "none",
             "--tools",
-            self.allowed_tools,
+            tools,
+            *(["--allowedTools", ",".join(allowed)] if allowed else []),
             "--strict-mcp-config",
             "--no-chrome",
             "--disable-slash-commands",
+            *(["--settings", CLAUDE_SETTINGS, "--mcp-config", json.dumps({"mcpServers": {workshop.NAME: workshop.server(spec.own_pages)}})] if spec.workshop else []),
         ]
         if spec.resume_session_id:
             argv.extend(["--resume", spec.resume_session_id])
         if spec.model_override:
             argv.extend(["--model", spec.model_override])
         return argv, prompt
+
+    def look_command(self, prompt: str, model: Optional[str]) -> Tuple[List[str], str]:
+        """Reads files and pictures in its folder and answers; it cannot write or run anything."""
+        args = ["-p", "--output-format", "json", "--restricted", "--permission-prompts", "none", "--tools", "Read,Glob,Grep", "--strict-mcp-config",
+                "--no-chrome", "--disable-slash-commands"]
+        return [*args, *(["--model", model] if model else [])], prompt
+
+    @staticmethod
+    def look_answer(stdout: str) -> str:
+        try:
+            said = json.loads(stdout or "")
+        except ValueError:
+            return ""
+        return "" if not isinstance(said, dict) or said.get("is_error") else str(said.get("result") or "")
 
     def parse_event_line(self, line: str, seq: int) -> ExternalAgentEvent:
         ts = utc_now_iso()
@@ -198,11 +221,12 @@ class ClaudeCodeAgentAdapter:
 
         # Explicitly handle Claude Code structured `rate_limit_event` telemetry:
         # `status == "allowed"` is normal quota status telemetry (NOT a usage limit!).
-        # Any non-"allowed" status (e.g. "rejected", "rate_limited", "denied") IS a documented usage limit.
+        # `status == "allowed_warning"` says that the limit is nearly used up: the request was still answered.
+        # Any other status (e.g. "rejected", "rate_limited", "denied") IS a documented usage limit.
         if ev_type == "rate_limit_event" and isinstance(red.get("rate_limit_info"), dict):
             rli = red["rate_limit_info"]
             rl_status = str(rli.get("status") or "").strip().lower()
-            if rl_status == "allowed":
+            if rl_status.startswith("allowed"):
                 limited, hint = False, None
             elif rl_status:
                 limited = True
@@ -215,9 +239,12 @@ class ClaudeCodeAgentAdapter:
                 )
             else:
                 limited, hint = False, None
+        elif self._is_the_tools_own_error(red):
+            limited, hint = detect_usage_limit_in_text(json.dumps(red, sort_keys=True))
         else:
-            serialized = json.dumps(red, sort_keys=True)
-            limited, hint = detect_usage_limit_in_text(serialized)
+            # What the tool reads and writes for the project is never a sign about its account: a web page about rate limits, or
+            # code that handles them, is ordinary work.
+            limited, hint = False, None
         return ExternalAgentEvent(
             seq=seq,
             timestamp_utc=ts,
@@ -229,27 +256,46 @@ class ClaudeCodeAgentAdapter:
             reset_hint=hint,
         )
 
+    @staticmethod
+    def _is_the_tools_own_error(raw: Dict[str, Any]) -> bool:
+        """True for events in which Claude Code speaks about itself: an error, a failed result, or its own message in place of an answer."""
+        if raw.get("is_error") is True or raw.get("error") or raw.get("isApiErrorMessage") is True or raw.get("type") == "error":
+            return True
+        message = raw.get("message")
+        return raw.get("type") == "assistant" and isinstance(message, dict) and message.get("model") == "<synthetic>"
+
+    @staticmethod
+    def _finished(events: Sequence[ExternalAgentEvent], exit_code: Optional[int]) -> bool:
+        """The turn ended well, with real work done: nothing that was said on the way can mean that the limit stopped it."""
+        last = next((ev.raw_redacted for ev in reversed(events) if ev.raw_redacted.get("type") == "result"), None)
+        if exit_code != 0 or last is None or last.get("is_error") is True or str(last.get("subtype") or "success") != "success":
+            return False
+        said = str(last.get("result") or "").strip()
+        return len(said) > 300 or not detect_usage_limit_in_text(said)[0]  # "You've hit your limit" is short and is no work
+
     def detect_usage_limit(
         self,
         events: Sequence[ExternalAgentEvent],
         stderr_text: str,
         exit_code: Optional[int],
     ) -> Tuple[bool, Optional[str]]:
+        finished = self._finished(events, exit_code)
         for ev in events:
-            if ev.usage_limit_hit:
+            if ev.usage_limit_hit and (not finished or ev.raw_redacted.get("type") == "rate_limit_event"):
                 return True, ev.reset_hint
             if ev.raw_redacted.get("type") == "rate_limit_event" and isinstance(ev.raw_redacted.get("rate_limit_info"), dict):
                 rli = ev.raw_redacted["rate_limit_info"]
                 st = str(rli.get("status") or "").strip().lower()
-                if st and st != "allowed":
+                if st and not st.startswith("allowed"):
                     resets_at = rli.get("resetsAt")
                     rl_type = str(rli.get("rateLimitType") or "subscription")
                     return True, (f"{rl_type} limit ({st}; resetsAt={resets_at})" if resets_at is not None else f"{rl_type} limit ({st})")
-            if ev.raw_redacted.get("is_error") is True:
-                res_txt = str(ev.raw_redacted.get("result") or ev.raw_redacted.get("error") or "")
-                lim, hint = detect_usage_limit_in_text(res_txt)
-                if lim:
-                    return True, hint
+        if finished:
+            return False, None
+        said = next((str(ev.raw_redacted.get("result") or "") for ev in reversed(events) if ev.raw_redacted.get("type") == "result"), "")
+        limited, hint = detect_usage_limit_in_text(said if len(said) <= 300 else "")
+        if limited:
+            return True, hint
         limited, hint = detect_usage_limit_in_text(stderr_text)
         if limited:
             return True, hint

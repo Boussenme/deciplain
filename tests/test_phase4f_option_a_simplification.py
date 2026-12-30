@@ -37,6 +37,7 @@ from backend.orchestrator_security import (
     DEFAULT_SESSION_TTL_SECONDS,
     is_canonical_system_repo_path,
 )
+from integration.deciplain_home import contract_path
 from integration.freeze_selection import verify_freeze_manifest
 from integration.live_project_auth import TrustedLocalOperatorBoundary
 from integration.local_execution_service import SingleInstanceServiceLock
@@ -213,8 +214,9 @@ class Phase4FOptionASimplificationTests(unittest.TestCase):
             self.assertFalse(body["contract_already_existed"])
             self.assertTrue(body["has_verification_contract"])
 
-            cpath = ws / "verification_contract.json"
+            cpath = contract_path(ws)
             self.assertTrue(cpath.is_file())
+            self.assertFalse((ws / "verification_contract.json").exists())  # the project folder stays clean
             loaded_contract = ProjectVerificationContract.from_json_file(cpath)
             self.assertEqual(loaded_contract.allowed_write_paths, ("src/",))
             self.assertIn("tests/", loaded_contract.forbidden_paths)
@@ -494,7 +496,7 @@ class Phase4FOptionASimplificationTests(unittest.TestCase):
         unlock_src = (REPO_DIR / "frontend" / "src" / "components" / "UnlockScreen.tsx").read_text(encoding="utf-8")
         self.assertNotIn("kill -USR1", unlock_src)
         self.assertIn("python3 -m integration.operator_cli session issue-unlock", unlock_src)
-        self.assertIn("without restarting background workers", unlock_src)
+        self.assertIn("Work that was running goes on", unlock_src)
 
         # Role copy uses the approved roles instead of "Sol (via Luna)": the engineering role inspects the folder.
         # Public names Guide (luna) and Architect (sol) and their titles: owner decision of 18 December 2026.

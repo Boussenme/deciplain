@@ -311,6 +311,23 @@ def open_folder(path: str | Path, *, launcher=subprocess.Popen) -> bool:
     return True
 
 
+def open_page(url: str, *, launcher=subprocess.Popen) -> bool:
+    """Shows one of Deciplain's own local pages in the person's normal browser."""
+    if not url.startswith("http://localhost:") or not desktop_session_available() or os.environ.get("LUNA_SOL_SUPPRESS_DESKTOP_DIALOG") == "1":
+        return False
+    plat = host_platform()
+    if plat == WINDOWS:
+        return open_url_default_browser(url)
+    opener = "/usr/bin/open" if plat == MACOS else shutil.which("xdg-open")
+    if not opener:
+        return False
+    try:
+        launcher([opener, url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        return False
+    return True
+
+
 def open_url_default_browser(url: str) -> bool:
     """Opens a URL in the default browser (used only when no app-window browser exists)."""
     import webbrowser

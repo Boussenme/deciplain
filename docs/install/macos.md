@@ -53,6 +53,7 @@ It changes nothing, never reads a key and never calls a model, so its output is 
 |---|---|
 | The application | `/Applications/Deciplain.app` |
 | Projects, settings, history, logs | `~/Library/Application Support/Deciplain/state`, readable only by you |
+| The rules of each project: what its coding tools may change, and how the work is checked | `~/.deciplain` |
 | Provider keys and the device secret | Your login Keychain (entries named `Luna/Sol Provider Credential` and `Luna/Sol Trusted Device`) |
 
 ## Update and uninstall

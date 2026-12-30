@@ -69,6 +69,7 @@ say which checks each build passed.
 | | 0.1.0-rc.8 | 0.1.0-rc.9 |
 |---|---|---|
 | Starting the work from a chat | "Build this" under the Architect's plan | The request itself starts it; a folder of your own asks once |
+| Questions before the work | Written as text | Cards to click, with a recommended answer and **Choose for me** |
 | A request that does not belong to the open project | Could start work in the open project | Gets a project of its own |
 | A model that failed | Switched off in that project until a terminal command | The chat offers to try it again |
 

@@ -142,6 +142,12 @@ class CodexAgentAdapter:
         argv.append("-")
         return argv, prompt
 
+    @staticmethod
+    def picture_command(prompt: str) -> Tuple[List[str], str]:
+        """One request for its built-in picture tool, which works with the ChatGPT sign-in. It may not change any file; the tool saves the picture itself."""
+        return ["exec", "--json", "--color", "never", "--ignore-user-config", "--ignore-rules", "-s", "read-only", "--skip-git-repo-check",
+                "-c", 'model_reasoning_effort="low"', "-"], prompt
+
     def parse_event_line(self, line: str, seq: int) -> ExternalAgentEvent:
         ts = utc_now_iso()
         try:
@@ -183,8 +189,9 @@ class CodexAgentAdapter:
             itext = item.get("text") or item.get("summary") or item.get("type") or ""
             summary = f"{ev_type}: {str(itext)[:300]}"
 
-        serialized = json.dumps(red, sort_keys=True)
-        limited, hint = detect_usage_limit_in_text(serialized)
+        # Only Codex's own errors say something about the account. What it reads and writes for the project (`item` events) does not.
+        own_error = ev_type in ("error", "turn.failed", "stream_error") or bool(red.get("error"))
+        limited, hint = detect_usage_limit_in_text(json.dumps(red, sort_keys=True)) if own_error else (False, None)
         return ExternalAgentEvent(
             seq=seq,
             timestamp_utc=ts,
@@ -202,6 +209,9 @@ class CodexAgentAdapter:
         stderr_text: str,
         exit_code: Optional[int],
     ) -> Tuple[bool, Optional[str]]:
+        turns = [ev.event_type for ev in events if ev.event_type in ("turn.completed", "turn.failed")]
+        if exit_code == 0 and turns and turns[-1] == "turn.completed":
+            return False, None  # the turn ended well: a limit did not stop it
         for ev in events:
             if ev.usage_limit_hit:
                 return True, ev.reset_hint

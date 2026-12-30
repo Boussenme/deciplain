@@ -30,6 +30,8 @@ from integration.role_names import ARCHITECT
 from backend.platform_support.processes import detached_popen_kwargs
 from backend.platform_support.file_security import ensure_private_dir
 
+LARGEST_KEPT_OUTPUT_BYTES = 5_000_000
+
 BACKGROUND_EXECUTION_ACTIONS = frozenset({
     "plan",
     "plan_correction",
@@ -47,6 +49,19 @@ def policy_authorizes_background_execution(policy: Optional[Dict[str, Any]]) -> 
         return False
     actions = {str(a).strip().lower() for a in (policy.get("approved_actions") or ()) if str(a).strip()}
     return bool(actions & BACKGROUND_EXECUTION_ACTIONS)
+
+
+def let_a_stop_finish(project_state_dir: Path, project_id: str, store: ProjectStateStore, seconds: float = 6.0) -> None:
+    """After Stop the background service ends within a moment. Starting again waits for that; otherwise the new start would
+    find the old service still there, and it ends right after. One that waits for a model's answer simply goes on."""
+    if str((store.get_project(project_id) or {}).get("operator_run_state") or "RUNNING").upper() != "STOPPED":
+        return
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        lock = inspect_service_lock(project_state_dir)
+        if not (lock.get("locked") and lock.get("pid_alive")):
+            return
+        time.sleep(0.2)
 
 
 def start_project_worker(
@@ -68,6 +83,7 @@ def start_project_worker(
     sdir = project_state_dir.expanduser().resolve()
     ensure_private_dir(sdir)
 
+    let_a_stop_finish(sdir, project_id, store)
     lock = inspect_service_lock(sdir)
     if lock.get("locked") and lock.get("pid_alive"):
         holder = lock.get("holder") or {}
@@ -156,7 +172,8 @@ def start_project_worker(
     log_path = sdir / "worker_stdout.log"
     if log_path.is_symlink():
         raise PermissionError("SYMLINK_ESCAPE_FORBIDDEN: worker_stdout.log cannot be a symlink.")
-    log_fd = os.open(str(log_path), os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600)
+    too_big = log_path.exists() and log_path.stat().st_size > LARGEST_KEPT_OUTPUT_BYTES  # each run ends with a long report that nobody reads here
+    log_fd = os.open(str(log_path), os.O_CREAT | os.O_APPEND | os.O_WRONLY | (os.O_TRUNC if too_big else 0), 0o600)
     try:
         os.chmod(log_path, 0o600)
     except OSError:

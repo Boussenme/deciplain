@@ -60,6 +60,8 @@ from backend.worker_supervisor import (
     set_project_worker_run_state,
     start_project_worker,
 )
+from integration import live_view
+from integration.deciplain_home import contract_path as rules_path, write_contract
 from integration.build_request import (
     APPROVE_BUILD_ACTION,
     BuildRequestError,
@@ -70,8 +72,23 @@ from integration.build_request import (
     starter_contract,
 )
 from backend.chat_build_start import begin_run, describe_place, start_from_chat
-from backend.model_recovery import blocked_roles, try_blocked_models_again
-from integration.chat_build import RUN_KEY, RUN_STARTED, describe_run, open_costs, set_run
+from backend.window_settings import AUTO_LOCK_CHOICES_MINUTES, read_auto_lock_minutes, save_auto_lock_minutes
+from backend.model_recovery import blocked_roles, needs_the_owner, try_blocked_models_again
+from integration.chat_build import (
+    ANSWERS_KEY,
+    ANSWERS_OWN_WORDS_KEY,
+    MAX_QUESTIONS,
+    RUN_KEY,
+    RUN_STARTED,
+    describe_run,
+    open_runs,
+    files_of,
+    open_costs,
+    run_tasks,
+    set_run,
+    work_already_started,
+    write_answers,
+)
 from integration.conversation_titles import annotate_display_titles
 from integration.freeze_selection import verify_freeze_manifest
 from integration.runtime_config import OperationalConfig, load_operational_config
@@ -152,6 +169,9 @@ from integration.workflow_engine import (
 from integration.role_names import ARCHITECT
 from backend.platform_support.secrets import default_keyring, keyring_display_name
 from backend.platform_support import LINUX, host_platform
+from backend import control_page, open_project
+from backend.start_over import look_at_the_folder
+from integration.web_build import WEB_DIR, find_node
 from backend.platform_support import desktop as platform_desktop
 
 
@@ -416,6 +436,7 @@ class OrchestratorRuntime:
                 device_store=self.device_store,
                 state_root=self.state_root,
             )
+        self.session_manager.auto_lock_seconds = read_auto_lock_minutes(self.state_root) * 60.0
         if operator_boundary is not None:
             _assert_not_protected_state_location(operator_boundary.key_path)
             self.operator_boundary: Optional[TrustedLocalOperatorBoundary] = operator_boundary
@@ -685,6 +706,11 @@ class OrchestratorRuntime:
 
         return RoleRoutedTransport(operational=op, provider_factory=provider_factory,
                                    floodgate_factory=floodgate_factory)
+
+    def arm_window_sign_in(self, *, host: str, port: int, device_id: str) -> Dict[str, Any]:
+        from backend.orchestrator_launcher import arm_browser_handoff
+
+        return arm_browser_handoff(state_root=self.state_root, host=host, port=port, keyring=self.keyring, device_id=device_id)
 
     def live_credential_readiness(self) -> Tuple[bool, str]:
         """Whether every role's provider has the key it needs (keys are read, never returned). (ready, reason code)."""
@@ -1105,6 +1131,17 @@ class DeviceHandoffChallengeRequest(BaseModel):
     browser_key_id: str = Field(..., min_length=16, max_length=64)
 
 
+class DeviceHandoffArmRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    browser_key_id: str = Field(..., min_length=16, max_length=64)
+    unlock: bool = False  # the owner clicked the button on the locked page
+
+
+class AutoLockRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    minutes: int = Field(..., ge=0, le=1440)
+
+
 class DeviceHandoffCompleteRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     handoff_id: str = Field(..., min_length=8, max_length=128)
@@ -1151,8 +1188,21 @@ class RenameConversationRequest(BaseModel):
     title: str = Field(..., min_length=1, max_length=120)
 
 
+class QuestionAnswer(BaseModel):
+    """One question card: a choice, own words, both, or neither (then the Architect decides)."""
+
+    choice: Optional[int] = Field(default=None, ge=0, le=20)
+    text: str = Field(default="", max_length=2000)
+
+
+class QuestionAnswers(BaseModel):
+    message_id: str = Field(..., min_length=1, max_length=128)
+    answers: List[QuestionAnswer] = Field(default_factory=list, max_length=MAX_QUESTIONS)
+
+
 class PostMessageRequest(BaseModel):
-    content: str = Field(..., min_length=1, max_length=32000)
+    content: str = Field(default="", max_length=32000)
+    answers: Optional[QuestionAnswers] = None  # instead of content: the message is then written from the questions on record
     linked_task_id: Optional[str] = None
     linked_hold_id: Optional[str] = None
     async_stream: bool = False
@@ -1189,7 +1239,7 @@ class OperatorProofPayload(BaseModel):
 class StepUpChallengeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     action: str = Field(..., min_length=2, max_length=80)
-    target_id: str = Field(..., min_length=1, max_length=128)
+    target_id: str = Field(..., min_length=1, max_length=4096)  # `ask_models_again` names up to 200 requests in it
 
 
 class StepUpPayload(BaseModel):
@@ -1515,7 +1565,8 @@ def _maybe_auto_wake_authorized_worker(
             has_plannable_work_item = WorkBacklog(store).has_plannable(entry.project_id)
         except Exception:
             has_plannable_work_item = False
-    if not (needs_initial_plan or has_pending_tasks or has_plannable_work_item):
+    # Every task is done, but the last look or the closing message is still to come.
+    if not (needs_initial_plan or has_pending_tasks or has_plannable_work_item or open_runs(store, entry.project_id)):
         return {"woken": False, "started": False, "reason": "NO_QUEUED_EXECUTION_WORK"}
 
     lock = inspect_service_lock(entry.state_dir)
@@ -1922,6 +1973,32 @@ def create_orchestrator_router(
             "device": rec.to_public_summary(now=float(rt.clock_fn())),
         })
 
+    @router.post("/auth/device-handoff/arm")
+    def device_handoff_arm(req: DeviceHandoffArmRequest, request: Request):
+        """Lets a paired window sign in again without the desktop launcher, for example after an update or a lock."""
+        rt = _require_runtime()
+        rec = rt.session_manager.device_that_may_sign_in_again(browser_key_id=req.browser_key_id, unlock=req.unlock, request=request)
+        armed = rt.arm_window_sign_in(host=str(request.url.hostname), port=int(request.url.port or 80), device_id=rec.device_id)
+        return {"armed": bool(armed.get("armed")), "keyring_problem": str(armed.get("reason") or "").startswith("KEYRING")}
+
+    @router.get("/settings/auto-lock")
+    def get_auto_lock(request: Request):
+        rt = _require_runtime()
+        rt.session_manager.require_session(request, require_csrf=False, touch_activity=False)
+        return {"minutes": int(rt.session_manager.auto_lock_seconds // 60), "choices": list(AUTO_LOCK_CHOICES_MINUTES)}
+
+    @router.post("/settings/auto-lock")
+    def set_auto_lock(req: AutoLockRequest, request: Request):
+        """Locks the window after a time without use, or never. It never changes what needs the owner's confirmation."""
+        rt = _require_runtime()
+        rt.session_manager.require_session(request, require_csrf=True)
+        try:
+            save_auto_lock_minutes(rt.state_root, req.minutes)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        rt.session_manager.auto_lock_seconds = req.minutes * 60.0
+        return {"minutes": req.minutes, "choices": list(AUTO_LOCK_CHOICES_MINUTES)}
+
     @router.post("/auth/device-handoff/challenge")
     def device_handoff_challenge(req: DeviceHandoffChallengeRequest, request: Request):
         """Returns a fresh single-use browser challenge ONLY for a matching armed browser-profile key."""
@@ -2202,7 +2279,7 @@ def create_orchestrator_router(
     def discover_intelligence_models(provider_id: str, request: Request):
         """Asks the provider for its model list (GET, never a model call). The key goes only to its own address."""
         from integration.provider_adapters import adapter_for
-        from integration.runtime_config import binding_for_profile, resolve_profile_credential
+        from integration.runtime_config import resolve_profile_credential
 
         rt = _require_runtime()
         rt.session_manager.require_session(request, require_csrf=True)
@@ -2210,14 +2287,17 @@ def create_orchestrator_router(
         prof = op.profiles.get(provider_id) if op is not None else None
         if prof is None:
             raise HTTPException(status_code=404, detail="UNKNOWN_PROVIDER")
-        if prof["adapter"] == "floodgate" or binding_for_profile(prof) is None:
-            raise HTTPException(status_code=400, detail="FloodGate models come from its signed preflight check.")
         key, status = resolve_profile_credential(prof, state_root=rt.state_root, keyring=rt.keyring)
         if not key and prof["credential"]["required"]:
             return _json_sanitized({"ok": False, "credential_status": status, "models": [],
                                     "error": "No usable key for this provider's address; nothing was sent."})
-        res = adapter_for(prof["adapter"]).discover(base_url=prof["base_url"], api_key=key,
-                                                    bound_origin=prof["credential"].get("bound_origin") if key else None)
+        # FloodGate's list has the OpenAI format and can be slow. Which of its models may run, and at what price, is still
+        # decided by its signed preflight check.
+        floodgate = prof["adapter"] == "floodgate"
+        res = adapter_for("openai_chat" if floodgate else prof["adapter"]).discover(
+            base_url=prof["base_url"], api_key=key, bound_origin=prof["credential"].get("bound_origin") if key else None,
+            **({"timeout": 60.0} if floodgate else {}),
+        )
         key = None
         return _json_sanitized({
             "ok": res.ok, "supported": res.supported, "http_status": res.http_status, "error": res.error,
@@ -2602,7 +2682,7 @@ def create_orchestrator_router(
             snap = store.export_project_snapshot(entry.project_id)
             tasks_by_id = {t["task_id"]: t for t in (snap.get("tasks") or [])}
             contract: Optional[ProjectVerificationContract] = None
-            c_path = entry.workspace_path / "verification_contract.json"
+            c_path = rules_path(entry.workspace_path)
             if c_path.is_file():
                 try:
                     contract = ProjectVerificationContract.from_json_file(c_path)
@@ -3216,6 +3296,7 @@ def create_orchestrator_router(
     ):
         t_receipt = time.perf_counter()
         try:
+            look_at_the_folder(rt, entry, store, actor=owner_actor)
             t_auth0 = time.perf_counter()
             engine, allow_live_conv = rt.build_conversation_engine_for_project(
                 entry, store, owner_actor=owner_actor
@@ -3443,6 +3524,26 @@ def create_orchestrator_router(
                 status_code=404,
                 detail=f"Conversation {conversation_id!r} not found in project {entry.project_id!r}.",
             )
+        content, meta = req.content, None
+        if req.answers is not None:
+            asked = store.get_conversation_message(req.answers.message_id)
+            decision = ((asked or {}).get("metadata") or {}).get("architect_decision") or {}
+            if asked is None or asked["conversation_id"] != conversation_id or asked["project_id"] != entry.project_id or not decision.get("questions"):
+                raise HTTPException(status_code=404, detail="Those questions are not in this conversation.")
+            later = [m for m in store.list_conversation_messages(conversation_id, project_id=entry.project_id, limit=1000)
+                     if (m.get("metadata") or {}).get(ANSWERS_KEY) == asked["message_id"] and not (m.get("metadata") or {}).get("superseded")]
+            if later or (asked.get("metadata") or {}).get("superseded"):
+                raise HTTPException(status_code=409, detail="These questions are answered already.")
+            try:
+                content, typed = write_answers(decision["questions"], [a.model_dump() for a in req.answers.answers])
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            meta = {ANSWERS_KEY: asked["message_id"], ANSWERS_OWN_WORDS_KEY: typed}
+        elif not content:
+            raise HTTPException(status_code=422, detail="The message is empty.")
+        elif (open_project.asks_to_open(content) and open_project.has_pages(Path(entry.workspace_path))) or (
+                open_project.asks_for_control(content) and control_page.program(Path(entry.workspace_path)) is not None):
+            return _answer_open_request(entry, store, conversation_id, sess.actor_id, content)
         # If this conversation has an active previous stream, cancel it cleanly before starting the new turn
         prior_cancel = rt.cancel_active_generation(
             project_id=entry.project_id,
@@ -3460,12 +3561,13 @@ def create_orchestrator_router(
             store=store,
             conversation_id=conversation_id,
             owner_actor=sess.actor_id,
-            content_text=req.content,
+            content_text=content,
             async_stream=bool(req.async_stream),
             linked_task_id=req.linked_task_id,
             linked_hold_id=req.linked_hold_id,
             auto_activate_global_hold=True,
             allow_objective_and_worker_wakeup=True,
+            owner_message_metadata=meta,
             turn_action="send",
         )
 
@@ -3543,10 +3645,10 @@ def create_orchestrator_router(
         req: EditResubmitMessageRequest,
         request: Request,
     ):
-        """Edits a previously sent owner message (preserving full provenance) and resubmits as read-only chat.
+        """Edits a previously sent owner message (preserving full provenance) and sends it again.
 
-        Never deletes prior history and NEVER silently repeats tool execution, file writes,
-        privileged actions, or completed autonomous tasks.
+        Never deletes prior history and NEVER silently repeats tool execution, file writes, privileged actions, or completed
+        autonomous tasks: work starts from the new words only if the old ones have not started any.
         """
         rt = _require_runtime()
         sess = rt.session_manager.require_session(request, require_csrf=True)
@@ -3615,13 +3717,15 @@ def create_orchestrator_router(
             linked_task_id=orig.get("linked_task_id"),
             linked_hold_id=orig.get("linked_hold_id"),
             auto_activate_global_hold=False,
-            allow_objective_and_worker_wakeup=False,
+            allow_objective_and_worker_wakeup=not work_already_started(all_msgs, orig),
             owner_message_metadata={
                 "edited_from_message_id": message_id,
                 "edit_group_id": edit_group_id,
                 "edit_revision": prev_rev + 1,
                 "original_seq": orig["seq"],
                 "superseded_count": len(to_supersede),
+                **({ANSWERS_KEY: orig["metadata"][ANSWERS_KEY], ANSWERS_OWN_WORDS_KEY: req.content}
+                   if (orig.get("metadata") or {}).get(ANSWERS_KEY) else {}),
             },
             turn_action="edited_resubmit",
         )
@@ -3636,8 +3740,8 @@ def create_orchestrator_router(
     ):
         """Regenerates an assistant reply from its preceding owner message (preserving full provenance).
 
-        Never deletes prior history and NEVER silently repeats tool execution, file writes,
-        privileged actions, or completed autonomous tasks.
+        Never deletes prior history and NEVER silently repeats tool execution, file writes, privileged actions, or completed
+        autonomous tasks: a request for work starts only if no earlier answer to it did (for example because the model failed).
         """
         rt = _require_runtime()
         sess = rt.session_manager.require_session(request, require_csrf=True)
@@ -3724,7 +3828,7 @@ def create_orchestrator_router(
             linked_task_id=source_owner_msg.get("linked_task_id"),
             linked_hold_id=source_owner_msg.get("linked_hold_id"),
             auto_activate_global_hold=False,
-            allow_objective_and_worker_wakeup=False,
+            allow_objective_and_worker_wakeup=not work_already_started(all_msgs, source_owner_msg),
             existing_owner_message=source_owner_msg,
             assistant_message_metadata={
                 "regenerated_from_message_id": message_id,
@@ -4133,7 +4237,7 @@ def create_orchestrator_router(
         snap = store.export_project_snapshot(entry.project_id)
         tasks_by_id = {t["task_id"]: t for t in snap["tasks"]}
         contract: Optional[ProjectVerificationContract] = None
-        c_path = entry.workspace_path / "verification_contract.json"
+        c_path = rules_path(entry.workspace_path)
         if c_path.is_file():
             try:
                 contract = ProjectVerificationContract.from_json_file(c_path)
@@ -4188,7 +4292,7 @@ def create_orchestrator_router(
         entry, store = rt.registry.open_project_store(project_id)
         engine = rt.build_engine(entry, store)
         contract: Optional[ProjectVerificationContract] = None
-        c_path = entry.workspace_path / "verification_contract.json"
+        c_path = rules_path(entry.workspace_path)
         if c_path.is_file():
             try:
                 contract = ProjectVerificationContract.from_json_file(c_path)
@@ -4470,7 +4574,7 @@ def create_orchestrator_router(
         rt = _require_runtime()
         sess = rt.session_manager.require_session(request, require_csrf=True)
         entry, store = rt.registry.open_project_store(project_id)
-        contract_path = Path(entry.workspace_path).resolve() / "verification_contract.json"
+        contract_path = rules_path(Path(entry.workspace_path).resolve())
         if contract_path.is_file() and not contract_path.is_symlink():
             contract = ProjectVerificationContract.from_json_file(contract_path)
         else:
@@ -5227,7 +5331,7 @@ def create_orchestrator_router(
         contract_created = False
         contract_already_existed = False
         contract_doc_to_write: Optional[Dict[str, Any]] = None
-        contract_path = entry.workspace_path / "verification_contract.json"
+        contract_path = rules_path(entry.workspace_path)
 
         # Validate starter contract inputs BEFORE mutating project_registry.json so invalid requests
         # fail atomically without leaving read_only_workspace changed.
@@ -5274,7 +5378,7 @@ def create_orchestrator_router(
                             detail=f"INVALID_ALLOWED_WRITE_PATH: {rp!r} must be a safe relative path inside the workspace.",
                         )
                     top = norm.split("/", 1)[0].lower()
-                    if top in forbidden_write_prefixes:
+                    if top in forbidden_write_prefixes and not (req.architect_writes_tests and norm == folder["new_tests_dir"]):
                         raise HTTPException(
                             status_code=400,
                             detail=f"FORBIDDEN_ALLOWED_WRITE_PATH: {rp!r} cannot be placed in allowed_write_paths.",
@@ -5296,6 +5400,7 @@ def create_orchestrator_router(
                 candidate_doc = starter_contract(
                     project_name=entry.label or entry.project_id, write_paths=clean_paths, test_command=raw_cmd,
                     new_tests_dir=folder["new_tests_dir"] if req.architect_writes_tests else None,
+                    packages=folder["folder_empty"] and f"{WEB_DIR}/" in clean_paths and find_node() is not None,
                 )
                 try:
                     ProjectVerificationContract(
@@ -5323,9 +5428,7 @@ def create_orchestrator_router(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         if contract_doc_to_write is not None and not updated_entry.read_only_workspace:
-            tmp_c = updated_entry.workspace_path / ".verification_contract.json.tmp"
-            tmp_c.write_text(json.dumps(contract_doc_to_write, indent=2) + "\n", encoding="utf-8")
-            os.replace(tmp_c, updated_entry.workspace_path / "verification_contract.json")
+            write_contract(updated_entry.workspace_path, contract_doc_to_write)
             contract_created = True
 
         revoked_policy_id: Optional[str] = None
@@ -5465,26 +5568,110 @@ def create_orchestrator_router(
         entry, _store = rt.registry.open_project_store(project_id)
         return {"opened": platform_desktop.open_folder(entry.workspace_path), "folder": str(entry.workspace_path)}
 
-    @router.get("/projects/{project_id}/build-runs/{message_id}")
-    def get_build_run(project_id: str, message_id: str, request: Request):
-        """How far the work is that this message started. Reads only."""
+    def _open_project(entry: Any) -> Dict[str, Any]:
+        shown = open_project.show(entry.project_id, Path(entry.workspace_path))
+        if shown.get("url"):
+            return {"kind": "page", "opened": platform_desktop.open_page(shown["url"]), "url": shown["url"]}
+        if shown.get("problem"):
+            return {"kind": "problem", "opened": False, "problem": shown["problem"][:600]}
+        return {"kind": "folder", "opened": platform_desktop.open_folder(entry.workspace_path), "folder": str(entry.workspace_path)}
+
+    @router.post("/projects/{project_id}/open")
+    def open_project_result(project_id: str, request: Request):
+        """Shows what was built in the owner's browser: its pages, or its folder when it has none. The place comes from the project
+        list, never from the request."""
+        rt = _require_runtime()
+        rt.session_manager.require_session(request, require_csrf=True)
+        entry, _store = rt.registry.open_project_store(project_id)
+        return _json_sanitized(_open_project(entry))
+
+    def _open_control_page(entry: Any) -> Dict[str, Any]:
+        shown = control_page.show(entry.project_id, Path(entry.workspace_path))
+        if shown.get("url"):
+            return {"kind": "page", "opened": platform_desktop.open_page(shown["url"]), "url": shown["url"]}
+        return {"kind": "problem", "opened": False, "problem": str(shown.get("problem") or "This project has no control page.")[:600]}
+
+    @router.get("/projects/{project_id}/control-page")
+    def has_control_page(project_id: str, request: Request):
         rt = _require_runtime()
         rt.session_manager.require_session(request, require_csrf=False, touch_activity=False)
+        entry, _store = rt.registry.open_project_store(project_id)
+        return {"available": control_page.program(Path(entry.workspace_path)) is not None}
+
+    @router.post("/projects/{project_id}/control-page")
+    def open_control_page(project_id: str, request: Request):
+        """Starts the project's own control program in its sandbox and shows its page (backend/control_page.py)."""
+        rt = _require_runtime()
+        rt.session_manager.require_session(request, require_csrf=True)
+        entry, _store = rt.registry.open_project_store(project_id)
+        return _json_sanitized(_open_control_page(entry))
+
+    def _answer_open_request(entry: Any, store: ProjectStateStore, conversation_id: str, actor: str, content: str) -> Dict[str, Any]:
+        """"Open it" in the chat: Deciplain does it. No model is asked, so it costs nothing and works while a provider is busy."""
+        said = store.append_conversation_message(conversation_id=conversation_id, project_id=entry.project_id, sender_role="owner",
+                                                 sender_actor=actor, content_text=content, turn_type="conversation")
+        control = open_project.asks_for_control(content)
+        done = _open_control_page(entry) if control else _open_project(entry)
+        if done["kind"] == "page":
+            text = f"I opened it in your browser: {done['url']}" if done["opened"] else f"It is ready. Open this address in your browser: {done['url']}"
+        elif control:
+            text = f"The control page could not start. {done['problem']}"
+        else:
+            text = "The pages could not be built, so there is nothing to open yet. Write \"fix it\" and the work starts.\n\n" + done.get("problem", "")
+        reply = store.append_conversation_message(
+            conversation_id=conversation_id, project_id=entry.project_id, sender_role="luna", sender_actor="luna:deciplain", content_text=text,
+            turn_type="conversation", response_origin="DETERMINISTIC_COMPLETION_REPORT", metadata={"responsible_role": "luna", "opened_project": True})
+        return _json_sanitized({"owner_message": said, "reply_message": reply, "stream_checkpoint": None, "streaming_started": False,
+                                "generation_id": None, "stream_id": None})
+
+    def _own_build_run(rt: Any, project_id: str, message_id: str) -> Tuple[Any, ProjectStateStore, Dict[str, Any]]:
         entry, store = rt.registry.open_project_store(project_id)
         msg = store.get_conversation_message(message_id)
         run = ((msg or {}).get("metadata") or {}).get(RUN_KEY)
         if not run or msg["project_id"] != entry.project_id or run.get("project_id") != entry.project_id:
             raise HTTPException(status_code=404, detail="BUILD_RUN_NOT_FOUND")
+        return entry, store, run
+
+    def _run_files(entry: Any, store: ProjectStateStore, run: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+        tasks = run_tasks(store, entry.project_id, run)
+        ready = files_of(Path(entry.workspace_path), [t for t in tasks if t["status"] == "COMPLETED"])
+        return tasks, live_view.live_files(
+            store, entry.project_id, tasks, state_dir=Path(entry.state_dir), workspace=Path(entry.workspace_path), finished_files=ready)
+
+    @router.get("/projects/{project_id}/build-runs/{message_id}")
+    def get_build_run(project_id: str, message_id: str, request: Request):
+        """How far the work is that this message started. Reads only."""
+        rt = _require_runtime()
+        rt.session_manager.require_session(request, require_csrf=False, touch_activity=False)
+        entry, store, run = _own_build_run(rt, project_id, message_id)
         if run.get("final"):
             return _json_sanitized({"run": run, "state": run["final"]})
         worker = inspect_local_service_status(
             state_dir=entry.state_dir, project_id=entry.project_id, store=store, boundary=rt.operator_boundary
         )
-        blocked = "sol" in blocked_roles(rt, store, entry.project_id)
+        blocked = needs_the_owner(rt, store, entry.project_id)
         state = describe_run(store, entry.project_id, run, worker=worker, model_blocked=blocked)
         if state["phase"] == "NOT_RUNNING" and _seconds_since(run.get("started_at_utc")) < 20:
             state = describe_run(store, entry.project_id, run)  # it is only just starting
-        return _json_sanitized({"run": run, "state": state})
+        live = None
+        if state["phase"] in ("PLANNING", "BUILDING"):
+            tasks, files = _run_files(entry, store, run)
+            live = live_view.describe_now(store, entry.project_id, tasks, files)
+        return _json_sanitized({"run": run, "state": state, "live": live})
+
+    @router.get("/projects/{project_id}/build-runs/{message_id}/file")
+    def get_build_run_file(project_id: str, message_id: str, path: str, request: Request):
+        """One file of this work, also while it is being written. Only a file that the run itself lists. Reads only."""
+        rt = _require_runtime()
+        rt.session_manager.require_session(request, require_csrf=False, touch_activity=False)
+        entry, store, run = _own_build_run(rt, project_id, message_id)
+        found = _run_files(entry, store, run)[1].get(path)
+        try:
+            if found is None:
+                raise FileNotFoundError(path)
+            return _json_sanitized(live_view.read_file(found[0], path))
+        except OSError:
+            raise HTTPException(status_code=404, detail="FILE_NOT_FOUND")
 
     @router.post("/projects/{project_id}/worker/start")
     def start_project_worker_route(
@@ -5587,13 +5774,16 @@ def create_orchestrator_router(
                         "starting live background work."
                     ),
                 )
-        if req.mode == "live" and try_blocked_models_again(rt, entry, store, actor=sess.actor_id).get("sol") is False:
+        # A model that is only busy does not stop the start: the work uses the backup model, or waits and asks again by itself.
+        if (req.mode == "live" and try_blocked_models_again(rt, entry, store, actor=sess.actor_id).get("sol") is False
+                and needs_the_owner(rt, store, entry.project_id)):
             model_id = rt.frozen_config.sol.primary.model_id
             raise HTTPException(
                 status_code=503,
                 detail=(f"MODEL_STILL_NOT_ANSWERING: Deciplain asked {model_id} again, and it still does not answer. "
                         "Try again later, or choose another model."),
             )
+        store.retry_failed_tasks(entry.project_id)
         try:
             res = start_project_worker(
                 state_root=rt.state_root,

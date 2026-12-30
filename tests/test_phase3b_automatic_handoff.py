@@ -701,6 +701,11 @@ class Phase3BAutomaticHandoffTests(unittest.TestCase):
         )
         self.assertFalse(ev_allowed.usage_limit_hit)
         self.assertEqual(adapter.detect_usage_limit([ev_allowed], "", 0), (False, None))
+        # "Almost used up" (94 %, seen 27 Dec 2026) is a warning, not a limit: the work goes on.
+        warning = adapter.parse_event_line(json.dumps({"type": "rate_limit_event", "session_id": "s1", "rate_limit_info": {
+            "status": "allowed_warning", "utilization": 0.94, "rateLimitType": "five_hour", "resetsAt": 1799999999}}), seq=2)
+        self.assertFalse(warning.usage_limit_hit)
+        self.assertEqual(adapter.detect_usage_limit([warning], "", 0), (False, None))
 
         # 2. Run Claude Code -> Codex automatic handoff on rejected rate_limit_event
         ctl = self._make_controller()

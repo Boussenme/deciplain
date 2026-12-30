@@ -31,6 +31,8 @@ import {
 import { OrchestratorApiError, orchestratorApi } from '../orchestratorApi';
 import {
   BuildRun,
+  OwnerQuestion,
+  QuestionAnswers,
   ConversationMessageRecord,
   ConversationRecord,
   CredentialsStatusResponse,
@@ -50,7 +52,8 @@ import { AccessibleModal } from './AccessibleModal';
 import { CopyableCommandBlock } from './CopyableCommandBlock';
 import { OnboardingModalMode } from './ProjectOnboardingModal';
 import { BuildDialog } from './BuildDialog';
-import { BuildRunCard, ModelOffCard, OpenFolderButton } from './BuildRunCard';
+import { BuildRunCard, ModelOffCard, OpenProjectButtons } from './BuildRunCard';
+import { QuestionCards } from './QuestionCards';
 import { findNotionLink, NotionApprovalDialog } from './NotionApprovalDialog';
 import { addressesSolExplicitly, describeAiAccess, describeMessageRoute, ROLE_COPY } from '../projectState';
 import './WorkspaceDesk.css';
@@ -212,11 +215,37 @@ function buildProofCliCommand(
   ].join('\n');
 }
 
+/** The common problems at a provider, in plain words. What the provider wrote stays one click away. */
+function plainProviderProblem(diag: TransportDiagnostics): string | null {
+  const status = diag.http_status || 0;
+  switch (String(diag.error_category || '').toUpperCase()) {
+    case 'PROVIDER_RATE_LIMIT':
+    case 'PROVIDER_HTTP_ERROR':
+      if (status && status !== 429 && status < 500) return null;
+      return 'The AI is busy right now, and it did not answer after several tries. Your message is kept. Try again in a minute, or choose another model.';
+    case 'CONNECTION_TIMEOUT':
+      return 'The AI took too long to answer. Your message is kept. Try again in a minute.';
+    case 'DNS_OR_NETWORK_FAILURE':
+      return 'The AI provider could not be reached. Check your internet connection, then try again.';
+    case 'PROVIDER_AUTH_REJECTED':
+      return 'The AI provider did not accept your key. Check it in Settings › AI providers.';
+    case 'PROVIDER_INSUFFICIENT_BALANCE':
+      return 'Your account at this AI provider has no money left. Add some there, or choose another model.';
+    default:
+      return null;
+  }
+}
+
 function formatFriendlyError(
   raw: string | null | undefined,
   diag?: TransportDiagnostics | null,
   roleForModel?: (modelId: string) => string | null
 ): string {
+  if (`${raw ?? ''} ${diag?.summary ?? ''}`.includes('POLICY_VERIFICATION_CONTRACT_DRIFT')) {
+    return 'The file with the rules of this project (verification_contract.json) was changed or deleted, so nothing was sent. If you wanted that, save the permission again in Settings › Project Controls › Permissions & Approvals.';
+  }
+  const plain = diag ? plainProviderProblem(diag) : null;
+  if (plain) return plain;
   if (diag?.summary && diag.summary.trim()) {
     return diag.summary.trim();
   }
@@ -768,7 +797,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     await sendContent(content, { restoreDraft: null });
   };
 
-  const sendContent = async (content: string, opts: { restoreDraft: string | null }) => {
+  const sendContent = async (content: string, opts: { restoreDraft: string | null; answers?: QuestionAnswers }) => {
     if (!selectedProjectId || !content || isGenerating) return;
 
     // Immediately clear composer & show crisp processing state on frame 1!
@@ -802,7 +831,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
         return;
       }
 
-      const postRes = await orchestratorApi.postMessage(selectedProjectId, targetConversationId, content, {
+      const postRes = await orchestratorApi.postMessage(selectedProjectId, targetConversationId, opts.answers ? '' : content, {
+        answers: opts.answers,
         linkedHoldId: activeHold?.hold_id ?? null,
         asyncStream: true,
       });
@@ -1051,9 +1081,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     }
   };
 
-  const handleAnswerClarification = async (d: HumanDecisionRecord) => {
+  const handleAnswerClarification = async (d: HumanDecisionRecord, clicked?: string) => {
     if (!selectedProjectId) return;
-    const answer = (clarificationAnswers[d.decision_id] || '').trim();
+    const answer = (clicked ?? clarificationAnswers[d.decision_id] ?? '').trim();
     if (!answer) return;
     setSubmittingClarificationId(d.decision_id);
     setActionError(null);
@@ -1070,7 +1100,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
         delete next[d.decision_id];
         return next;
       });
-      setActionSuccess(`Clarification answer recorded for task ${d.task_id}. Task resumed.`);
+      setActionSuccess('Thank you. The work goes on by itself.');
       await onRefreshAll();
     } catch (err: unknown) {
       if (err instanceof OrchestratorApiError) {
@@ -1643,7 +1673,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                             />
                             <div className="inline-edit-footer">
                               <span className="inline-edit-hint">
-                                Resubmitting preserves prior history and runs read-only conversation only.
+                                The earlier version is kept. If you ask for work that has not started yet, it starts.
                               </span>
                               <div className="inline-edit-actions">
                                 <button
@@ -1839,6 +1869,10 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                     .filter(Boolean)
                     .join('\n');
                   const buildRun = (m.metadata?.build_run as BuildRun | undefined) ?? null;
+                  const decision = (m.metadata?.architect_decision as { kind?: string; questions?: OwnerQuestion[] } | undefined) ?? null;
+                  const waitsForOwner =
+                    isSol && !buildRun && !isStreamingMsg && !isSuperseded && m.status === 'COMPLETED' && m.message_id === latestAssistantId &&
+                    !submittingTurn && !visibleMessages.some((x) => x.sender_role.toLowerCase() === 'owner' && x.seq > m.seq);
                   const handoffBrief =
                     isLunaSolCollab && typeof handoffEvidence?.handoff_brief === 'string' && handoffEvidence.handoff_brief.trim()
                       ? withPublicNames(handoffEvidence.handoff_brief.trim())
@@ -1928,7 +1962,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                               <span />
                             </span>
                             <span>
-                              {isLuna
+                              {m.metadata?.provider_busy
+                                ? 'The AI is busy. Trying again…'
+                                : isLuna
                                 ? `${GUIDE} is responding…`
                                 : isLunaSolCollab
                                 ? `${GUIDE} handed this to ${ARCHITECT} — ${ARCHITECT} is thinking…`
@@ -1943,19 +1979,21 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                           </p>
                         ) : m.status === 'FAILED' ? (
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }} data-testid="sol-failed-message-summary">
-                            {msgDiag && (
-                              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                                {msgDiag.error_category && (
-                                  <span className="badge badge-red">{diagnosticCategoryLabel(msgDiag.error_category)}</span>
-                                )}
-                                <span className={`badge ${diagnosticDispatchBadge(msgDiag).cls}`}>
-                                  {diagnosticDispatchBadge(msgDiag).label}
-                                </span>
-                              </div>
-                            )}
                             <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--accent-red-ink)', lineHeight: 1.5 }}>
                               {formatFriendlyError(ckptErr || 'Response failed before completion.', msgDiag, roleForModel)}
                             </div>
+                            {msgDiag && (
+                              <details className="failed-details">
+                                <summary>Technical details</summary>
+                                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '6px' }}>
+                                  {msgDiag.error_category && (
+                                    <span className="badge badge-slate">{diagnosticCategoryLabel(msgDiag.error_category)}</span>
+                                  )}
+                                  <span className="badge badge-slate">{diagnosticDispatchBadge(msgDiag).label}</span>
+                                </div>
+                                {msgDiag.summary && <p className="break-anywhere">{msgDiag.summary}</p>}
+                              </details>
+                            )}
                           </div>
                         ) : null}
 
@@ -1978,7 +2016,29 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                           />
                         )}
 
-                        {Boolean(m.metadata?.finished_run_of) && <OpenFolderButton projectId={m.project_id} />}
+                        {waitsForOwner && decision?.questions?.length ? (
+                          <QuestionCards
+                            key={m.message_id}
+                            questions={decision.questions}
+                            messageId={m.message_id}
+                            busy={isGenerating}
+                            onAnswer={(answers, shown) => void sendContent(shown, { restoreDraft: null, answers })}
+                          />
+                        ) : waitsForOwner && decision?.kind === 'answer' && m.metadata?.work_request && m.content_text.includes('?') ? (
+                          <div style={{ margin: '4px 0 6px' }}>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              disabled={isGenerating}
+                              onClick={() => void sendContent('You decide. Choose what is best and start.', { restoreDraft: null })}
+                              data-testid="you-decide-btn"
+                            >
+                              You decide, start now
+                            </button>
+                          </div>
+                        ) : null}
+
+                        {Boolean(m.metadata?.finished_run_of) && <OpenProjectButtons projectId={m.project_id} />}
 
                         {isSol && !buildRun && !m.metadata?.work_request && !m.metadata?.finished_run_of && !isStreamingMsg && m.message_id === latestAssistantId && m.status === 'COMPLETED' && m.content_text.trim() && (
                           <div style={{ margin: '4px 0 6px' }}>
@@ -2134,7 +2194,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', fontWeight: 600, fontSize: 'var(--fs-sm)', color: 'var(--accent-ink)' }}>
                           <Info size={14} color="var(--accent-primary)" aria-hidden="true" />
-                          <span>Clarification from {ARCHITECT}</span>
+                          <span>A question from the {ARCHITECT}</span>
                         </span>
                         {d.timeout_alert_emitted && (
                           <span className="badge badge-amber">
@@ -2151,9 +2211,31 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                           <div className="decision-field-label">Why it matters</div>
                           <div className="decision-field-val">
                             {linkedTask ? `Needed for "${linkedTask.title}". ` : ''}
-                            Your answer lets {ARCHITECT} continue this task.
+                            After your answer, the work goes on by itself.
                           </div>
                         </div>
+                      </div>
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }} role="group" aria-label="Answers">
+                        {(d.question_context?.options ?? []).map((choice, i) => (
+                          <button
+                            key={choice}
+                            type="button"
+                            className={`btn btn-sm ${i === 0 ? 'btn-primary' : 'btn-secondary'}`}
+                            disabled={submittingClarificationId === d.decision_id}
+                            onClick={() => void handleAnswerClarification(d, choice)}
+                          >
+                            <span className="break-anywhere">{choice}</span>
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={submittingClarificationId === d.decision_id}
+                          onClick={() => void handleAnswerClarification(d, 'You choose. Take the way you think is best, and go on.')}
+                          data-testid="clarification-you-choose"
+                        >
+                          Choose for me
+                        </button>
                       </div>
                       <form
                         onSubmit={(e) => {
@@ -2165,7 +2247,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                         <input
                           type="text"
                           aria-label={`Answer clarification for ${d.task_id}`}
-                          placeholder={`Reply to ${ARCHITECT}…`}
+                          placeholder="Or write your own answer"
                           value={clarificationAnswers[d.decision_id] || ''}
                           onChange={(e) =>
                             setClarificationAnswers((prev) => ({

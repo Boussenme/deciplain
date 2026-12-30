@@ -39,6 +39,7 @@ import threading
 import time
 from typing import Any, Dict, Tuple
 import unittest
+from unittest.mock import patch
 from tests._private_files import assert_private
 
 from cryptography.hazmat.primitives import hashes, serialization
@@ -560,7 +561,7 @@ class TestTrustedDeviceV2Security(unittest.TestCase):
 
         Approved at Trusted Device V2: 3600 s. Phase 4F Option A (6 Dec 2026, "pending owner review") raised it to
         14400 s; on 19 Dec 2026 the owner restored 3600 s, keeping the 8-hour absolute lifetime. The mechanics are
-        tested in at07.
+        tested in at07. Since 27 Dec 2026 it applies to terminal-token sessions; the paired window has at07c and at07d.
         """
         self.assertEqual(DEFAULT_SESSION_TTL_SECONDS, 3600.0)
 
@@ -599,12 +600,10 @@ class TestTrustedDeviceV2Security(unittest.TestCase):
         )
         self.assertEqual(r_exp.status_code, 401)
 
-        # 3. Passive /auth/session and passive SSE MUST NOT extend the inactivity timeout!
-        self._arm_handoff(enrolled)
-        res = self._complete_browser_handoff(enrolled)
-        c = res["client"]
+        # 3. A terminal-token session keeps its idle timeout, and passive /auth/session and passive SSE MUST NOT extend it!
+        c = TestClient(self.app, base_url="http://127.0.0.1:8000")
         try:
-            csrf = res["session"]["csrf_token"]
+            csrf = self._manual_unlock(c)["csrf_token"]
             # Create one isolated project so we can open passive SSE
             pr = c.post(
                 "/api/orchestrator/projects/isolated",
@@ -632,11 +631,10 @@ class TestTrustedDeviceV2Security(unittest.TestCase):
         finally:
             c.close()
 
-        # 4. Active sliding requests keep the session alive past the idle timeout, but HARD CAP at 28800s (8h)!
-        self._arm_handoff(enrolled)
-        res2 = self._complete_browser_handoff(enrolled)
-        c2 = res2["client"]
+        # 4. Active sliding requests keep it alive past the idle timeout, but HARD CAP at 28800s (8h)!
+        c2 = TestClient(self.app, base_url="http://127.0.0.1:8000")
         try:
+            self._manual_unlock(c2)
             for _ in range(9):  # 9 * 3000s = 27000s < 28800s -> stays alive via interactive GET /projects
                 self.clock.advance(3000.0)
                 self.assertEqual(
@@ -651,6 +649,77 @@ class TestTrustedDeviceV2Security(unittest.TestCase):
             )
         finally:
             c2.close()
+
+    def _lock_state(self, c: TestClient) -> tuple:
+        s = c.get("/api/orchestrator/auth/session", headers=SAME_ORIGIN_HEADERS).json()
+        return s["authenticated"], bool(s.get("explicitly_locked"))
+
+    def test_at07c_a_paired_window_does_not_lock_by_itself(self) -> None:
+        """27 Dec 2026, the owner's decision: Deciplain's own window stays open, also without use and after the computer slept.
+        It ends with its device, with a revocation, with a lock, or after a time the owner chose."""
+        enrolled = self._complete_full_enrollment()
+        self._arm_handoff(enrolled)
+        r = self._complete_browser_handoff(enrolled)
+        c = r["client"]
+        self.addCleanup(c.close)
+        self.clock.advance(40 * 86400.0)
+        self.assertEqual(self._lock_state(c), (True, False))
+        self.assertEqual(c.get("/api/orchestrator/projects", headers=SAME_ORIGIN_HEADERS).status_code, 200)
+        self.clock.advance(60 * 86400.0)  # the device itself is trusted for 90 days
+        self.assertEqual(self._lock_state(c), (False, False))
+
+    def test_at07d_the_owner_can_choose_to_lock_after_a_time_without_use(self) -> None:
+        enrolled = self._complete_full_enrollment()
+        self._arm_handoff(enrolled)
+        r = self._complete_browser_handoff(enrolled)
+        c, headers = r["client"], {**SAME_ORIGIN_HEADERS, "X-Orchestrator-CSRF": r["session"]["csrf_token"]}
+        self.addCleanup(c.close)
+        url = "/api/orchestrator/settings/auto-lock"
+        self.assertEqual(c.get(url, headers=SAME_ORIGIN_HEADERS).json(), {"minutes": 0, "choices": [0, 15, 60, 240]})
+        self.assertEqual(c.post(url, json={"minutes": 60}, headers=SAME_ORIGIN_HEADERS).status_code, 403)
+        self.assertEqual(c.post(url, json={"minutes": 7}, headers=headers).status_code, 400)
+        self.assertEqual(c.post(url, json={"minutes": 60}, headers=headers).json()["minutes"], 60)
+        from backend.window_settings import read_auto_lock_minutes
+
+        self.assertEqual(read_auto_lock_minutes(self.state_root), 60)
+        for _ in range(3):
+            self.clock.advance(3000.0)
+            self.assertEqual(c.get("/api/orchestrator/projects", headers=SAME_ORIGIN_HEADERS).status_code, 200)
+        self.clock.advance(2000.0)
+        self.assertEqual(self._lock_state(c), (True, False))  # only looking does not count as use
+        self.clock.advance(1700.0)
+        self.assertEqual(self._lock_state(c), (False, True))
+
+    def test_at07e_a_paired_window_opens_itself_again_and_nothing_else_can(self) -> None:
+        enrolled = self._complete_full_enrollment()
+        url = "/api/orchestrator/auth/device-handoff/arm"
+        armed = []
+
+        def arm(**kw):
+            armed.append(kw["device_id"])
+            self._arm_handoff(enrolled)
+            return {"armed": True}
+
+        def ask(key=enrolled["browser_key_id"], unlock=False, headers=SAME_ORIGIN_HEADERS):
+            return self.client.post(url, json={"browser_key_id": key, "unlock": unlock}, headers=headers).status_code
+
+        with patch.object(self.runtime, "arm_window_sign_in", side_effect=arm):
+            self.assertEqual(ask(), 200)
+            r = self._complete_browser_handoff(enrolled)  # it still has to prove its own key
+            lock = r["client"].post("/api/orchestrator/auth/lock", headers={**SAME_ORIGIN_HEADERS, "X-Orchestrator-CSRF": r["session"]["csrf_token"]})
+            self.addCleanup(r["client"].close)
+            self.assertEqual(lock.status_code, 200)
+            self.assertEqual(ask(), 401)  # locked: never by itself
+            self.assertEqual(ask(unlock=True), 200)  # the owner's click
+            self._complete_browser_handoff(enrolled)["client"].close()
+            count = len(armed)
+            self.assertEqual(ask(key="bkey_" + "0" * 32, unlock=True), 401)  # a browser that was never paired
+            self.assertIn(ask(headers={**SAME_ORIGIN_HEADERS, "Origin": "https://evil.example"}), (400, 403))  # another website
+            self.clock.advance(61.0)
+            self.device_revoked = self.runtime.device_store.revoke_device(enrolled["device_id"], actor_id="local_owner", reason="test")
+            self.assertEqual(ask(unlock=True), 401)
+            self.assertEqual(len(armed), count)
+            self.assertIn(429, [ask() for _ in range(12)])
 
     # ---------------- AT-08: Consistent Explicit Lock Across All Sessions ----------------
 

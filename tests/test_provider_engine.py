@@ -9,6 +9,7 @@ these tests exercise the actual HTTP client, stream parser, cancellation and red
 from __future__ import annotations
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import dataclasses
 import json
 import os
 from pathlib import Path
@@ -31,6 +32,7 @@ from backend.orchestrator_api import OrchestratorRuntime, create_orchestrator_ro
 from backend.orchestrator_launcher import auto_enroll_first_launch_device
 from backend.orchestrator_security import b64url_encode, build_browser_enroll_transcript, build_step_up_transcript
 from backend.orchestrator_server import LauncherIpcServer
+from integration.chat_build import unknown_costs
 from integration import runtime_config as rc
 from integration.live_floodgate_transport import (
     FloodgateTransportError,
@@ -45,7 +47,7 @@ from integration.live_project_auth import (
 )
 from integration.project_store import ProjectStateStore
 from integration.live_floodgate_transport import check_live_answer, validate_live_model_output
-from integration.provider_adapters import AdapterRefused, AnthropicMessagesAdapter, OpenAIChatAdapter, iter_sse_events
+from integration.provider_adapters import AdapterRefused, AnthropicMessagesAdapter, OpenAIChatAdapter, ProviderCallResult, iter_sse_events
 from integration.provider_transport import ProviderTransportError, ProviderWorkflowTransport, RoleRoutedTransport
 
 KEY = "sk-mock-provider-key-0123456789abcdef"  # a fake key for the mock servers only
@@ -164,6 +166,11 @@ class MockProvider:
                     self._ev({"id": "chatcmpl-mock", "choices": [{"index": 0, "delta": {"role": "assistant"}}]})
                     time.sleep(30)
                     return
+                if mode in ("alive", "thinks"):  # signs of life without content, or thinking that takes its time
+                    for _ in range(300 if mode == "alive" else 12):
+                        self._ev({"id": "chatcmpl-mock", "choices": [{"index": 0, "delta": {"role": "assistant", "content": ""} if mode == "alive"
+                                                                      else {"reasoning_content": "hm "}}]})
+                        time.sleep(0.1)
                 if mode == "reasoning":
                     self._ev({"id": "chatcmpl-mock", "choices": [{"index": 0, "delta": {"reasoning_content": "thinking..."}}]})
                 for p in self._pieces(mode):
@@ -399,6 +406,20 @@ class AdapterProtocolTests(unittest.TestCase):
         res = self._oa_call(timeouts={"initial_response": 0.5, "stream_inactivity": 0.5})
         self.assertEqual(res.outcome, "timeout")
 
+    def test_a_reply_that_only_shows_signs_of_life_is_ended_and_thinking_is_not(self) -> None:
+        """28 Dec 2026: 153 empty events in 611 seconds, then the provider broke off."""
+        self.srv.mode, t0 = "alive", time.monotonic()
+        res = self._oa_call(timeouts={"no_progress": 0.8})
+        self.assertEqual((res.outcome, res.stuck, res.text, res.first_part_seconds), ("timeout", True, "", None))
+        self.assertIn("no part of an answer came", res.error)
+        self.assertLess(time.monotonic() - t0, 4.0)
+        self.srv.mode = "thinks"  # 1.2 seconds of thinking, always something new
+        res = self._oa_call(timeouts={"no_progress": 0.8})
+        self.assertEqual((res.outcome, res.stuck, res.text), ("completed", False, self.srv.reply))
+        self.assertLess(res.first_part_seconds, 0.8)
+        self.srv.mode = "hang"  # nothing at all after the first sign
+        self.assertTrue(self._oa_call(timeouts={"no_progress": 0.8}).stuck)
+
     def test_model_discovery_is_a_free_list_request(self) -> None:
         res = self.oa.discover(base_url=self.srv.origin + "/v1", api_key=KEY, bound_origin=self.srv.origin)
         self.assertTrue(res.ok)
@@ -571,12 +592,14 @@ class _TransportBase(unittest.TestCase):
 
     def configure(self, *, sol_extra: Optional[Dict[str, Any]] = None, paid_extra: Optional[Dict[str, Any]] = None,
                   sol_provider: str = "paid", sol_model: str = "mock-large",
-                  luna_provider: str = "local", luna_model: str = "llama-local") -> rc.OperationalConfig:
+                  luna_provider: str = "local", luna_model: str = "llama-local",
+                  sol_fallback: Optional[Dict[str, Any]] = None) -> rc.OperationalConfig:
         doc = _doc([_prov("paid", self.paid.origin + "/v1", options={"stream_usage": True}, **(paid_extra or {})),
                     _prov("anth", self.paid.origin, adapter="anthropic_messages"),
                     _prov("local", self.local.origin + "/v1", key=False, billing="none")],
                    {"luna": {"provider": luna_provider, "primary": {"model_id": luna_model}},
-                    "sol": {"provider": sol_provider, "primary": {"model_id": sol_model, **(sol_extra or {})}}})
+                    "sol": {"provider": sol_provider, "primary": {"model_id": sol_model, **(sol_extra or {})},
+                             **({"fallback": sol_fallback} if sol_fallback else {})}})
         doc["providers"][1]["credential"]["keyring_id"] = "p-paid"  # the same key, saved for the same address
         rc.write_operational_config(self.state, doc, boundary=self.boundary)
         with NO_ARCHIVE:
@@ -614,6 +637,18 @@ class _TransportBase(unittest.TestCase):
 
 
 class ProviderTransportTests(_TransportBase):
+    def test_a_project_can_be_planned_again_but_one_planning_step_is_sent_once(self) -> None:
+        op = self.configure()
+        store = self.project(op)
+        plan = {"turn_type": "plan", "attempt_index": 1, "payload": {"objective": "x"}}
+        first = self.invoke(self.transport(op, store), op, **plan)
+        self.assertTrue(first.completed, first.error_message)
+        with self.assertRaisesRegex(Exception, "DUPLICATE_PAID_DISPATCH_BLOCKED"):
+            self.invoke(self.transport(op, store), op, **dict(plan, payload={"objective": "x"}))
+        store.record_artifact(project_id="p1", task_id=None, role="sol", model_id=first.model_id, turn_type="plan",
+                              response_origin=first.response_origin, source_reference="s", decision_summary="d", payload_text="answer")
+        self.assertTrue(self.invoke(self.transport(op, store), op, **dict(plan, payload={"objective": "y"})).completed)
+
     def test_a_conversation_reply_streams_from_the_configured_provider(self) -> None:
         op = self.configure()
         store = self.project(op)
@@ -717,7 +752,7 @@ class ProviderTransportTests(_TransportBase):
         self.assertEqual(out["details"]["cost"]["amount"], "0.00054")  # 120 × 2/1M + 30 × 10/1M
         self.assertIsNone(out["actual_billed_micro_usd"])  # an estimate is never recorded as a bill
 
-    def test_an_interrupted_paid_request_blocks_automatic_work_until_settled(self) -> None:
+    def test_a_reply_the_provider_broke_off_is_listed_but_does_not_stop_the_work(self) -> None:
         op = self.configure()
         store = self.project(op)
         t = self.transport(op, store)
@@ -725,10 +760,21 @@ class ProviderTransportTests(_TransportBase):
         r = self.invoke(t, op, turn_type="plan", payload={"objective": "x"})
         self.assertFalse(r.completed)
         self.assertEqual(store.list_external_outcomes("p1")[0]["outcome_status"], "UNRESOLVED_LIABILITY")
+        self.assertEqual(store.list_blocking_liabilities("p1"), [])
         self.paid.mode = "ok"
+        self.assertTrue(self.invoke(t, op, turn_type="plan", payload={"objective": "x"}).completed)  # the very same request again
+        self.assertEqual(len(self.paid.posts()), 2)
+        self.assertEqual([o["outcome_status"] for o in store.list_external_outcomes("p1")], ["UNRESOLVED_LIABILITY", "COMMITTED"])
+
+    def test_a_request_whose_end_nobody_saw_still_stops_the_work(self) -> None:
+        op = self.configure()
+        store = self.project(op)
+        t = self.transport(op, store)
+        store.record_external_outcome(project_id="p1", task_id=None, role="sol", model_id="mock-large", attempt_id="x",
+                                      outcome_status="UNRESOLVED_LIABILITY", details={"dispatched_to_network": True})
         with self.assertRaises(LiabilityBlockedTransportError):
             self.invoke(t, op, turn_type="plan", payload={"objective": "y"})
-        self.assertEqual(len(self.paid.posts()), 1)
+        self.assertEqual(self.paid.posts(), [])
         self.assertTrue(self.invoke(t, op, n=9).completed)  # the owner's own new chat message is still answered
 
     def test_refusals_and_interruptions_on_free_providers_cost_nothing(self) -> None:
@@ -742,6 +788,23 @@ class ProviderTransportTests(_TransportBase):
         statuses = [o["outcome_status"] for o in store.list_external_outcomes("p1")]
         self.assertEqual(statuses, ["RECONCILED_ZERO_COST", "RECONCILED_ZERO_COST"])
         self.assertEqual(store.list_blocking_liabilities("p1"), [])
+
+    def test_a_provider_that_says_it_is_busy_did_not_charge(self) -> None:
+        def settled(status: int, body: Any, usage: Any = None) -> str:
+            r = ProviderCallResult(outcome="http_error", http_status=status, connection_established=True, usage=usage,
+                                   error=body if isinstance(body, str) else json.dumps(body))
+            return ProviderWorkflowTransport._settle({"billing": "unknown"}, r, {})[0]
+
+        queue = {"error": {"message": "The service is busy and the admission queue is full. Please retry shortly.",
+                           "type": "rate_limit_error", "code": "LX-503-QUEUE"}}
+        limit = {"error": {"message": "Too many requests", "type": "requests", "code": "rate_limit_exceeded"}}
+        for status, body in ((503, queue), (429, queue), (429, limit)):
+            self.assertEqual(settled(status, body), "RECONCILED_ZERO_COST", body)
+        unknown = [(500, queue, None), (502, queue, None), (503, "", None), (503, "queue is full", None), (503, "[]", None),
+                   (503, {"error": "busy"}, None), (503, {"error": {"type": "server_error"}}, None),
+                   (503, queue, {"input_tokens": 9, "output_tokens": 0})]
+        for status, body, usage in unknown:  # anything less clear still stops the work and asks the owner
+            self.assertEqual(settled(status, body, usage), "UNRESOLVED_LIABILITY", (status, body))
 
     def test_owner_cancellation_mid_reply(self) -> None:
         op = self.configure()
@@ -839,6 +902,82 @@ class ConversationThroughTheEngineTests(_TransportBase):
                                      allow_authorized_live_project_dispatch=True, operator_boundary=self.boundary,
                                      require_trusted_operator_proof=True)
 
+    def test_three_broken_off_replies_lead_to_the_fallback_without_asking(self) -> None:
+        """26 Dec 2026, the shirt blog: one reply was broken off, and all work stopped although a fallback model was set."""
+        op = self.configure(sol_fallback={"provider": "local", "model_id": "llama-local"})
+        store = self.project(op)
+        self.paid.mode = "truncated"
+        eng = self.engine(op, store)
+        waits: List[float] = []
+        eng.sleep_fn = waits.append
+        resp, used_fallback, alert = eng._dispatch_role_r3(project_id="p1", role="sol", turn_type="plan", task_id=None, prompt_payload={"objective": "x"})
+        self.assertEqual((resp.completed, resp.model_id, used_fallback, alert, waits), (True, "llama-local", True, None, [15.0, 30.0]))
+        self.assertEqual((len(self.paid.posts()), len(self.local.posts())), (3, 1))
+        self.assertEqual(unknown_costs(store, "p1"), 3)  # still on the list
+
+    def test_a_model_that_is_stuck_twice_hands_the_request_to_the_next_one(self) -> None:
+        op = self.configure(sol_fallback={"provider": "local", "model_id": "llama-local"})
+        store = self.project(op)
+        eng = self.engine(op, store)
+        waits: List[float] = []
+        eng.sleep_fn = waits.append
+        self.paid.mode = "alive"
+        ask = dict(project_id="p1", role="sol", turn_type="plan", task_id=None)
+        with mock.patch("integration.provider_transport.stuck_after", lambda **_kw: 0.5):
+            resp, used_fallback, alert = eng._dispatch_role_r3(**ask, prompt_payload={"objective": "x"})
+            self.assertEqual((resp.completed, resp.model_id, used_fallback, alert, waits), (True, "llama-local", True, None, [15.0]))
+            self.assertEqual((len(self.paid.posts()), len(self.local.posts()), unknown_costs(store, "p1")), (2, 1, 2))
+            self.assertIsNone(store.get_model_route_state("p1", "sol", "mock-large")["active_incident_id"])  # still in use
+            self.paid.mode = "ok"
+            resp, used_fallback, _ = eng._dispatch_role_r3(**ask, prompt_payload={"objective": "y"})
+        self.assertEqual((resp.model_id, used_fallback), ("mock-large", False))
+
+    def test_a_model_whose_answer_nobody_can_use_is_left_out_for_that_request(self) -> None:
+        op = self.configure(sol_fallback={"provider": "local", "model_id": "llama-local"})
+        store = self.project(op)
+        eng = self.engine(op, store)
+        self.assertTrue(eng._another_model("p1", "sol", {"mock-large"}))
+        self.assertFalse(eng._another_model("p1", "sol", {"mock-large", "llama-local"}))
+        resp, used_fallback, _ = eng._dispatch_role_r3(project_id="p1", role="sol", turn_type="plan", task_id=None, prompt_payload={"objective": "x"},
+                                                       not_models={"mock-large"})
+        self.assertEqual((resp.model_id, used_fallback, self.paid.posts()), ("llama-local", True, []))
+
+    def test_how_long_a_silent_model_is_waited_for(self) -> None:
+        from integration.provider_transport import stuck_after
+
+        op = self.configure(sol_fallback={"provider": "local", "model_id": "llama-local"})
+        store = self.project(op)
+        model = op.system.sol.primary
+        far = {"base_url": "https://api.example.com/v1"}
+
+        def limit(attempt: int, profile: Dict[str, Any] = far, config: Any = op.system, m: Any = model) -> float:
+            return stuck_after(store=store, project_id="p1", config=config, profile=profile, role="sol", model=m, attempt_index=attempt)
+
+        self.assertEqual([limit(n) for n in (0, 1, 2, 3)], [120.0, 120.0, 240.0, 240.0])
+        for home in ("http://127.0.0.1:11434/v1", "http://192.168.1.20:8000/v1", "http://[::1]:1234/v1", "http://nas.local/v1", "http://localhost:1/v1"):
+            self.assertEqual(limit(1, {"base_url": home}), 0.0, home)  # a model at home may be slow
+        alone = self.configure().system
+        self.assertEqual([limit(n, config=alone) for n in (1, 2, 3)], [120.0, 240.0, 0.0])  # no other model: the last try gets all the time
+        store.record_external_outcome(project_id="p1", task_id=None, role="sol", model_id=model.model_id, attempt_id="slow", outcome_status="COMMITTED",
+                                      details={"provider_result": {"outcome": "completed", "first_part_seconds": 200.0}})
+        self.assertEqual(limit(1), 300.0)  # it has needed longer before an answer that did come
+        self.assertEqual(limit(1, m=dataclasses.replace(model, timeouts_seconds={"no_progress": 30})), 30.0)
+
+    def test_what_a_broken_off_reply_said_counts_as_an_outage_and_a_refusal_does_not(self) -> None:
+        from integration.provider_adapters import ProviderCallResult
+        from integration.provider_transport import _in_retry_words
+        from runner.r3_policy import AttemptOutcome, classify_provider_attempt_outcome
+
+        def judged(outcome: str, error: str, events: int) -> Any:
+            msg = _in_retry_words(ProviderCallResult(outcome=outcome, http_status=200, events=events), error)
+            return classify_provider_attempt_outcome(completed=False, has_content=False, http_status=200, error_message=msg)[0]
+
+        said = "The stream was interrupted by a temporary service issue. Please retry your request."  # 26 Dec 2026, after 1,922 events
+        self.assertEqual(judged("protocol_error", said, 1922), AttemptOutcome.TRANSIENT_FAILURE)
+        self.assertEqual(judged("timeout", "The overall time limit for this request passed.", 5), AttemptOutcome.TRANSIENT_FAILURE)
+        self.assertEqual(judged("protocol_error", "Your plan does not include this model.", 1), AttemptOutcome.BLOCKED_PROVIDER_RESTRICTION)
+        self.assertEqual(judged("protocol_error", "Stopped: content_filter", 40), AttemptOutcome.BLOCKED_SAFETY_REFUSAL)
+
     def test_a_conversation_turn_streams_and_is_stored(self) -> None:
         op = self.configure()
         store = self.project(op)
@@ -856,6 +995,43 @@ class ConversationThroughTheEngineTests(_TransportBase):
         self.assertEqual(seqs, sorted(seqs))
         # one request in total, no retry, no second model behind the owner's back
         self.assertEqual(len(self.paid.posts()) + len(self.local.posts()), 1)
+
+    def _say(self, eng: Any, store: ProjectStateStore, text: str) -> Dict[str, Any]:
+        conv = store.create_conversation(project_id="p1", title="Hi")
+        return eng.run_conversation_turn(project_id="p1", conversation_id=conv["conversation_id"], owner_actor="local_owner", owner_message=text,
+                                         allow_live_conversation=True, workspace_dir=self.ws, include_workspace_context=False)
+
+    def test_a_busy_provider_is_asked_again_by_itself(self) -> None:
+        """27 Dec 2026: "can you open it" was answered with a raw HTTP 503."""
+        op = self.configure()
+        store = self.project(op)
+        eng = self.engine(op, store)
+        waits: List[float] = []
+
+        def wait(seconds: float) -> None:
+            waits.append(seconds)
+            self.local.mode = "ok"
+
+        eng.sleep_fn = wait
+        self.local.mode = "http503"
+        res = self._say(eng, store, "Hello, what can you do?")
+        self.assertEqual((res["reply_message"]["status"], waits, len(self.local.posts())), ("COMPLETED", [2.0], 2))
+        said = [e["payload"] for e in store.list_orchestrator_events("p1") if e["event_type"] == "PROVIDER_BUSY_TRYING_AGAIN"]
+        self.assertEqual([p["message_id"] for p in said], [res["reply_message"]["message_id"]])
+        self.local.mode = "http401"  # not busy: asking again would not help
+        self.assertEqual((self._say(eng, store, "Hello again")["reply_message"]["status"], len(self.local.posts())), ("FAILED", 3))
+
+    def test_the_architect_s_fallback_answers_after_three_tries(self) -> None:
+        op = self.configure(sol_fallback={"provider": "local", "model_id": "llama-local"})
+        store = self.project(op)
+        eng = self.engine(op, store)
+        waits: List[float] = []
+        eng.sleep_fn = waits.append
+        self.paid.mode = "http503"
+        res = self._say(eng, store, "Architect, analyze the architecture deeply")
+        reply = res["reply_message"]
+        self.assertEqual((reply["status"], reply["sender_role"], reply["model_id"], waits), ("COMPLETED", "sol", "llama-local", [2.0, 6.0]))
+        self.assertEqual((len(self.paid.posts()), len(self.local.posts())), (3, 1))
 
     def test_the_owner_can_stop_a_reply_while_it_streams(self) -> None:
         op = self.configure(luna_provider="paid", luna_model="mock-small")  # both roles on the paid provider
@@ -1032,6 +1208,26 @@ class SettingsApiTests(unittest.TestCase):
         r = self._post("/intelligence/providers/hosted/remove", {"step_up": self._step_up("provider_disconnect", "hosted")})
         self.assertEqual(r.status_code, 400)
         self.assertIn("PROVIDER_IN_USE", r.text)
+
+    def test_floodgate_lists_its_models_too_and_its_key_goes_nowhere_else(self) -> None:
+        """26 Dec 2026: "Show models" was missing for FloodGate, so its models had to be typed."""
+        from integration.provider_adapters import DiscoveredModel, DiscoveryResult, OpenAIChatAdapter
+
+        origin = rc.endpoint_origin(rc.LEGACY_FLOODGATE_BASE_URL)
+        doc = _doc([{"id": "floodgate", "label": "FloodGate", "adapter": "floodgate", "base_url": rc.LEGACY_FLOODGATE_BASE_URL,
+                     "credential": {"source": "keyring", "required": True, "keyring_id": "floodgate", "bound_origin": origin}}], {})
+        rc.write_operational_config(self.state_root, doc, boundary=self.rt.operator_boundary)
+        self.rt.reload_operational_config()
+        with mock.patch.object(OpenAIChatAdapter, "discover", return_value=DiscoveryResult(
+                ok=True, http_status=200, models=[DiscoveredModel(model_id="glm-5.4", display_name="")])) as asked:
+            r = self._post("/intelligence/providers/floodgate/models", {}).json()
+            self.assertEqual((r["ok"], r["credential_status"], asked.call_count), (False, "not_configured", 0))  # no key: nothing sent
+            with mock.patch("backend.kde_keyring.resolve_floodgate_api_key", return_value=(KEY, "kde_wallet")):
+                r = self._post("/intelligence/providers/floodgate/models", {})
+        self.assertEqual([m["model_id"] for m in r.json()["models"]], ["glm-5.4"])
+        self.assertNotIn(KEY, r.text)
+        sent = asked.call_args.kwargs
+        self.assertEqual((sent["base_url"], sent["bound_origin"], sent["api_key"]), (rc.LEGACY_FLOODGATE_BASE_URL, origin, KEY))
 
     def test_moving_a_provider_to_another_address_never_takes_the_key_along(self) -> None:
         self._setup_providers()

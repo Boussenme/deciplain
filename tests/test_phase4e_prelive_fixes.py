@@ -507,7 +507,9 @@ class TestPhase4EPreLiveFixes(unittest.TestCase):
             conv_ctx = plan_calls[0]["payload"]["owner_conversation_context"]
             self.assertEqual(len(conv_ctx), 1)
             self.assertIn("mod_a with Codex", conv_ctx[0]["content"])
-            self.assertEqual([c for c in transport.calls if c["role"] == "luna"], [])
+            # The Guide is only asked to read finished work for the Architect, never to plan or decide.
+            self.assertEqual([(c["turn_type"], c["payload"].get("relay_kind")) for c in transport.calls if c["role"] == "luna"],
+                             [("luna_relay", "work_report")] * 2)
 
     def test_03_sol_cannot_escalate_to_unconfigured_external_agent(self) -> None:
         with tempfile.TemporaryDirectory() as td:

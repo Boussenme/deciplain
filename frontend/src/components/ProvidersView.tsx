@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { RefreshCw, Server } from 'lucide-react';
+import { Server } from 'lucide-react';
 import { orchestratorApi } from '../orchestratorApi';
 import type {
   CostClass,
@@ -17,8 +17,8 @@ import { Orb } from './Identity';
 import './SystemControls.css';
 import './ConnectedAccounts.css';
 import './ProvidersView.css';
-import { ModelFilter } from './ModelFilter';
-import { filterModels, hasFreeModels, isFreePrice, modelLabel, priceSentence } from '../modelPricing';
+import { ModelPicker } from './ModelPicker';
+import { priceSentence } from '../modelPricing';
 import { ARCHITECT, GUIDE } from '../roleNames';
 
 // Which provider and model each role uses. Owner-level, like Connected Accounts. Keys go to the system keyring and are
@@ -137,9 +137,6 @@ export const ProvidersView: React.FC = () => {
   const [providerForm, setProviderForm] = useState<ProviderForm | null>(null);
   const [roleForm, setRoleForm] = useState<RoleForm | null>(null);
   const [discovered, setDiscovered] = useState<Record<string, { models: DiscoveredModel[]; error: string | null }>>({});
-  // Which listed models to show. null: free ones first when there are any, unless a paid model is chosen.
-  const [freeOnly, setFreeOnly] = useState<boolean | null>(null);
-  const [modelSearch, setModelSearch] = useState('');
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -224,8 +221,6 @@ export const ProvidersView: React.FC = () => {
     });
 
   const startRoleEdit = (role: Role, r: IntelligenceRole) => {
-    setFreeOnly(null);
-    setModelSearch('');
     setRoleForm({
       role,
       provider_id: r.provider || data?.providers[0]?.id || '',
@@ -236,7 +231,10 @@ export const ProvidersView: React.FC = () => {
       listed_pricing: r.pricing?.source === 'provider_listed' ? r.pricing : null,
       fb_provider: r.fallback_provider || '',
       fb_model: r.fallback_model_id || '',
-      fb_cost_class: '',
+      fb_cost_class:
+        r.fallback_cost_class && r.fallback_cost_class !== 'unknown' && !(r.fallback_provider && providersById[r.fallback_provider]?.billing === 'none')
+          ? r.fallback_cost_class
+          : '',
     });
   };
 
@@ -253,8 +251,10 @@ export const ProvidersView: React.FC = () => {
         pricing = listedPrice;
       }
       const model: RoleModelPayload = { model_id: f.model_id.trim(), cost_class: listedPrice ? null : f.cost_class || null, pricing };
+      const fbProvider = f.fb_provider || f.provider_id;
+      const fbListed = (discovered[fbProvider]?.models || []).find((m) => m.model_id === f.fb_model.trim())?.pricing || null;
       const fallback: RoleModelPayload | null = f.fb_model.trim()
-        ? { model_id: f.fb_model.trim(), provider: f.fb_provider || f.provider_id, cost_class: f.fb_cost_class || null }
+        ? { model_id: f.fb_model.trim(), provider: fbProvider, cost_class: fbListed ? null : f.fb_cost_class || null, pricing: fbListed }
         : null;
       const res = await orchestratorApi.assignRole(f.role, f.provider_id, model, fallback);
       setData(res.settings);
@@ -277,8 +277,9 @@ export const ProvidersView: React.FC = () => {
     const listed = disc?.models || [];
     const priceOf = (id: string) => listed.find((m) => m.model_id === id.trim())?.pricing ?? null;
     const price = f.listed_pricing || priceOf(f.model_id);
-    const showFree = hasFreeModels(listed, prov) && (freeOnly ?? !(price && !isFreePrice(price)));
-    const shown = filterModels(listed, showFree, modelSearch);
+    const fbProviderId = f.fb_provider || f.provider_id;
+    const fbProv = providersById[fbProviderId];
+    const fbPrice = (discovered[fbProviderId]?.models || []).find((m) => m.model_id === f.fb_model.trim())?.pricing ?? null;
     return (
       <form
         className="account-connect provider-form"
@@ -292,8 +293,6 @@ export const ProvidersView: React.FC = () => {
           id="role-provider"
           value={f.provider_id}
           onChange={(e) => {
-            setFreeOnly(null);
-            setModelSearch('');
             setRoleForm({ ...f, provider_id: e.target.value, listed_pricing: null });
           }}
         >
@@ -304,50 +303,21 @@ export const ProvidersView: React.FC = () => {
           ))}
         </select>
         <label htmlFor="role-model">Model</label>
-        <div className="provider-inline">
-          <input
-            id="role-model"
-            type="text"
-            value={f.model_id}
-            maxLength={200}
-            placeholder="Model identifier, exactly as the provider names it"
-            onChange={(e) => setRoleForm({ ...f, model_id: e.target.value, listed_pricing: priceOf(e.target.value) })}
-          />
-          {prov && prov.adapter !== 'floodgate' && (
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              disabled={busy !== null}
-              onClick={() => void discover(f.provider_id)}
-            >
-              <RefreshCw size={14} aria-hidden="true" />
-              {busy === `discover:${f.provider_id}` ? 'Asking…' : 'Show models'}
-            </button>
-          )}
-        </div>
-        {disc?.error && <p className="system-control-note">{disc.error} You can still type the model identifier.</p>}
-        {disc && disc.models.length > 0 && (
-          <>
-            <ModelFilter models={listed} provider={prov} freeOnly={showFree} onFreeOnly={setFreeOnly} text={modelSearch} onText={setModelSearch} />
-            <select
-              className="model-list"
-              aria-label="Models listed by the provider"
-              size={Math.min(8, Math.max(3, shown.length))}
-              value={f.model_id}
-              onChange={(e) => {
-                const m = listed.find((x) => x.model_id === e.target.value);
-                if (m) setRoleForm({ ...f, model_id: m.model_id, listed_pricing: m.pricing, price_in: '', price_out: '' });
-              }}
-            >
-              {shown.length === 0 && <option disabled>No model matches your search</option>}
-              {shown.map((m) => (
-                <option key={m.model_id} value={m.model_id}>
-                  {modelLabel(m, prov)}
-                </option>
-              ))}
-            </select>
-          </>
-        )}
+        <ModelPicker
+          key={`main:${f.provider_id}`}
+          id="role-model"
+          placeholder="Model identifier, exactly as the provider names it"
+          listLabel="Models listed by the provider"
+          provider={prov}
+          found={disc}
+          value={f.model_id}
+          price={price}
+          asking={busy === `discover:${f.provider_id}`}
+          busy={busy !== null}
+          onAsk={() => void discover(f.provider_id)}
+          onType={(id) => setRoleForm({ ...f, model_id: id, listed_pricing: priceOf(id) })}
+          onPick={(m) => setRoleForm({ ...f, model_id: m.model_id, listed_pricing: m.pricing, price_in: '', price_out: '' })}
+        />
         {prov?.billing === 'none' ? (
           <p className="system-control-note">You said this provider never charges, so this model counts as free.</p>
         ) : price ? (
@@ -395,7 +365,7 @@ export const ProvidersView: React.FC = () => {
             </p>
             <select
               aria-label="Fallback provider"
-              value={f.fb_provider || f.provider_id}
+              value={fbProviderId}
               onChange={(e) => setRoleForm({ ...f, fb_provider: e.target.value })}
             >
               {(data?.providers || []).map((p) => (
@@ -404,22 +374,36 @@ export const ProvidersView: React.FC = () => {
                 </option>
               ))}
             </select>
-            <input
-              type="text"
-              aria-label="Fallback model"
+            <ModelPicker
+              key={`fallback:${fbProviderId}`}
+              label="Fallback model"
               placeholder="Fallback model identifier (leave empty for none)"
+              listLabel="Fallback models listed by the provider"
+              provider={fbProv}
+              found={discovered[fbProviderId]}
               value={f.fb_model}
-              onChange={(e) => setRoleForm({ ...f, fb_model: e.target.value })}
+              price={fbPrice}
+              asking={busy === `discover:${fbProviderId}`}
+              busy={busy !== null}
+              onAsk={() => void discover(fbProviderId)}
+              onType={(id) => setRoleForm({ ...f, fb_model: id, fb_cost_class: '' })}
+              onPick={(m) => setRoleForm({ ...f, fb_model: m.model_id, fb_cost_class: '' })}
             />
-            <select
-              aria-label="Cost of the fallback model"
-              value={f.fb_cost_class}
-              onChange={(e) => setRoleForm({ ...f, fb_cost_class: e.target.value as RoleForm['fb_cost_class'] })}
-            >
-              <option value="">Cost not stated</option>
-              <option value="free">Free</option>
-              <option value="paid">May charge</option>
-            </select>
+            {!f.fb_model.trim() ? null : fbProv?.billing === 'none' ? (
+              <p className="system-control-note">You said this provider never charges, so this model counts as free.</p>
+            ) : fbPrice ? (
+              <p className="system-control-note">{priceSentence(fbPrice)}</p>
+            ) : (
+              <select
+                aria-label="Cost of the fallback model"
+                value={f.fb_cost_class}
+                onChange={(e) => setRoleForm({ ...f, fb_cost_class: e.target.value as RoleForm['fb_cost_class'] })}
+              >
+                <option value="">Cost not stated</option>
+                <option value="free">Free</option>
+                <option value="paid">May charge</option>
+              </select>
+            )}
           </div>
         </details>
         <p className="system-control-note">Saving asks you to confirm on this device. Project permissions stay as they are.</p>

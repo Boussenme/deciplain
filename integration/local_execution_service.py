@@ -34,11 +34,13 @@ import socket
 import sys
 import threading
 import time
+import traceback
 import uuid
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from integration.chat_build import announce_finished_runs
-from integration.desktop_notifications import DesktopNotificationDispatcher
+from integration import free_photos, internet, last_look
+from integration.chat_build import RUN_KEY, announce_finished_runs, open_runs
+from integration.desktop_notifications import DesktopNotificationDispatcher, icon_shows_messages, is_a_question
 from integration.external_agent_controller import redact_event_object
 from integration.live_project_auth import (
     LiveAuthorizationError,
@@ -302,6 +304,12 @@ class ServiceConfig:
     install_signal_handlers: bool = True
 
 
+WAITING_FOR_PROVIDER = "WAITING_FOR_PROVIDER"
+WAITING_FOR_LIMIT = "WAITING_FOR_LIMIT"
+WAITING_FOR_INTERNET = "WAITING_FOR_INTERNET"
+OWN_ERROR = "own_error"  # the shutdown reason after a fault in Deciplain itself; the chat card says so (integration/chat_build.py)
+
+
 class LocalExecutionService:
     """Persistent, event-driven, single-instance local orchestrator service (Phase 3C).
 
@@ -322,8 +330,10 @@ class LocalExecutionService:
         desktop_notifier: Optional[DesktopNotificationDispatcher] = None,
         notion_sync: Optional[Any] = None,
         notion_sync_factory: Optional[Callable[[], Optional[Any]]] = None,
+        keep_awake: Optional[Any] = None,
     ) -> None:
         self.config = config
+        self._keep_awake = keep_awake  # backend/platform_support/keep_awake.py; only the real background worker has one
         # A project can be connected to Notion (by an owner approval in chat) while this worker is running.
         self._notion_sync_factory = notion_sync_factory
         self._next_notion_connect_at = 0.0
@@ -337,6 +347,10 @@ class LocalExecutionService:
         self.contract = contract
         self.boundary = boundary or getattr(engine, "operator_boundary", None)
         self.clock_fn = clock_fn or getattr(engine, "clock_fn", None) or time.time
+        self._provider_retry_at: Optional[float] = None
+        self._limited_tool: Optional[str] = None  # set: `_provider_retry_at` is when this coding tool's limit is new
+        self.internet_is_there: Optional[Callable[[], bool]] = None  # integration/internet.py; only the real background worker looks
+        self._waits_for_internet = False
         self.worker_id = worker_id or f"svc_{uuid.uuid4().hex[:12]}"
         self._desktop_notifier = desktop_notifier or DesktopNotificationDispatcher(clock_fn=self.clock_fn)
 
@@ -477,6 +491,10 @@ class LocalExecutionService:
                 os.write(w_fd, b"w")
             except OSError:
                 pass
+
+    def wait_between_tries(self, seconds: float) -> None:
+        """The pause before a provider is asked again. Stopping the work ends the pause at once."""
+        self._shutdown_event.wait(timeout=max(0.0, float(seconds)))
 
     def request_shutdown(self, reason: str = "operator_shutdown") -> None:
         """Triggers graceful service shutdown and cancels any active external-agent subprocess."""
@@ -717,18 +735,21 @@ class LocalExecutionService:
                     {"decision_id": dec["decision_id"], "task_id": dec["task_id"], "alert_id": alert_id, "auto_approved": False},
                 )
                 try:
-                    gt_low = str(dec.get("gate_type") or "").lower()
-                    hint = "clarification" if ("clarif" in gt_low or "question" in gt_low) and not dec.get("bound_artifact_sha256") else "approval"
-                    self._desktop_notifier.notify(
-                        category="HUMAN_DECISION_NEEDED",
-                        project_id=pid,
-                        dedupe_key=str(dec["decision_id"]),
-                        detail_hint=hint,
-                    )
+                    self._tell_owner_of_decision(pid, dec)
                 except Exception:
                     pass
                 emitted.append(alert_id)
         return emitted
+
+    def _tell_owner_of_decision(self, pid: str, dec: Dict[str, Any]) -> None:
+        if icon_shows_messages(self.config.state_dir):
+            return
+        self._desktop_notifier.notify(
+            category="HUMAN_DECISION_NEEDED",
+            project_id=pid,
+            dedupe_key=str(dec["decision_id"]),
+            detail_hint="clarification" if is_a_question(dec) else "approval",
+        )
 
     def _why_source_not_current(self, item: Dict[str, Any]) -> Optional[Dict[str, str]]:
         """The engine asks this before planning an item and right before writing its files. Raises if it cannot be checked."""
@@ -778,6 +799,8 @@ class LocalExecutionService:
     def _compute_next_wait_timeout(self) -> float:
         """Computes exact kernel select() wait timeout from next human-alert or usage-limit reset deadline."""
         max_wait = max(0.05, float(self.config.max_idle_wait_seconds))
+        if self._waits_for_internet:
+            return min(max_wait, internet.LOOK_AGAIN_SECONDS)
         now = float(self.clock_fn())
         best = max_wait
         if self.notion_sync is not None:
@@ -901,10 +924,66 @@ class LocalExecutionService:
             )
         return {"worker_id": self.worker_id, "lock": lock_meta, "stale_workers": stale_workers, "recovery": recovery}
 
+    def _wait_for_provider(self, retry_at: float, *, detail: str = "") -> str:
+        """An outage at a provider: the work is kept and goes on by itself at `retry_at`. Returns the worker's idle reason."""
+        if self._limited_tool is not None:
+            return self._wait_for_limit(retry_at, self._limited_tool)
+        if self._provider_retry_at != retry_at:
+            self._provider_retry_at = retry_at
+            self._emit_event(
+                "WAITING_FOR_PROVIDER", "WARNING", "The AI provider does not answer now. The work goes on by itself.",
+                {"next_try_at_epoch": retry_at, **({"detail": detail} if detail else {})},
+            )
+        reason = f"{WAITING_FOR_PROVIDER}:{int(retry_at)}"
+        self.store.update_service_worker(
+            self.worker_id, status="WAITING_FOR_EVENT", clear_current_task=True, idle_reason=reason, last_action=WAITING_FOR_PROVIDER)
+        return reason
+
+    def _no_internet(self) -> bool:
+        """Looked at before every step while there is work: without the internet each try would only fail and count."""
+        if self.internet_is_there is None or not (
+                self.store.project_completion_blockers(self.config.project_id) or open_runs(self.store, self.config.project_id)):
+            return False
+        gone = not self.internet_is_there()
+        if gone and not self._waits_for_internet:
+            self._emit_event(WAITING_FOR_INTERNET, "WARNING", "There is no internet connection. The work goes on by itself when it is back.")
+        elif self._waits_for_internet and not gone:
+            self._provider_retry_at = self._limited_tool = None
+            self._emit_event("INTERNET_IS_BACK", "INFO", "The internet connection is back. The work goes on.")
+        self._waits_for_internet = gone
+        return gone
+
+    def _wait_for_limit(self, retry_at: float, tool: str) -> str:
+        """The owner's limit at a coding tool is used up and no other allowed tool can take over. The same waiting, with its own words."""
+        if (self._provider_retry_at, self._limited_tool) != (retry_at, tool):
+            self._provider_retry_at, self._limited_tool = retry_at, tool
+            self._emit_event("WAITING_FOR_LIMIT", "WARNING", "The limit of the coding tool is used up. The work goes on by itself when it is new.",
+                             {"next_try_at_epoch": retry_at, "agent_kind": tool})
+        reason = f"{WAITING_FOR_LIMIT}:{int(retry_at)}:{tool}"
+        self.store.update_service_worker(
+            self.worker_id, status="WAITING_FOR_EVENT", clear_current_task=True, idle_reason=reason, last_action=WAITING_FOR_LIMIT)
+        return reason
+
+    def _goes_on_soon(self) -> bool:
+        """Only waiting for a busy provider, and for minutes, not for hours."""
+        return self._provider_retry_at is not None and self._provider_retry_at - time.time() < 15 * 60
+
+    def _last_look(self, message: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Is everything there that was asked for? (integration/last_look.py) A look that breaks never holds up the closing message."""
+        try:
+            run = last_look.take(self.engine, self.store, self.config.project_id, self.contract, message)
+            if run is not None:
+                free_photos.tidy(Path((self.store.get_project(self.config.project_id) or {})["workspace_path"]))
+            return run
+        except Exception as exc:  # noqa: BLE001
+            self._emit_event("LAST_LOOK_FAILED", "WARNING", f"The last look at the result did not work: {type(exc).__name__}")
+            run = dict(message["metadata"][RUN_KEY])
+            return {**run, "look": {**(run.get("look") or {}), "state": "NOT_POSSIBLE"}}
+
     def _announce_finished_runs(self) -> None:
         """Says in the chat that the work it started is finished. A message that cannot be written never stops the work."""
         try:
-            announce_finished_runs(self.store, self.config.project_id)
+            announce_finished_runs(self.store, self.config.project_id, self._last_look)
         except Exception as exc:  # noqa: BLE001
             self._emit_event("CHAT_ANNOUNCEMENT_FAILED", "WARNING", f"The closing chat message was not written: {type(exc).__name__}")
 
@@ -995,6 +1074,11 @@ class LocalExecutionService:
                 self._emit_event("OPERATOR_PAUSED", "INFO", "Service paused by explicit operator control; waiting for resume.")
             return {"cycle_state": "PAUSED", "due_alerts": due_alerts, "should_wait": True, "should_stop": False}
 
+        if self._no_internet():
+            self.store.update_service_worker(
+                self.worker_id, status="WAITING_FOR_EVENT", clear_current_task=True, idle_reason=WAITING_FOR_INTERNET, last_action=WAITING_FOR_INTERNET)
+            return {"cycle_state": "WAITING_FOR_EVENT", "reason": WAITING_FOR_INTERNET, "due_alerts": due_alerts, "should_wait": True, "should_stop": False}
+
         # Gate 3: If all planned tasks are already COMPLETED, finalize & wait cleanly (zero duplicate execution!)
         # Work items are brought up to date first: a stop may have hit between finishing a task and recording it there.
         self.engine.reconcile_work_items(pid)
@@ -1082,12 +1166,20 @@ class LocalExecutionService:
                         self.store.update_task_state(pid, t["task_id"], target_status)
                         requeued.append(t["task_id"])
                 if requeued:
+                    self._provider_retry_at = None  # another tool or another account can go on now
                     self._emit_event(
                         "PAUSED_TASKS_REQUEUED_ON_VALID_AUTH",
                         "INFO",
                         f"Re-queued paused task(s) {requeued} now that valid authorization covers AVAILABLE agent(s) {available_authorized}.",
                         {"requeued_tasks": requeued, "available_authorized_agents": available_authorized},
                     )
+
+        # The provider was busy at the last look: nothing is asked again before its time (a signal from the owner's side looks at once).
+        if self._provider_retry_at is not None and time.time() < self._provider_retry_at:
+            self._wait_for_provider(self._provider_retry_at)
+            return {"cycle_state": "WAITING_FOR_EVENT", "reason": WAITING_FOR_LIMIT if self._limited_tool else WAITING_FOR_PROVIDER,
+                    "due_alerts": due_alerts, "should_wait": True, "should_stop": False}
+        self._provider_retry_at = self._limited_tool = None
 
         # Reset idle dedupe key and execute ONE workflow step!
         self._last_idle_logged_key = None
@@ -1104,6 +1196,10 @@ class LocalExecutionService:
             )
         except LiveAuthorizationError as exc:
             err_msg = redact_incident_text(str(exc))
+            retry_at = self.engine.next_try_after_outage(pid, others_failed=True)
+            if retry_at is not None:  # the chosen model has an outage and the backup model could not be asked: wait for the chosen one
+                self._wait_for_provider(retry_at, detail=err_msg)
+                return {"cycle_state": "WAITING_FOR_EVENT", "reason": WAITING_FOR_PROVIDER, "due_alerts": due_alerts, "should_wait": True, "should_stop": False}
             # The same block seen again on the next idle wake-up keeps its first alert, event and notification
             # instead of adding an identical copy every few seconds. A different reason, or any cycle that gets
             # past this point, records normally again.
@@ -1194,12 +1290,8 @@ class LocalExecutionService:
             worker_status = "AWAITING_HUMAN_APPROVAL"
             idle_reason = "AWAITING_HUMAN_APPROVAL"
             try:
-                self._desktop_notifier.notify(
-                    category="HUMAN_DECISION_NEEDED",
-                    project_id=pid,
-                    dedupe_key=str(step_res.get("decision_id") or step_task_id or "human_gate"),
-                    detail_hint="approval",
-                )
+                waiting = [d for d in self.store.list_pending_human_decisions(pid) if step_task_id in (None, d["task_id"])]
+                self._tell_owner_of_decision(pid, waiting[-1] if waiting else {"decision_id": step_task_id or "human_gate"})
             except Exception:
                 pass
         elif action == "GLOBAL_HUMAN_REJECTION_HOLD":
@@ -1220,6 +1312,15 @@ class LocalExecutionService:
             worker_status = "STOPPING"
             idle_reason = "OPERATOR_STOPPED"
             self.request_shutdown("operator_stopped")
+        elif status_val == "SAFE_STOP_NO_QUALIFIED_FALLBACK" and (retry_at := self.engine.next_try_after_outage(pid)) is not None:
+            worker_status = "WAITING_FOR_EVENT"
+            idle_reason = self._wait_for_provider(retry_at)
+        elif action == WAITING_FOR_PROVIDER:
+            worker_status, should_wait = "WAITING_FOR_EVENT", True
+            idle_reason = self._wait_for_provider(float(step_res["next_try_at_epoch"]))
+        elif action == "USAGE_LIMITED_PAUSED" and step_res.get("next_try_at_epoch") is not None:
+            worker_status = "WAITING_FOR_EVENT"
+            idle_reason = self._wait_for_limit(float(step_res["next_try_at_epoch"]), str(step_res["agent_kind"]))
         elif action in ("SAFE_STOP", "HALTED", "USAGE_LIMITED_PAUSED", "HANDOFF_CONFLICT_BLOCKED"):
             worker_status = "SAFE_STOPPED"
             idle_reason = status_val
@@ -1354,7 +1455,11 @@ class LocalExecutionService:
                 if max_cycles is not None and cycle_idx >= int(max_cycles):
                     break
                 cycle_idx += 1
+                if self._keep_awake is not None:
+                    self._keep_awake.hold()
                 res = self.run_single_cycle()
+                if self._keep_awake is not None and res.get("should_wait") and not self._goes_on_soon():
+                    self._keep_awake.release()
                 cycles_log.append(res)
                 if res.get("should_stop") or self._shutdown_event.is_set():
                     break
@@ -1365,13 +1470,26 @@ class LocalExecutionService:
                         break
                     wake_reasons = self._wait_event_driven()
                     if not self._shutdown_event.is_set() and any(r != "deadline" for r in wake_reasons):
+                        self._provider_retry_at = None
                         self._emit_event(
                             "WAKEUP_SIGNAL",
                             "INFO",
                             f"Service woken by event-driven signal: {wake_reasons}.",
                             {"wake_reasons": wake_reasons},
                         )
+        except Exception as exc:
+            # A fault of Deciplain itself. Without a word about it, it would look as if the computer had been turned off.
+            why = redact_incident_text(f"{type(exc).__name__}: {exc}")[:600]
+            self._shutdown_reason = self._shutdown_reason or OWN_ERROR
+            try:
+                self._emit_event("SERVICE_FAILED", "ERROR", f"The background work ended with an error: {why}", {"error": why, "where": traceback.format_exc()[-3000:]})
+                self.store.update_service_worker(self.worker_id, last_error=why)
+            except Exception:  # noqa: BLE001 - the error itself matters more than the note about it
+                pass
+            raise
         finally:
+            if self._keep_awake is not None:
+                self._keep_awake.close()
             shutdown_info = self.shutdown()
             if installed_signals:
                 try:

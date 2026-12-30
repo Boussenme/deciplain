@@ -53,7 +53,8 @@ Open **Settings → Project Controls**:
    building**.
 
 That is all. The chat shows each step and says when the work is **finished**. The next request in this folder starts
-without a question. In a **New Project** there is no question at all.
+without a question. In a **New Project** there is no such window. For something
+new, the Architect may show a few cards first, so that you can choose what it should be like.
 
 Each change is tried in a sandbox first and is applied only after the tests pass. You can stop at any time in **Settings →
 Project Controls**.

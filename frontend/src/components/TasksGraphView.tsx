@@ -86,6 +86,8 @@ function routingBasisLabel(basis: unknown): string {
       return 'Verified record';
     case 'VERIFIED_EXECUTOR_EVIDENCE':
       return 'Verified record';
+    case 'ARCHITECT_CHOICE':
+      return `${ARCHITECT}'s pick`;
     case 'SOL_RECOMMENDATION_PROVISIONAL':
       return `${ARCHITECT}'s pick · provisional`;
     case 'OWNER_ORDER_PROVISIONAL':
@@ -107,6 +109,10 @@ function modelBasisLabel(basis: unknown): string {
       return 'Verified record';
     case 'BENCHMARK_PROVISIONAL':
       return 'Benchmark · provisional';
+    case 'ARCHITECT_CHOICE':
+      return `chosen by the ${ARCHITECT}`;
+    case 'WORK_LEVEL':
+      return 'model chosen by how hard the task is';
     case 'PROVISIONAL_RULE':
       return 'Rule · provisional';
     case 'EXECUTOR_DEFAULT':

@@ -97,4 +97,6 @@ uninstall Deciplain, then delete this folder and these keys yourself. You cannot
 | macOS | `~/Library/Application Support/Deciplain` | Keychain Access → login: entries named `Luna/Sol Provider Credential …` and `Luna/Sol Trusted Device …` |
 | Linux | `~/.local/state/deciplain` | KDE Wallet Manager, Seahorse ("Passwords and Keys") or KeePassXC: entries named `Luna/Sol Provider Credential …` and `Luna/Sol Trusted Device …` |
 
+On every system there is also the hidden folder `.deciplain` in your home folder. It holds the rules of each project.
+
 Your project folders are never removed.

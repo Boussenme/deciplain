@@ -45,6 +45,7 @@ from integration.external_agent_controller import (
     format_governed_agent_prompt,
     redact_event_object,
 )
+from integration import workshop
 from integration.project_store import utc_now_iso
 from integration.workflow_engine import redact_incident_text
 
@@ -75,6 +76,16 @@ RESTRICTIVE_ANTIGRAVITY_SETTINGS: Dict[str, Any] = {
         "deny": ["command(*)", "read_url(*)", "execute_url(*)", "mcp(*)", "unsandboxed(*)"],
     },
 }
+
+
+
+def settings_with(workshop_is_there: bool) -> Dict[str, Any]:
+    """The same settings; with the workshop (integration/workshop.py) its two tools are allowed, and still nothing else runs."""
+    if not workshop_is_there:
+        return RESTRICTIVE_ANTIGRAVITY_SETTINGS
+    rules = RESTRICTIVE_ANTIGRAVITY_SETTINGS["permissions"]
+    return {**RESTRICTIVE_ANTIGRAVITY_SETTINGS, "permissions": {
+        **rules, "allow": [f"mcp({workshop.NAME}/run)", f"mcp({workshop.NAME}/look)"], "deny": [r for r in rules["deny"] if r != "mcp(*)"]}}
 
 
 PROFILE_HOME_ENV = "DECIPLAIN_ANTIGRAVITY_HOME"
@@ -161,6 +172,8 @@ class AntigravityAgentAdapter:
     """Governed adapter for the local `agy` CLI (or an offline test double named by `executable`)."""
 
     agent_kind: str = ANTIGRAVITY_AGENT_KIND
+    commands_off = True  # RESTRICTIVE_ANTIGRAVITY_SETTINGS: no command runs
+    can_use_workshop = True
     # Where the controller mounts the private agent home inside the sandbox (HOME=/agent_home).
     sandbox_config_subdir: str = ""  # the whole private profile home is mounted as /agent_home
     sandbox_config_env: Tuple[Tuple[str, str], ...] = ()
@@ -240,7 +253,7 @@ class AntigravityAgentAdapter:
             raise FileNotFoundError("Antigravity CLI binary ('agy') not found on PATH.")
         argv = [bin_path, "--input-format", "stream-json", "--output-format", "stream-json",
                 "--mode", self.mode, "--disable-slash-commands",
-                "--settings", json.dumps(RESTRICTIVE_ANTIGRAVITY_SETTINGS, sort_keys=True, separators=(",", ":"))]
+                "--settings", json.dumps(settings_with(spec.workshop), sort_keys=True, separators=(",", ":"))]
         if self.terminal_sandbox:
             argv.append("--sandbox")
         if spec.model_override:
@@ -251,6 +264,27 @@ class AntigravityAgentAdapter:
             argv.extend(["--conversation", str(spec.resume_session_id)])
         line = json.dumps({"event": "user", "message": {"content": format_governed_agent_prompt(spec)}}, ensure_ascii=False)
         return argv, line + "\n"
+
+    def look_command(self, prompt: str, model: Optional[str]) -> Tuple[List[str], str]:
+        """One question about the files in its folder, which is a copy that is thrown away."""
+        if model and not _MODEL_SLUG_RE.match(model):
+            raise ValueError(f"INVALID_MODEL_OVERRIDE: {model!r}")
+        args = ["--input-format", "stream-json", "--output-format", "stream-json", "--mode", self.mode, "--disable-slash-commands",
+                "--settings", json.dumps(RESTRICTIVE_ANTIGRAVITY_SETTINGS, sort_keys=True, separators=(",", ":")),
+                *(["--sandbox"] if self.terminal_sandbox else []), *(["--model", model] if model else [])]
+        return args, json.dumps({"event": "user", "message": {"content": prompt}}, ensure_ascii=False) + "\n"
+
+    @staticmethod
+    def look_answer(stdout: str) -> str:
+        for line in reversed((stdout or "").splitlines()):
+            try:
+                said = json.loads(line)
+            except ValueError:
+                continue
+            body = said.get("result") if isinstance(said, dict) and said.get("event") == "result" else None
+            if isinstance(body, dict):
+                return str(body.get("response") or "") if body.get("status") == "SUCCESS" else ""
+        return ""
 
     def parse_event_line(self, line: str, seq: int) -> ExternalAgentEvent:
         ts = utc_now_iso()
@@ -309,6 +343,8 @@ class AntigravityAgentAdapter:
         return None
 
     def detect_usage_limit(self, events: Sequence[ExternalAgentEvent], stderr_text: str, exit_code: Optional[int]) -> Tuple[bool, Optional[str]]:
+        if exit_code == 0 and (self._result(events) or {}).get("status") == "SUCCESS":
+            return False, None  # the turn ended well: a tool that met somebody else's limit on the way did not stop it
         for ev in events:
             if ev.usage_limit_hit:
                 return True, ev.reset_hint

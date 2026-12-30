@@ -13,6 +13,9 @@ Inputs are facts, not opinions:
   - the owner's limits: privacy level, configured preference order, pinned models, an optional quota reserve (none unless set).
 
 Rules:
+  0. The Architect decides. It is shown the tools and models the owner's accounts really have, and when it names a tool AND a model
+     for a task, that is the choice as long as the hard limits allow it. Everything below is for a task without such a choice, for a
+     choice that cannot be used now (no quota left, not signed in), and for a correction after a failed check.
   1. Hard limits first: not authorized, not installed, not signed in, usage-limited, privacy, missing capability, or a model
      whose quota group is used up (0% left) is never chosen. There is no reserve unless the owner sets one in
      executor_routing.json; with one set, a model whose group is below it is not chosen either.
@@ -24,6 +27,9 @@ Rules:
      positioning where one exists (Anthropic: Opus for the most demanding work, Sonnet for balanced work), else the CLI's
      documented default family, and (c) a reasoning level matched to the task's complexity. None of this is a ranking.
   4. A model is sent only when the CLI listed it for a signed-in account (or the owner pinned it and the CLI listed it).
+     Claude Code has no list, but it documents short names for its current small, middle and strong model. For it the model
+     follows the work level of the task: easy, normal, design or hard, as the Architect judged it. A failed check raises the level.
+     If the account does not have that model, the engine goes on with the CLI's own default (`level_models` is then None).
   5. Same inputs, same decision: the decision carries a hash of its inputs.
 """
 
@@ -39,7 +45,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 from integration.role_names import ARCHITECT
 
-ROUTING_POLICY_VERSION = "executor-routing-v2"
+ROUTING_POLICY_VERSION = "executor-routing-v3"
 MIN_EVIDENCE = 3
 WILSON_Z = 1.96
 DEFAULT_QUOTA_RESERVE = 0.0  # no reserve unless the owner sets `quota_reserve`; a group with 0% left is never used
@@ -68,6 +74,19 @@ _DOCUMENTED_DEFAULT_FAMILIES: Tuple[str, ...] = ("gemini-4-neon",)
 _NOT_PROVISIONAL_PREFIXES: Tuple[str, ...] = ("gemini-pro-orchestrator",)
 _EFFORTS = ("low", "medium", "high", "xhigh")
 _EFFORT_FOR_COMPLEXITY = {"low": "medium", "medium": "high", "high": "xhigh"}
+# How demanding a task is. "design" (look, layout, animation) stands beside "normal": the owner's choice of 26 Dec 2026 is Sonnet for
+# it, also when it is big. That is a preference, not a measured ranking.
+WORK_LEVELS: Tuple[str, ...] = ("easy", "normal", "design", "hard")
+_RANK = {"easy": 0, "normal": 1, "design": 1, "hard": 2}
+LEVEL_MODELS: Dict[str, Dict[str, str]] = {"claude_code": {"easy": "haiku", "normal": "sonnet", "design": "sonnet", "hard": "opus"}}
+_COMPLEXITY_OF_LEVEL = {"easy": "low", "normal": "medium", "design": "medium", "hard": "high"}
+_LEVEL_WORDS = {"easy": "a small model for easy work", "normal": "a middle model for normal work",
+                "design": "the model the owner prefers for design work", "hard": "the strongest model for hard work"}
+# Titles of tasks that build the pages people see. The owner's choice of 27 Dec 2026: the design model does these, also when they are big.
+_VISIBLE_WORK_RE = re.compile(
+    r"\b(web ?sites?|static site|site generator|landing pages?|home ?page|user interface|ui|ux|front-?end|layout|themes?|stylesheets?|css|animations?|dashboards?|blogs?|magazine|"
+    r"online shop|web ?shops?|portfolio|web ?apps?)\b",
+    re.IGNORECASE)
 _SLUG_RE = re.compile(r"^(?P<family>.+?)-(?P<effort>low|medium|high|xhigh)$")
 
 _EXT_CATEGORY = {
@@ -103,6 +122,46 @@ def classify_task(task: Mapping[str, Any]) -> Dict[str, Any]:
             "scope_file_count": len(scope), "dependency_count": deps}
 
 
+def work_level_of(task: Mapping[str, Any], *, at_least: Optional[str] = None) -> Tuple[str, str]:
+    """(level, who set it). Without the Architect's word the task's shape decides, and then never the smallest model."""
+    own = str(task.get("work_level") or "").strip().lower()
+    level, by = (own, "ARCHITECT") if own in WORK_LEVELS else ("hard" if classify_task(task)["complexity"] == "high" else "normal", "DECIPLAIN")
+    scope = [str(p).strip("/") for p in task.get("scope_paths") or ()]
+    behind = any(p.startswith("web/control") for p in scope) and not any(p == "web" or p.startswith(("web/app", "web/src", "web/components", "web/pages")) for p in scope)
+    whole_site = any(str(p).strip("/") == "web" for p in task.get("scope_paths") or ())  # the first version of a site, whatever its title says
+    if level == "hard" and not behind and (whole_site or _VISIBLE_WORK_RE.search(str(task.get("title") or ""))):
+        level, by = "design", "DECIPLAIN"  # a failed check still brings the strongest model
+    if at_least in WORK_LEVELS and _RANK[at_least] > _RANK[level]:
+        level, by = at_least, "RAISED"
+    return level, by
+
+
+def next_level(level: Optional[str]) -> str:
+    return "normal" if level == "easy" else "hard"
+
+
+def higher_level(a: Optional[str], b: Optional[str]) -> Optional[str]:
+    return a if b not in WORK_LEVELS or (a in WORK_LEVELS and _RANK[a] >= _RANK[b]) else b
+
+
+def level_of_model(model_id: Optional[str], level_models: Optional[Mapping[str, str]]) -> Optional[str]:
+    """The highest work level that this model stands for, by the tool's own list or by the effort in its name."""
+    named = [lv for lv, m in (level_models or {}).items() if m == model_id]
+    if named:
+        return max(named, key=lambda lv: _RANK[lv])
+    return {"low": "easy", "medium": "normal", "high": "hard", "xhigh": "hard", "max": "hard"}.get(model_effort(model_id) or "")
+
+
+def level_after_earlier_tries(decisions: Sequence[Mapping[str, Any]], *, task_revision: int) -> Optional[str]:
+    """The lowest level for a new try of the same task: never below the last one, and one higher after a failed check."""
+    last = next((d for d in reversed(decisions) if int(d.get("task_revision") or 0) == int(task_revision)
+                 and (d.get("decision") or {}).get("work_level") in WORK_LEVELS), None)
+    if last is None:
+        return None
+    level = last["decision"]["work_level"]
+    return next_level(level) if str(last.get("outcome")) == "VERIFIED_FAILED" else level
+
+
 def model_family(model_id: Optional[str]) -> Optional[str]:
     if not model_id:
         return None
@@ -132,6 +191,7 @@ class ExecutorFacts:
     # slug -> {"group": str, "remaining_fraction": float, "reset_time": str|None}; None: the CLI reports no quota
     model_quota: Optional[Mapping[str, Mapping[str, Any]]] = None
     quota_checked_at: Optional[str] = None
+    level_models: Optional[Mapping[str, str]] = None  # work level -> short model name, for a CLI without a model list
 
 
 @dataclass(frozen=True)
@@ -196,6 +256,12 @@ def _pick_effort(slugs_by_effort: Mapping[str, str], wanted: str) -> Optional[st
     return None
 
 
+def _why_this_level(level: str, level_by: str) -> str:
+    return _LEVEL_WORDS[level] + {
+        "ARCHITECT": f", as {ARCHITECT} judged it", "RAISED": ", because an earlier try did not pass",
+        "DECIPLAIN": ", judged by the size of the task"}[level_by]
+
+
 def _provisional_model(fx: ExecutorFacts, options: Sequence[str], complexity: str) -> Tuple[Optional[str], str]:
     """Model choice without enough evidence. Returns (model, reason). Never invents a ranking."""
     fams: Dict[str, Dict[str, str]] = {}
@@ -250,12 +316,18 @@ def route_task(
     executor_privacy: str = "standard",
     trigger: str = "TASK_START",
     quota_reserve: float = DEFAULT_QUOTA_RESERVE,
+    at_least_level: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Returns the decision as a plain dict (stored as-is and shown to the owner)."""
     cls = classify_task(task)
-    category, complexity = cls["category"], cls["complexity"]
+    level, level_by = work_level_of(task, at_least=at_least_level)
+    category = cls["category"]
+    complexity = cls["complexity"] if level_by == "DECIPLAIN" else _COMPLEXITY_OF_LEVEL[level]
     pinned = {str(k): str(v) for k, v in (pinned_models or {}).items() if v}
     sol_rec = str(task.get("recommended_execution_agent") or "").strip().lower() or None
+    sol_model = str(task.get("recommended_model") or "").strip() or None
+    if level == "design" and sol_rec == "claude_code" and sol_model == "opus":
+        sol_model = None  # the owner's decision of 29 Dec 2026: Sonnet designs. A model the owner pinned still counts, and a repair that needs more gets level "hard"
     ev_list = [e for e in evidence if e.category == category]
     bench = {b.model_family: b for b in benchmark}
 
@@ -318,7 +390,9 @@ def route_task(
             usable = options if fx.models is not None and fx.models_verified_for_account else []
             ranked = [((s["lower_bound"] or 0), (s["reliability"] or 0), -(s["median_duration_s"] or 1e9), m)
                       for m, s in per_model.items() if s["verified_total"] >= MIN_EVIDENCE and m in usable]
-            if ranked:
+            if sol_model and fx.agent_kind == sol_rec and sol_model in (usable or (fx.level_models or {}).values()):
+                model_id, model_basis, model_reason = sol_model, "ARCHITECT_CHOICE", f"{ARCHITECT} chose it for this task"
+            elif ranked:
                 ranked.sort(reverse=True)
                 m = ranked[0][3]
                 s = per_model[m]
@@ -345,6 +419,9 @@ def route_task(
                 elif usable:
                     model_id, model_reason = _provisional_model(fx, usable, complexity)
                     model_basis = "PROVISIONAL_RULE" if model_id else "EXECUTOR_DEFAULT"
+                elif fx.models is None and fx.level_models:
+                    model_id, model_basis = fx.level_models[level], "WORK_LEVEL"
+                    model_reason = _why_this_level(level, level_by)
         q = _quota_of(fx, model_id)
         b = bench.get(model_family(model_id) or "")
         bench_note = ({"model_family": b.model_family, "evaluable_runs": b.evaluable_runs, "passed_runs": b.passed_runs,
@@ -387,9 +464,13 @@ def route_task(
         return (-(s.get("lower_bound") or 0), -(s.get("reliability") or 0), s.get("median_duration_s") or 1e9,
                 -(rem if rem is not None else 0), rank_of.get(c["agent_kind"], 99))
 
+    by_architect = next((c for c in eligible if c["agent_kind"] == sol_rec and sol_model
+                         and (c["model_basis"] == "ARCHITECT_CHOICE" or c["model_id"] == sol_model)), None)
     with_model_evidence = [c for c in eligible if c["model_basis"] == "EVIDENCE"]
     with_exec_evidence = [c for c in eligible if c["evidence_total"] >= MIN_EVIDENCE]
-    if with_model_evidence:
+    if by_architect is not None:
+        chosen, basis = by_architect, "ARCHITECT_CHOICE"
+    elif with_model_evidence:
         with_model_evidence.sort(key=lambda c: evkey(c, c["evidence_by_model"][c["model_id"]]))
         chosen, basis, provisional = with_model_evidence[0], "VERIFIED_EVIDENCE", False
     elif with_exec_evidence:
@@ -408,12 +489,12 @@ def route_task(
 
     inputs = {
         "policy": ROUTING_POLICY_VERSION, "task_id": task.get("task_id"), "task_revision": int(task.get("task_revision") or 0),
-        "scope_paths": sorted(str(p) for p in (task.get("scope_paths") or [])), "sol_recommendation": sol_rec,
+        "scope_paths": sorted(str(p) for p in (task.get("scope_paths") or [])), "sol_recommendation": sol_rec, "sol_model": sol_model,
         "executors": [asdict(fx) for fx in executors],
         "evidence": sorted([asdict(e) for e in ev_list], key=lambda d: json.dumps(d, sort_keys=True, default=str)),
         "benchmark": sorted([asdict(b) for b in benchmark], key=lambda d: json.dumps(d, sort_keys=True)),
         "preference_order": list(preference_order), "pinned_models": pinned, "executor_privacy": executor_privacy,
-        "trigger": trigger, "quota_reserve": quota_reserve,
+        "trigger": trigger, "quota_reserve": quota_reserve, "work_level": level, "work_level_set_by": level_by,
     }
     inputs_sha = hashlib.sha256(json.dumps(inputs, sort_keys=True, default=str).encode("utf-8")).hexdigest()
     return {
@@ -423,8 +504,11 @@ def route_task(
         "trigger": trigger,
         "category": category,
         "complexity": complexity,
+        "work_level": level,
+        "work_level_set_by": level_by,
         "required_capabilities": cls["required_capabilities"],
         "sol_recommendation": sol_rec,
+        "sol_model": sol_model,
         "executor_privacy": executor_privacy,
         "quota_reserve": quota_reserve,
         "chosen_agent_kind": chosen["agent_kind"] if chosen else None,
@@ -447,7 +531,9 @@ def explain(chosen: Optional[Dict[str, Any]], basis: str, category: str, candida
         return f"No authorized executor can take this {category} task right now.{tail}"
     who = names.get(chosen["agent_kind"], chosen["agent_kind"])
     model = f" with {chosen['model_id']}" if chosen["model_id"] else " with its own default model"
-    if basis == "VERIFIED_EVIDENCE":
+    if basis == "ARCHITECT_CHOICE":
+        why = f"{ARCHITECT} chose this tool and model for the task"
+    elif basis == "VERIFIED_EVIDENCE":
         why = f"it has the strongest genuine verified record for this model on {category} tasks"
     elif basis == "VERIFIED_EXECUTOR_EVIDENCE":
         why = (f"it has the strongest genuine verified record on {category} tasks "
@@ -459,7 +545,7 @@ def explain(chosen: Optional[Dict[str, Any]], basis: str, category: str, candida
     else:
         why = f"it is first in the default order; there is not yet enough genuine verified evidence on {category} tasks" + (
             f" and {ARCHITECT}'s recommendation ({names.get(sol_rec, sol_rec)}) is not eligible" if sol_rec else "")
-    model_why = f" Model: {chosen['model_reason']}." if chosen.get("model_reason") else ""
+    model_why = f" Model: {chosen['model_reason']}." if chosen.get("model_reason") and basis != "ARCHITECT_CHOICE" else ""
     b = chosen.get("benchmark")
     bench = (f" Benchmark note: {b['passed_runs']} of {b['evaluable_runs']} evaluable {b['model_family']} runs passed "
              f"({b['harness']}){'' if b['ranks'] else ', too few to rank'}." if b else "")

@@ -8,6 +8,7 @@ Three separate layers, from weakest to strongest:
 
 An owner can allow `process`, `network`, `native_code` or `dynamic_code` in the workspace's verification contract
 (`permitted_capabilities`). That lifts layers 1 and 2 for it. Layer 3 always stays.
+`packages` is for web projects: their npm packages are installed and built, each in a sandbox of its own (integration/web_build.py).
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ import shutil
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 import uuid
 
-CAPABILITIES = ("process", "network", "native_code", "dynamic_code")
+CAPABILITIES = ("process", "network", "native_code", "dynamic_code", "packages")
 GUARD_SOURCE = Path(__file__).resolve().parent / "sandbox_guard.py"
 
 
@@ -64,6 +65,23 @@ _METHODS = {
 }
 _BUILTINS = ("eval", "exec", "compile", "__import__", "__builtins__", "__loader__")
 _REENTRY = ("os", "sys", "subprocess", "socket", "importlib", "builtins", "ctypes", "pty")  # reachable through other modules
+
+
+def refused_code_in_words(permitted: Sequence[str] = ()) -> str:
+    """What a coding tool has to know before it starts: code with any of this is refused before its tests run."""
+    groups = (
+        ("process", "starting programs (subprocess, os.system, os.popen, pty, webbrowser)"),
+        ("network", "using the network (socket, ssl, urllib.request, http.client, http.server, requests, httpx, smtplib, ftplib)"),
+        ("native_code", "native code (ctypes, cffi)"),
+        ("dynamic_code", "loading or running code indirectly (importlib, runpy, imp, builtins, eval, exec, compile, __import__, sys.modules)"),
+    )
+    refused = [words for cap, words in groups if cap not in permitted]
+    if not refused:
+        return ""
+    return (
+        "Deciplain's safety check refuses the whole result if ANY Python file, tests included, contains: " + "; ".join(refused) + ". "
+        "In tests, add the source folder with sys.path.insert and use plain import statements at the top of the file."
+    )
 
 
 def _judge(dotted: str) -> Optional[Tuple[str, str]]:

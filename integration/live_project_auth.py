@@ -32,6 +32,7 @@ import time
 import uuid
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from integration.deciplain_home import contract_path as rules_path
 from integration.frozen_config import FrozenSystemConfig
 from integration.project_store import assert_human_actor, utc_now_iso
 from runner.guard import get_operator_key_path, get_or_create_operator_secret
@@ -863,7 +864,7 @@ CANONICAL_SYSTEM_REPO_ROOT = Path(__file__).resolve().parent.parent  # Deciplain
 def compute_workspace_contract_sha256(workspace_dir: str | Path) -> str:
     """Computes SHA-256 of `<workspace>/verification_contract.json` if present, else empty string."""
     ws = Path(workspace_dir).expanduser().resolve()
-    cpath = ws / "verification_contract.json"
+    cpath = rules_path(ws)
     if not cpath.is_file() or cpath.is_symlink():
         return ""
     return hashlib.sha256(cpath.read_bytes()).hexdigest()
@@ -1162,11 +1163,16 @@ def sync_grants_from_active_project_policy(
     project_id: str,
     workspace_dir: str | Path,
     now_epoch: Optional[float] = None,
+    for_action: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Deterministically derives revision- & plan_hash-bound sub-grants from an ACTIVE ProjectExecutionPolicy.
 
     Preserves nonfinancial boundaries (project/workspace/contract pinning, frozen routing, role scopes,
     and Global Rejection Hold isolation) without local monetary ceilings, dispatch limits, or policy expiry.
+
+    Planning and execution never share a grant. A project with a plan has the execution grant; when its next request has to be
+    planned, the engine names that step (`for_action`) and the planning grant takes its place, and the other way round. Both
+    come only from what the owner's policy allows. Without `for_action` a planning grant for the present plan stays.
     """
     policy = store.get_active_project_execution_policy(project_id)
     if policy is None:
@@ -1270,7 +1276,12 @@ def sync_grants_from_active_project_policy(
     else:
         if plan_rev == 0:
             plan_acts = sorted(actions & STANDARD_PLANNING_ACTIONS)
-            if plan_acts:
+            if (for_action == "luna_relay" and actions & {"luna_relay", "sol_review"}  # the same rule as for finished work below
+                    and default_frozen_live_routes(frozen_config).get("luna")):
+                # The Guide compares a proposed plan with the request (integration/plan_check.py): for this step a grant that can only
+                # do that takes the planning grant's place; the next planning step brings the planning grant back.
+                _ensure_live_subgrant("workflow", [for_action])
+            elif plan_acts:
                 _ensure_live_subgrant("workflow", plan_acts)
             else:
                 non_plan_ro = sorted(actions & (READ_ONLY_REVIEW_ACTIONS | LUNA_BRIDGE_ACTIONS))
@@ -1285,7 +1296,19 @@ def sync_grants_from_active_project_policy(
                 else (READ_ONLY_REVIEW_ACTIONS | LUNA_BRIDGE_ACTIONS)
             )
             exec_acts = sorted(actions & allowed_post_plan)
-            if exec_acts:
+            if "sol_review" in exec_acts and "luna_relay" not in exec_acts and default_frozen_live_routes(frozen_config).get("luna"):
+                # A review the owner allowed starts with the Guide reading the work, so that the Architect needs less.
+                exec_acts = sorted([*exec_acts, "luna_relay"])
+            plan_acts = sorted(actions & STANDARD_PLANNING_ACTIONS)
+            cur_wf = store.get_active_live_project_authorization(project_id, grant_category="workflow")
+            planning_now = (
+                for_action in STANDARD_PLANNING_ACTIONS if for_action is not None
+                else cur_wf is not None and int(cur_wf["plan_revision"]) == plan_rev and str(cur_wf.get("plan_hash") or "") == plan_hash
+                and set(cur_wf.get("approved_actions") or ()) <= STANDARD_PLANNING_ACTIONS
+            )
+            if planning_now and plan_acts:
+                _ensure_live_subgrant("workflow", plan_acts)
+            elif exec_acts:
                 _ensure_live_subgrant("workflow", exec_acts)
             else:
                 _revoke_active_workflow_grant()

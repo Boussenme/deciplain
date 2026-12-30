@@ -294,7 +294,7 @@ class RoutingRefreshTests(unittest.TestCase):
             probe_agent_operational_health=lambda kind: (calls.append(kind) or {"available": True}),
             list_models_for_routing=lambda kind: {"ok": True, "models": [{"model_id": f"m-{token[0]}"}], "quota": None},
         )
-        return types.SimpleNamespace(clock_fn=lambda: 1000.0, external_agent_controller=ctl, _executor_probe_cache={})
+        return types.SimpleNamespace(clock_fn=lambda: 1000.0, external_agent_controller=ctl, _executor_probe_cache={}, _models_not_there=set())
 
     def test_account_change_refreshes_cached_models_at_once(self) -> None:
         token, calls = ["a:0"], []

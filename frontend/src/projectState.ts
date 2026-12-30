@@ -132,6 +132,36 @@ export function describeBackgroundWork(worker: WorkerLike, activeHold: GlobalHol
       canPause: true,
     };
   }
+  if (latest === 'WAITING_FOR_EVENT' && String((worker?.latest_worker as Record<string, unknown> | null)?.idle_reason || '').startsWith('WAITING_FOR_PROVIDER')) {
+    return {
+      ...base,
+      state: 'waiting',
+      label: 'AI provider is busy',
+      detail: 'The AI provider does not answer right now. Deciplain tries again by itself; you do not need to do anything.',
+      tone: 'waiting',
+      canPause: true,
+    };
+  }
+  if (latest === 'WAITING_FOR_EVENT' && String((worker?.latest_worker as Record<string, unknown> | null)?.idle_reason || '').startsWith('WAITING_FOR_INTERNET')) {
+    return {
+      ...base,
+      state: 'waiting',
+      label: 'Waiting for the internet',
+      detail: 'There is no internet connection. Deciplain goes on by itself when it is back; you do not need to do anything.',
+      tone: 'waiting',
+      canPause: true,
+    };
+  }
+  if (latest === 'WAITING_FOR_EVENT' && String((worker?.latest_worker as Record<string, unknown> | null)?.idle_reason || '').startsWith('WAITING_FOR_LIMIT')) {
+    return {
+      ...base,
+      state: 'waiting',
+      label: 'Waiting for your limit',
+      detail: 'The limit of your coding tool is used up. Deciplain goes on by itself when it is new; you do not need to do anything.',
+      tone: 'waiting',
+      canPause: true,
+    };
+  }
   if (latest === 'WAITING_FOR_EVENT') {
     return {
       ...base,
@@ -234,7 +264,23 @@ export function describeProviderHealth(routing: RoutingResponse | null | undefin
   });
   const solPrimary = routing.frozen_routing.sol.primary.model_id;
   const lunaPrimary = routing.frozen_routing.luna.primary.model_id;
-  const solDown = troubled.some((rs) => rs.role === 'sol' && rs.model_id === solPrimary);
+  const solState = troubled.find((rs) => rs.role === 'sol' && rs.model_id === solPrimary);
+  const solDown = Boolean(solState);
+  if (String(solState?.availability_status || '').toUpperCase() === 'RETRY_REQUIRED') {
+    return {
+      tone: 'warn',
+      label: `${ARCHITECT} did not answer last time`,
+      detail: `One request to ${ARCHITECT}’s model failed at its provider. Your next message simply tries again.`,
+    };
+  }
+  const solFallback = routing.frozen_routing.sol.fallback;
+  if (solDown && solFallback?.enabled && !troubled.some((rs) => rs.role === 'sol' && rs.model_id === solFallback.model_id)) {
+    return {
+      tone: 'warn',
+      label: `${ARCHITECT} on fallback`,
+      detail: `${ARCHITECT}’s first model is temporarily unavailable at its provider; the second model you chose (${solFallback.model_id}) is used meanwhile.`,
+    };
+  }
   const lunaDown = troubled.some((rs) => rs.role === 'luna' && rs.model_id === lunaPrimary);
   if (solDown) {
     return {

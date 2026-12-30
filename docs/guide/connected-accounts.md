@@ -58,4 +58,6 @@ Use only accounts that you are allowed to use under each provider's terms.
 3. Deciplain runs the project's own tests on the result in a **second sandbox, with no network**.
 4. Only if the tests pass, and only within the paths you allowed, is the change applied to your project.
 
-The Architect reviews every result before the next step.
+The Architect reviews the result. Hard, big and design tasks are reviewed before the next step. Small tasks that passed
+their tests are applied at once, and up to three of them are reviewed together. If the Architect finds a fault in one, it
+is corrected before the work counts as finished.

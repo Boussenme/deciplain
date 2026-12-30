@@ -198,6 +198,16 @@ def act(scope, b):
         (cwd / scope[0]).parent.mkdir(parents=True, exist_ok=True)
         (cwd / scope[0]).write_text(files[b[6:]], encoding="utf-8")
         return "ok", f"Implemented {scope[0]}."
+    if b.startswith("write_with_folder:"):  # the scope names a file and a whole folder
+        (cwd / scope[0]).write_text(files[b[18:]], encoding="utf-8")
+        for name in ("one.json", "sites/two/robots.txt"):
+            (cwd / scope[1] / name).parent.mkdir(parents=True, exist_ok=True)
+            (cwd / scope[1] / name).write_text("{}\n", encoding="utf-8")
+        return "ok", f"Implemented {scope[0]} with its data."
+    if b.startswith("only_first_file:"):  # a correction: the folder of the last attempt has to be there already
+        assert (cwd / scope[1] / "sites/two/robots.txt").exists(), "the files of the last attempt are gone"
+        (cwd / scope[0]).write_text(files[b[16:]], encoding="utf-8")
+        return "ok", f"Corrected {scope[0]}."
     if b.startswith("out_of_scope:"):
         (cwd / scope[0]).write_text(files[b[13:]], encoding="utf-8")
         (cwd / pathlib.Path(scope[0]).parent / "__init__.py").write_text("HACK = 1\n", encoding="utf-8")
@@ -374,6 +384,9 @@ init = {"type": "system", "subtype": "init", "session_id": sid}
 if "--model" in args:
     init["model"] = args[args.index("--model") + 1]
 print(json.dumps(init), flush=True)
+if init.get("model") and init["model"] in os.environ.get("MOCK_CLAUDE_MISSING_MODELS", "").split(","):  # words of claude 2.1.358
+    print(json.dumps({"type": "result", "subtype": "success", "session_id": sid, "is_error": True, "result":
+          f"There's an issue with the selected model ({init['model']}). It may not exist or you may not have access to it."}), flush=True); sys.exit(1)
 scope, b = behaviour(prompt)
 end, text = act(scope, b)
 if end == "quota":

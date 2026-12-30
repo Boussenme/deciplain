@@ -19,6 +19,7 @@ Treats all model outputs and repository content strictly as untrusted data:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import ast
 import fnmatch
 import hashlib
 import json
@@ -40,6 +41,8 @@ from integration.candidate_isolation import (
     read_guard_report,
     scan_generated_python,
 )
+
+from integration import web_build
 
 REPO_DIR = Path(__file__).resolve().parent.parent  # this source tree, wherever it is installed
 HARNESS_V2_DIR = REPO_DIR / "advanced_benchmark" / "harness_v2"
@@ -79,8 +82,8 @@ def _normalize_contract_path(raw_path: str, *, field_name: str, allow_glob: bool
 
 def _paths_overlap(path_a: str, path_b: str) -> bool:
     """Returns True if two normalized relative paths are identical or one is a prefix directory of the other."""
-    a = path_a.strip().replace("\\", "/").lstrip("./").rstrip("/")
-    b = path_b.strip().replace("\\", "/").lstrip("./").rstrip("/")
+    a = path_a.strip().replace("\\", "/").removeprefix("./").rstrip("/")
+    b = path_b.strip().replace("\\", "/").removeprefix("./").rstrip("/")
     if not a or not b:
         return False
     return a == b or a.startswith(b + "/") or b.startswith(a + "/")
@@ -452,7 +455,7 @@ DEFAULT_SECURITY_FORBIDDEN_PATTERNS: Tuple[Tuple[str, str], ...] = (
 )
 
 _FILE_BLOCK_RE = re.compile(
-    r"^###\s+FILE:\s*(?P<path>[^\n\r]+?)\s*\r?\n```[a-zA-Z0-9_-]*\r?\n(?P<body>.*?)\r?\n```",
+    r"^###\s+FILE:\s*(?P<path>[^\n\r]+?)\s*\r?\n(?P<fence>`{3,})[a-zA-Z0-9_-]*\r?\n(?P<body>.*?)\r?\n(?P=fence)(?!`)",
     re.MULTILINE | re.DOTALL,
 )
 
@@ -627,6 +630,16 @@ class ProjectVerificationContract:
                 return True
         return False
 
+    @property
+    def own_tests_dir(self) -> Optional[str]:
+        """The folder in which the models write this project's tests ("tests/"), or None when its tests are the owner's."""
+        for cmd in self.test_commands:
+            if tuple(cmd[1:5]) == ("-m", "unittest", "discover", "-s") and len(cmd) > 5:
+                folder = cmd[5].strip("/") + "/"
+                if folder in self.allowed_write_paths:
+                    return folder
+        return None
+
     def resolve_test_commands_for_scope(self, task_scope_paths: Optional[Sequence[str]]) -> Tuple[Tuple[str, ...], ...]:
         if not task_scope_paths or not self.scoped_test_commands:
             return self.test_commands
@@ -765,6 +778,27 @@ def _validate_command_argv(argv: Sequence[str]) -> Tuple[bool, str]:
     if any(tok in ("-c", "&&", ";", "|", "`") for tok in argv):
         return False, f"Disallowed inline/shell token in verification command: {list(argv)}"
     return True, "ok"
+
+
+def _has_code(path: Path) -> bool:
+    """False for a Python file in which nothing can be tested: empty, or only a description and names like __version__."""
+    try:
+        body = ast.parse(path.read_text(encoding="utf-8")).body
+    except (OSError, ValueError, SyntaxError):
+        return True
+    return not all(
+        (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant))
+        or (isinstance(n, ast.Assign) and all(isinstance(t, ast.Name) and t.id.startswith("__") for t in n.targets) and _is_plain(n.value))
+        for n in body
+    )
+
+
+def _is_plain(value: ast.expr) -> bool:
+    try:
+        ast.literal_eval(value)
+    except ValueError:
+        return False
+    return True
 
 
 def _parse_unittest_counts(stderr_or_stdout: str, returncode: Optional[int]) -> Tuple[int, int]:
@@ -950,7 +984,9 @@ class IsolatedProjectVerifier:
         # Static security scan on proposed untrusted code BEFORE executing inside sandbox
         sec_violations: List[str] = []
         for rel, content in extracted.items():
-            for pat, reason in contract.security_forbidden_patterns:
+            # Words such as "exec(" are ordinary JavaScript. A web project only ever runs in the sandbox without a network.
+            in_web_project = web_build.PACKAGES in contract.permitted_capabilities and rel.startswith(f"{web_build.WEB_DIR}/") and not is_python_file(rel, content)
+            for pat, reason in () if in_web_project else contract.security_forbidden_patterns:
                 if re.search(pat, content, re.IGNORECASE):
                     sec_violations.append(f"SECURITY_VIOLATION:{rel}:{reason}")
             if is_python_file(rel, content):
@@ -1026,11 +1062,28 @@ class IsolatedProjectVerifier:
             cmd_logs: List[Dict[str, Any]] = []
             feedback_lines: List[str] = []
 
+            if web_build.PACKAGES in contract.permitted_capabilities:
+                web = web_build.web_root(iso_repo)
+                if not any(p.relative_to(iso_repo).parts[0] != web_build.WEB_DIR and _has_code(p) for p in iso_repo.rglob("*.py")):
+                    all_cmds = []  # no Python here: the build is the check
+                if web is not None:
+                    built = web_build.build(iso_repo)
+                    total_tests, total_passed = 1, int(built.ok)
+                    if not built.ok:
+                        blockers.append("WEB_BUILD_FAILED")
+                        feedback_lines.append(f"[BUILD FAILURE] {_sanitize_output(built.text)}")
+                    cmd_logs.append({"kind": "web_build", "argv": ["npm", "run", "build"], "ok": built.ok, "seconds": round(built.seconds, 1),
+                                     "passed": int(built.ok), "total": 1})
+                elif not all_cmds:
+                    total_tests = total_passed = 1  # for example the README, before there is anything to run
             guard_dir = Path(tmp) / "guard"
             marker = prepare_guard(guard_dir, generated_files=sorted(extracted), permitted=contract.permitted_capabilities,
                                    root=_visible_repo_root(sandbox, iso_repo))
             policy_violations: List[str] = []
             binds = [(str(iso_repo), "/work/repo", False), (str(guard_dir), "/work/guard", False)]
+            no_tests_in = contract.own_tests_dir
+            if no_tests_in is not None and any((iso_repo / no_tests_in).glob("test*.py")):
+                no_tests_in = None
             for kind, argv in all_cmds:
                 proc = sandbox.run(
                     binds=binds,
@@ -1069,6 +1122,9 @@ class IsolatedProjectVerifier:
                         if any(k in ln for k in ("FAIL:", "ERROR:", "AssertionError", "ValueError", "TypeError", "SyntaxError", "FAILED ("))
                     ]
                     excerpt = "\n".join(tail_lines[-12:]) if tail_lines else combined[-800:]
+                    if no_tests_in is not None and argv[1:5] == ("-m", "unittest", "discover", "-s"):
+                        excerpt = (f"There are no tests yet. Add at least one file named test_*.py directly in {no_tests_in} "
+                                   "that checks the Python code of this task.")
                     feedback_lines.append(f"[{kind.upper()} FAILURE] {_sanitize_output(excerpt)}")
                 cmd_logs.append({
                     "kind": kind,

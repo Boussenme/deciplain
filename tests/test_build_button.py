@@ -6,7 +6,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from integration.build_request import APPROVE_BUILD_ACTION, inspect_folder
+from integration.deciplain_home import contract_path
+from integration.build_request import APPROVE_BUILD_ACTION, inspect_folder, starter_contract
 from integration.live_floodgate_transport import build_workflow_prompts
 from integration.project_verifier import ProjectVerificationContract
 from integration.provider_adapters import OpenAIChatAdapter
@@ -58,11 +59,16 @@ class BuildButtonTests(unittest.TestCase):
 
     def test_architect_tests_get_their_own_folder_and_the_owner_s_tests_stay_protected(self):
         self.assertEqual(self.allow_changes(architect_writes_tests=True).status_code, 200)
-        c = ProjectVerificationContract.from_json_file(self.ws / "verification_contract.json")
-        self.assertEqual(list(c.allowed_write_paths), ["src/", "checks/"])
-        self.assertEqual([list(x) for x in c.test_commands], [["python3", "-m", "unittest", "discover", "-s", "checks", "-v"]])
-        self.assertFalse(c.path_is_permitted("tests/test_x.py")[0])
-        self.assertTrue(any("checks/" in x for x in c.acceptance_criteria))
+        c = ProjectVerificationContract.from_json_file(contract_path(self.ws))
+        self.assertEqual(list(c.allowed_write_paths), ["src/", "tests/"])
+        self.assertEqual([list(x) for x in c.test_commands], [["python3", "-m", "unittest", "discover", "-s", "tests", "-v"]])
+        self.assertEqual(list(self.ws.iterdir()), [])  # the rules are in Deciplain's own place, not in the project
+        self.assertFalse(c.path_is_permitted("verification_contract.json")[0])
+        self.assertTrue(any("tests/" in x for x in c.acceptance_criteria))
+        (self.ws / "tests").mkdir()  # a folder with that name that is there already is the owner's
+        self.assertEqual(inspect_folder(self.ws)["new_tests_dir"], "checks/")
+        c = starter_contract(project_name="p", write_paths=["src/"], new_tests_dir="checks/")
+        self.assertIn("tests/", c["forbidden_paths"])
 
     def test_a_folder_with_tests_keeps_being_checked_with_them(self):
         (self.ws / "tests").mkdir()
@@ -70,7 +76,7 @@ class BuildButtonTests(unittest.TestCase):
         r = self.allow_changes(architect_writes_tests=True)
         self.assertEqual(r.status_code, 400)
         self.assertIn("OWNER_TESTS_EXIST", r.text)
-        self.assertFalse((self.ws / "verification_contract.json").exists())
+        self.assertFalse(contract_path(self.ws).exists())
         self.assertTrue(self.rt.registry.resolve_project("shop").read_only_workspace)
 
     def test_a_build_needs_a_confirmation_of_exactly_this_text(self):

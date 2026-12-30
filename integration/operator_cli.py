@@ -33,6 +33,7 @@ from pathlib import Path
 import sys
 from typing import Any, Dict, List, Optional, Sequence
 
+from integration.deciplain_home import contract_path as rules_path
 from integration.antigravity_adapter import AntigravityAgentAdapter, resolve_antigravity_profile_home
 from integration.claude_code_adapter import ClaudeCodeAgentAdapter
 from integration.codex_adapter import CodexAgentAdapter
@@ -149,7 +150,7 @@ def _load_contract_for_project(
     proj = store.get_project(project_id)
     if proj is None:
         raise KeyError(f"Project {project_id!r} not found.")
-    cpath = Path(proj["workspace_path"]) / "verification_contract.json"
+    cpath = rules_path(Path(proj["workspace_path"]))
     if not cpath.exists():
         if allow_read_only_default:
             return ProjectVerificationContract.read_only_inspection_default(project_id)
@@ -302,6 +303,8 @@ def _build_engine(
             external_agent_fallback_order=fb_order,
             enable_automatic_agent_handoff=bool(enable_automatic_agent_handoff or len(fb_order) >= 2),
             enable_executor_routing=ext_ctl is not None,
+            review_small_tasks_together=True,
+            check_plan_against_request=True,
             executor_model_pins=_load_executor_routing_config(state_dir)["pinned_models"],
             executor_preference_order=_load_executor_routing_config(state_dir)["preference_order"],
             executor_quota_reserve=_load_executor_routing_config(state_dir)["quota_reserve"],
@@ -1687,7 +1690,7 @@ def dispatch_cli_command(argv: Optional[Sequence[str]] = None) -> Dict[str, Any]
             else:
                 if not args.objective:
                     raise ValueError("--objective is required unless --seed-quotaguard-pilot is set.")
-                cpath = ws / "verification_contract.json"
+                cpath = rules_path(ws)
                 if not cpath.exists():
                     raise FileNotFoundError(f"Expected verification_contract.json at {cpath}")
                 contract = ProjectVerificationContract.from_json_file(cpath)
@@ -2301,6 +2304,8 @@ def dispatch_cli_command(argv: Optional[Sequence[str]] = None) -> Dict[str, Any]
                     severity="INFO" if notion_sync is not None else "WARNING",
                     payload={"reason": notion_reason},
                 )
+            from backend.platform_support.keep_awake import KeepAwake
+
             service = LocalExecutionService(
                 config=svc_cfg,
                 store=store,
@@ -2309,7 +2314,13 @@ def dispatch_cli_command(argv: Optional[Sequence[str]] = None) -> Dict[str, Any]
                 boundary=boundary,
                 notion_sync=notion_sync,
                 notion_sync_factory=lambda: _connect_notion()[0],
+                keep_awake=KeepAwake() if args.mode == "live" else None,
             )
+            if args.mode == "live":
+                from integration import internet
+
+                engine.internet_is_there = service.internet_is_there = internet.is_there
+                engine.sleep_fn = service.wait_between_tries  # without this the tries at a busy provider follow each other within a second
             max_cycles = 1 if args.once else args.max_cycles
             return service.run_forever(
                 max_cycles=max_cycles,

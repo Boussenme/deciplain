@@ -29,6 +29,7 @@ from typing import Any, Callable, Dict, Optional, Sequence, TextIO, Tuple
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from backend import control_page
 from backend.orchestrator_api import (
     OrchestratorRuntime,
     create_orchestrator_router,
@@ -464,6 +465,13 @@ class LauncherIpcServer:
                         reason="device_revoked",
                     )
                 return {"ok": True, "revoked_sessions_count": cnt}
+            if op in ("tray_look", "tray_pause", "tray_continue", "tray_stop"):
+                from backend import tray_work
+
+                if op == "tray_look":
+                    return {"ok": True, "projects": tray_work.look(rt), "backend_code_fingerprint": getattr(rt, "backend_code_fingerprint", None)}
+                act = {"tray_pause": tray_work.pause, "tray_continue": tray_work.go_on, "tray_stop": tray_work.stop_all}[op]
+                return {"ok": True, "changed": act(rt)}
             if op == "issue_unlock_token":
                 tok, exp = sm.issue_unlock_token(
                     owner_actor=str(req.get("owner_actor") or sm.owner_actor),
@@ -982,13 +990,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
         class _GracefulOrchestratorServer(uvicorn.Server):
             async def shutdown(self, sockets: Any = None) -> None:
+                end_keep_going()
                 # Wake all live SSE streams immediately before uvicorn drains connections
                 runtime.session_manager.shutdown_all_sessions()
+                control_page.stop_all()
                 try:
                     await super().shutdown(sockets=sockets)
                 finally:
                     # Clean up launcher.sock, server.pid, and server.lock BEFORE uvicorn re-raises SIGTERM
                     _cleanup_once()
+
+        if args.daemon_mode:  # the installed app: work that the last shutdown or a crash cut off goes on
+            from backend import keep_going
+
+            end_keep_going = keep_going.start(runtime)
+        else:
+            end_keep_going = lambda: None  # noqa: E731
 
         uv_config = uvicorn.Config(
             target_app,

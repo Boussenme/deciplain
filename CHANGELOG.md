@@ -6,21 +6,170 @@ Say what you want once, and Deciplain works until it is finished. Windows and ma
 release passed automated checks on GitHub's hosted machines; **validation on real devices is still pending**.
 
 - **Say it once.** A request for work in the chat now runs to the end by itself: the Guide hands it over, the Architect
-  thinks it through, makes the task list, builds, tests and corrects, and the chat says when it is finished. No button and
-  no question in projects that Deciplain made. In a folder of your own, it asks once.
+  thinks it through, makes the task list, builds, tests and corrects, and the chat says when it is finished. No button to
+  press in projects that Deciplain made. In a folder of your own, it asks once.
+- **Questions as cards.** When something new is to be made and only you can decide a point (its look, its content, what it
+  may cost), the Architect asks before it starts. You click an answer, write your own, or choose **Choose for me**. After the
+  last answer the work starts by itself. Small or clear requests, changes and corrections are not asked about.
+- **A last look before "Finished".** A coding tool now compares the whole result with your request and looks at pictures of
+  the pages, on a computer and on a phone. What is missing is built by itself, before the chat says it is finished. The
+  closing message also says what only you can do.
+- **Guides by experts, chosen by themselves.** Deciplain brings 37 guides for design, websites, databases, security, testing, automation, texts and many
+  programming languages. It gives each coding task the ones that fit. You do not have to know or choose any.
+- **Better websites.** New sites use Tailwind CSS and are written by Claude Sonnet when you use Claude Code. The coding tool sees pictures of three well-known
+  sites of the same kind. The judge compares with the same sites and is stricter.
+- **The coding tools can use their full ability.** Claude Code and Antigravity can now run commands while they work (build, test, try out) and look at their pages as often as they need. This
+  happens in a separate closed room without your sign-in and without internet. For a new website, the Architect says what it is for, and the coding tool decides how it looks.
+- **Real-looking pictures.** When you use Antigravity or Codex, they make the pictures for a new website. Otherwise Deciplain looks for free photos. The project keeps a
+  list of where each one comes from.
+- **The coding tools share the work, so that no limit runs out early.** Claude Code makes the pages, Antigravity searches the web, makes pictures, writes what works
+  behind the pages and does the last check. When one tool is missing or at its limit, another one does its part.
+- **A control page for things that work by themselves.** When you ask for an automatic writer or something like it, you get a page with on and off, run now,
+  live steps and results. The button **Control page** opens it. It has the internet, but it cannot reach your other files, your computer or your home network.
+- **Your project folder holds only your project.** The file with Deciplain's rules is now in the hidden folder `.deciplain`
+  in your home folder, and new tests are in a normal `tests` folder instead of `checks`.
+- **Stop button.** While work goes on, its card in the chat has a **Stop** button. Finished tasks are kept, and **Continue** goes on.
+- **Less waiting, and fewer empty tries.** Coding tools are now told which files a project has. Before, some guessed file names
+  or waited for a helper, and ended without writing anything. If that still happens, the same model tries once more, and then
+  another coding tool that you allowed does the task. Before, the work could stop there.
+- **Fixed: the first task of a website could fail although everything was built well.** Deciplain asked for tests that the
+  task was not allowed to write. A task may now always bring its tests, and an empty package file needs none.
+- **Fixed: finished work could be taken for "limit reached".** A project that itself works with AI limits has these words in its
+  files. Deciplain now listens only to what the coding tool says about its own account.
+- **Fixed: the last look could wait a long time and get no answer** from Antigravity. It now gets the list of files and a clear amount to read.
+- **Fixed: a correction could go to a smaller AI model** than the first try.
+- **Two coding tools work at the same time.** While one makes the pages of a new website, another one already begins the next task, for example what works behind the pages. When
+  the pages are done, it connects its part to them. All checks and the last look stay the same. If the early part does not fit, the task is done in the normal order.
+- **Fixed: the last look could call new AI models and versions "made up"**, only because it did not know them yet. This cost a needless repair.
+- **Fixed: files of a half-finished task were lost when the computer was turned off.** The coding tool now gets them back and goes on from there.
+- **When the internet is away, the work waits and goes on by itself.** The card in the chat says so. A coding tool that was in the middle of a task keeps its files and
+  goes on where it was. Before, it was marked as not available, and only you could bring it back.
+- **When a coding tool's service is down**, Deciplain asks it again after a pause. Before, the work stopped when no other coding tool was allowed.
+- **Fixed: a change in a bigger project could stop all work.** The Architect was to get the text of every file, and above a certain size this failed. It now gets the
+  names of all files and the most important texts, which also costs less.
+- **Fixed: an error in Deciplain was shown as "the computer was turned off".** The card now says that it was an error of Deciplain.
+- **Fixed: a log file of the background work could grow to hundreds of megabytes.**
+- **Empty the folder to start again.** When you delete everything in a project's folder, your next message starts from the
+  beginning in the same project. Before, the chat only showed an error. A deleted rules file is put back by itself.
+- **Fixed: a project that was stopped after its work was finished** did not start your next request.
+- **Fixed: "Architect unavailable" stayed on the screen** after one failed answer, although the next message tries again.
+- **Fixed: a new answer did not start the work.** After a model had failed, **Regenerate** or a corrected message only
+  gave a text. Now the work starts, unless it was started before.
+- **Show models for the fallback too.** In Settings › AI providers, the fallback model now has the same list and search as
+  the main model. FloodGate's models can be listed as well; before, their names had to be typed.
+- **Fixed: after an update the window could still show the old version**, because the browser kept its copy of the start page.
 - **Work that does not belong to the open project gets a project of its own.** Before, a request for something new could
   change the files of the open project.
 - **The chat shows the steps**: thinking, task list, building and testing, finished. When something stops the work, it says
   why and what you can do.
+- **See the work live.** While it is being built, the chat shows who is working, with which AI model, on which task, the last steps, and the files
+  so far. Click a file to read it, also while it is still being written.
+- **Fixed: work by a coding tool was refused when its task named a whole folder**, although the files were in that folder.
+- **Fixed: a coding tool was stopped after five minutes**, in the middle of a big task. It now has up to one hour for a task,
+  and is stopped earlier only when it gives no sign for ten minutes.
+- **Fixed: "Continue" did nothing after a task had failed.** The task now gets a new try.
+- **Fixed: a text file with code examples in it**, such as a README, was cut off at the first example.
 - **Open the folder**: a button under the closing message shows the finished files in your file manager.
-- **Fixed: one badly written answer from a model could stop all work**, although the tests had passed.
+- **Fixed: one badly written answer from a model could stop all work**, although the tests had passed. When the Architect's
+  answer about finished work cannot be read, Deciplain asks again, and the coding tool does not work a second time.
+- **Continue keeps work that passed its tests.** Before, the coding tool could write the whole task again. The card in the
+  chat now also says why the work stopped.
 - **Fixed: a model that failed for a while stayed switched off in that project.** The chat now has a
   button for it: Deciplain asks the model once more, with one small request, and goes on when it answers.
 - **When a provider does not say whether a failed request cost money**, the chat now says so and has a button for it.
   Before, only a terminal command could clear it.
+  It also works when many requests failed.
+- **A busy provider no longer stops the work to ask about money.** When it says that it did not take a request because it
+  has too many, Deciplain counts that request as not charged.
+- **A provider that breaks off its reply no longer stops the work.** Deciplain waits 15 and then 30 seconds and asks again, and after three failures it uses
+  your fallback model. The provider does not say what such a request cost, so the closing message tells you how many there
+  were. This works for every provider, FloodGate too. Deciplain still stops and asks when FloodGate answers with an error
+  and does not say what it cost.
+- **No internet for a moment no longer stops the work to ask about money.** A request that never left your computer cost
+  nothing, and Deciplain now knows that for FloodGate too.
+- **A stuck answer is ended after two minutes.** Some providers send empty signs of life for ten minutes and then break
+  off. When no part of an answer comes for two minutes, Deciplain asks again and waits up to four minutes; then your
+  fallback model does that request. A model that has needed longer before gets more time, and a model on your own computer
+  or network has no such limit.
+- **Work that was cut off goes on by itself.** When your computer was turned off or the background service crashed, open
+  Deciplain and the work continues. If a provider was just writing an answer, Deciplain asks for it again; you may pay for
+  that one answer twice, and the closing message counts it. What you stopped or paused stays stopped. After four crashes within an hour it waits
+  for **Continue**.
+- **Answers nobody can use go to the next model.** When the Architect's plan or review stays unreadable, your fallback
+  model is asked. Before, the work stopped.
+- **Another coding tool gets a try.** When one tool could not do a task, also after its correction, another tool you allowed
+  tries once before the work stops.
+- **A small correction at the end no longer holds up a finished project.** If no tool can do it, the closing message says so.
+- **Fixed: the card said "Finished" for a moment before the last look.**
+- **New websites and apps are built as one whole.** The Architect writes one full description (pages, exact colours, example
+  content, what makes it good), and one coding tool builds the complete first version from it. Before, the work was cut into
+  many small pieces.
+- **Every coding tool now sees your whole request.** Before, it only got the short text of its own task.
+- **A strict judge for websites.** Another coding tool, if you have one, looks at the pages on a computer and a phone, gives
+  points for design, originality, craft and function, and names every fault. Deciplain has them corrected, in up to three
+  rounds. It also finds links and pictures that lead nowhere. The idea comes from the
+  [ECC project](https://github.com/affaan-m/ECC) (MIT licence). Thank you!
+- **The plan is compared with your request before anything is built.** A new website must have tasks for its real pages and
+  their design, and the Guide checks that nothing you asked for is missing. Before, a blog could get ten finished tasks and
+  no pages.
+- **The website comes first.** For a website, blog, shop or app, the Architect now plans what people see first, with example
+  content, and uses one technology for all of it where that is possible.
+- **No "Finished" without a check of the whole result.** When the last look fails, Deciplain tries another model, another
+  coding tool, and again later. A website with an empty first page is never finished. If nobody could check the result, the
+  chat now says so in the first line.
+- **Small tasks are reviewed together.** The tests still run after every task. A small task that passes them is taken over
+  at once, and the Architect looks at up to three of them in one answer. Hard, big and design tasks, corrected tasks and
+  work that needs your approval still have a review of their own. What the Architect finds is corrected before "Finished".
+- **The Guide reads finished work first, and the Architect gets a short report** instead of every file. The Guide says what
+  each file does and where it has doubts; Deciplain adds the exact lines, the file list and the test results. This makes
+  the review cheaper and faster. If the Guide's model cannot do it, Deciplain writes the report itself. The provider of
+  the Guide's model now receives these files.
+- **Each task gets the AI model that fits it.** The Architect says how hard a task is: easy, normal, design or hard. Claude
+  Code then uses its small model (Haiku), its middle model (Sonnet) or its strongest one (Opus). Design work goes to
+  Sonnet. When a task does not pass, a stronger model corrects it. The task list in the chat shows the choice and the
+  reason. If your account does not have a model, Claude Code's own default is used. Codex still uses its own default.
+- **The Architect answers once per task instead of twice**: its review now also says what comes next.
+- **Corrections are much shorter.** When the automatic checks find a mistake, the coding tool gets it at once, keeps the
+  files it wrote and changes only what is wrong. It is also told before it starts which code the safety check refuses.
+- **Finished work is kept.** After a stop, or after **Continue**, Deciplain goes on from the files that a coding tool had
+  already written.
+- **Fixed: the same desktop message came back every five minutes** while stopped work waited for you. It is now shown once.
 - **Fixed: a request could stay with the Guide** when its model wrote a sentence before handing over, or asked questions
   first. "Just do it", "you choose" and similar words now start the work that was asked for before.
-- **Unchanged:** the Architect cannot search the internet; it uses what its model knows. Coding agents remain unavailable on
+- **Write the way you talk.** Requests with spelling mistakes, short sentences ("can you do website for me?"), other
+  languages, or only a complaint ("it's not working on my phone") now start work too. When the words alone are not clear,
+  work starts only if both the Guide and the Architect understand the message as a request. A question never starts work.
+- **Fixed: a second request in the same project could get stuck** at "Make the task list" and never go on.
+- **A busy provider only makes the work wait.** When neither your model nor the fallback answers, Deciplain asks again
+  after 2, 5 and then every 10 minutes, and goes on by itself. The chat shows the time of the next try. Before, the work
+  stopped until you pressed a button.
+- **Fixed: a fallback model at FloodGate was never used** when the main model was at another provider.
+- **The window stays open.** It no longer locks after an hour without use, or after eight hours. You can still lock it with
+  **Lock now**, or choose a time in Settings. The page for a locked window now says in simple words that your work is
+  safe, and one button opens it again.
+- **An icon near the clock (Linux)** shows whether Deciplain is working, waits for you or is finished. One click opens the
+  window. Its menu can pause the work and quit.
+- **A question comes to you (Linux)**: a message on your screen says that Deciplain has a question. It stays until you click
+  it, close it or answer, and its button opens Deciplain.
+- **The computer stays awake while Deciplain is working**, and may go to sleep again afterwards.
+- **Pages that people see are built by Sonnet**, also when they are big. A correction still goes to the strongest model.
+- **Fixed: the Architect asked you whether to run the tests**, although they had already run and passed. It now always sees
+  that Deciplain ran them, and it must decide technical things by itself. Only something that nobody but you can know
+  still reaches you, with answers to click and **Choose for me**. After your answer, finished work is not written again.
+- **Modern websites instead of plain files (Linux, needs Node.js 20 or newer).** For something new, the Architect now chooses the tools itself, for example Next.js, React,
+  Astro or Tailwind. Deciplain downloads the packages, builds the website after every task and gives mistakes back to be
+  corrected. Your keys and your other folders stay closed. Projects that exist already keep their rules.
+- **It looks before it builds.** With a signed-in Claude Code, Deciplain first searches the internet for the best
+  examples and today's tools. Claude Code may also search while it works.
+- **The design is checked with pictures.** The coding tool sees how the pages look on a computer and on a phone, and improves them.
+- **The Architect chooses the coding tool and the AI model for each task** from those your accounts really have, also in
+  Antigravity. Fixed rules are only the backup.
+- **Open my project.** A button under the closing message shows the finished pages in your browser. Writing "open it" in the chat does the
+  same. There is no command to type.
+- **Fixed: a warning about a limit stopped the work**, although the limit was not reached. When a limit is really used up,
+  another allowed coding tool goes on, or the work waits and continues by itself. The chat says which tool and when.
+- **Fixed: a busy provider gave an error in the chat.** Deciplain now tries again by itself, then asks your fallback model.
+- **Unchanged:** Coding agents remain unavailable on
   Windows. The Windows installer is still **unsigned**, and the macOS app is not signed with an Apple Developer ID.
 - **Tested with simulated models only.** Building from the chat was not tested with a real model. Small models may not be
   able to make a usable task list; Deciplain then says so.

@@ -1,9 +1,9 @@
 """Asks a model that stopped answering once more, because the owner wants to go on.
 
-After repeated failures a model is taken out of use in a project, and nothing puts it back by itself. The steps to bring it
-back exist in the workflow engine: the owner reports it, a separately authorized check asks the model for a sign of life, and
-only then it is used again. This module takes those steps when the owner presses a button that says so, so that a short outage at a
-provider does not end a project. Never called by a model, a timer or a chat message.
+After repeated failures a model is taken out of use in a project. After an outage it is asked again from time to time
+(integration/outage_retry.py); after any other failure nothing puts it back by itself. The steps to bring it back at once exist in the
+workflow engine: the owner reports it, a separately authorized check asks the model for a sign of life, and only then it is used
+again. This module takes those steps when the owner presses a button that says so. Never called by a model, a timer or a chat message.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ from typing import Any, Dict, List
 from backend.orchestrator_security import RegisteredProjectEntry
 from integration.live_project_auth import create_signed_live_project_grant, default_frozen_live_routes, sync_grants_from_active_project_policy
 from integration.local_execution_service import inspect_local_service_status
+from integration.outage_retry import role_outlook
 from integration.project_store import ProjectStateStore
 from integration.workflow_engine import LunaSolWorkflowEngine
 
@@ -28,6 +29,12 @@ def blocked_roles(rt: Any, store: ProjectStateStore, project_id: str) -> List[st
         if state and state["active_incident_id"] and state["availability_status"] != "REACHABLE":
             out.append(role)
     return out
+
+
+def needs_the_owner(rt: Any, store: ProjectStateStore, project_id: str) -> bool:
+    """The Architect has no model that can be used, and none that Deciplain asks again by itself."""
+    outlook = role_outlook(rt.frozen_config, store, project_id, "sol")
+    return not outlook["usable"] and outlook["next_try_at"] is None
 
 
 def _worker_is_busy(rt: Any, entry: RegisteredProjectEntry, store: ProjectStateStore) -> bool:

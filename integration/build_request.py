@@ -15,10 +15,11 @@ from typing import Any, Dict, List, Optional, Tuple
 from integration.chat_build import RUN_KEY, open_runs
 from integration.project_store import ProjectStateStore
 from integration.project_verifier import ProjectVerificationContract
+from integration.deciplain_home import CONTRACT_FILE, contract_path
+from integration.web_build import PACKAGES, WEB_DIR, find_node
 from integration.work_backlog import ACTIVE_WORK_ITEM_STATUSES, MAX_OBJECTIVE_CHARS, WorkBacklog, sanitize_intake_text
 
 APPROVE_BUILD_ACTION = "approve_build_request"
-CONTRACT_FILE = "verification_contract.json"
 OWNER_TESTS_DIR = "tests"  # the owner's tests; never writable for a model
 DEFAULT_SOURCE_DIR = "src/"
 MAX_ENTRIES = 3000
@@ -89,8 +90,9 @@ def inspect_folder(workspace: Path) -> Dict[str, Any]:
         if code_here:
             has_code = True
             suggested.append(entry.name + "/")
-    paths = (suggested + top_files)[:MAX_SUGGESTED_PATHS] or [DEFAULT_SOURCE_DIR]
-    checks = "checks/" if not (root / "checks").exists() else "deciplain_checks/"
+    paths = (suggested + top_files)[:MAX_SUGGESTED_PATHS] or [*([f"{WEB_DIR}/"] if files == 0 and find_node() is not None else []), DEFAULT_SOURCE_DIR]
+    # New tests go where everybody looks for them. A folder with that name that is there already is the owner's.
+    checks = next(d for d in (OWNER_TESTS_DIR, "checks", "deciplain_checks") if d == "deciplain_checks" or not (root / d).exists()) + "/"
     return {
         "folder_empty": files == 0,
         "has_code": has_code,
@@ -103,7 +105,7 @@ def inspect_folder(workspace: Path) -> Dict[str, Any]:
 
 def contract_summary(workspace: Path) -> Optional[Dict[str, Any]]:
     """What the workspace's contract allows, or None without one. An unreadable contract is said, never replaced."""
-    path = Path(workspace) / CONTRACT_FILE
+    path = contract_path(workspace)
     if not path.exists() and not path.is_symlink():
         return None
     if path.is_symlink() or not path.is_file():
@@ -112,12 +114,20 @@ def contract_summary(workspace: Path) -> Optional[Dict[str, Any]]:
         c = ProjectVerificationContract.from_json_file(path)
     except Exception:  # noqa: BLE001 - any unreadable contract is shown the same way
         return {"valid": False, "allowed_write_paths": [], "test_commands": []}
-    return {"valid": True, "allowed_write_paths": list(c.allowed_write_paths), "test_commands": [" ".join(cmd) for cmd in c.test_commands]}
+    return {"valid": True, "allowed_write_paths": list(c.allowed_write_paths), "test_commands": [" ".join(cmd) for cmd in c.test_commands],
+            "web_packages": PACKAGES in c.permitted_capabilities}
 
 
-def model_written_test_rules(checks_dir: str) -> List[str]:
-    """Acceptance criteria for a project without tests of its own. Every change is checked by running the tests, so each
-    task has to bring the tests for what it adds."""
+def model_written_test_rules(checks_dir: str, *, packages: bool = False) -> List[str]:
+    """Acceptance criteria for a project without tests of its own. `packages`: a web project may use npm packages, and its
+    build is the check. Otherwise each task has to bring the tests for what it adds."""
+    if packages:
+        return [
+            "A web project lives in web/ (web/package.json). After every task Deciplain installs its packages from the public npm registry and "
+            "runs \"npm run build\", and \"npm test\" if there is one. The build itself has no internet (no fonts or data loaded while building). "
+            "It has to make plain files, for Next.js with output: \"export\", so that Deciplain can open the result for the owner.",
+            f"If there is Python code, it uses the standard library and comes with unittest files named test_*.py directly in {checks_dir}.",
+        ]
     return [
         f"This project has no tests written by the owner. Every task must create or extend a Python unittest file named "
         f"test_*.py directly in {checks_dir} that checks what the task adds, and must list {checks_dir} in its scope_paths.",
@@ -127,24 +137,25 @@ def model_written_test_rules(checks_dir: str) -> List[str]:
 
 
 def starter_contract(
-    *, project_name: str, write_paths: List[str], new_tests_dir: Optional[str], test_command: Optional[List[str]] = None
+    *, project_name: str, write_paths: List[str], new_tests_dir: Optional[str], test_command: Optional[List[str]] = None, packages: bool = False,
 ) -> Dict[str, Any]:
     """The rules of a project that has none yet. `new_tests_dir`: where the Architect writes the tests, if the owner has none."""
     if new_tests_dir is not None:
         test_command = ["python3", "-m", "unittest", "discover", "-s", new_tests_dir.rstrip("/"), "-v"]
     return {
         "project_name": project_name,
-        "allowed_write_paths": list(dict.fromkeys([*write_paths, *([new_tests_dir] if new_tests_dir else [])])),
-        "forbidden_paths": [f"{OWNER_TESTS_DIR}/", CONTRACT_FILE, "FROZEN_MODEL_SELECTION_MANIFEST.json"],
+        "allowed_write_paths": list(dict.fromkeys([*([f"{WEB_DIR}/"] if packages else []), *write_paths, *([new_tests_dir] if new_tests_dir else [])])),
+        "forbidden_paths": [*([f"{OWNER_TESTS_DIR}/"] if new_tests_dir != f"{OWNER_TESTS_DIR}/" else []), CONTRACT_FILE, "FROZEN_MODEL_SELECTION_MANIFEST.json"],
         "acceptance_criteria": [
             "Modify only files inside owner-approved allowed_write_paths.",
             "All deterministic verification tests must pass with zero regressions.",
-            *(model_written_test_rules(new_tests_dir) if new_tests_dir else []),
+            *(model_written_test_rules(new_tests_dir, packages=packages) if new_tests_dir else []),
         ],
         "test_commands": [test_command or ["python3", "-m", "unittest", "discover", "-s", OWNER_TESTS_DIR, "-v"]],
         "regression_commands": [],
         "command_timeout_seconds": 60,
         "verify_freeze_manifest_on_promote": False,
+        **({"permitted_capabilities": ["network", PACKAGES]} if packages else {}),
     }
 
 

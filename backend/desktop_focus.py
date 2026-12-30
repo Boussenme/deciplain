@@ -37,34 +37,42 @@ def _kwin(*args: str) -> str:
     return (r.stdout or "").strip()
 
 
-def return_to_deciplain() -> str:
-    """"raised", "notified" or "none"."""
+def raise_window() -> bool:
+    """Asks KWin to bring Deciplain's window to the front. False when that is not possible here."""
     from backend.orchestrator_launcher import CHROME_APP_CLASS
 
+    if not DesktopNotificationDispatcher()._is_enabled_env() or not os.environ.get("DBUS_SESSION_BUS_ADDRESS") or not shutil.which("qdbus6"):
+        return False
+    name = f"deciplain_return_{os.getpid()}"
+    path = None
+    try:
+        with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as fh:
+            fh.write(_SCRIPT % json.dumps(CHROME_APP_CLASS.lower()))
+            path = fh.name
+        sid = _kwin("/Scripting", "org.kde.kwin.Scripting.loadScript", path, name)
+        if re.fullmatch(r"\d+", sid):
+            try:
+                _kwin(f"/Scripting/Script{sid}", "org.kde.kwin.Script.run")
+                return True
+            finally:
+                _kwin("/Scripting", "org.kde.kwin.Scripting.unloadScript", name)
+    except (OSError, RuntimeError, subprocess.SubprocessError):
+        pass
+    finally:
+        if path:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+    return False
+
+
+def return_to_deciplain() -> str:
+    """"raised", "notified" or "none"."""
     sender = DesktopNotificationDispatcher()
     if not sender._is_enabled_env() or not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
         return "none"
-    if shutil.which("qdbus6"):
-        name = f"deciplain_return_{os.getpid()}"
-        path = None
-        try:
-            with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as fh:
-                fh.write(_SCRIPT % json.dumps(CHROME_APP_CLASS.lower()))
-                path = fh.name
-            sid = _kwin("/Scripting", "org.kde.kwin.Scripting.loadScript", path, name)
-            if re.fullmatch(r"\d+", sid):
-                try:
-                    _kwin(f"/Scripting/Script{sid}", "org.kde.kwin.Script.run")
-                    return "raised"
-                finally:
-                    _kwin("/Scripting", "org.kde.kwin.Scripting.unloadScript", name)
-        except (OSError, RuntimeError, subprocess.SubprocessError):
-            pass
-        finally:
-            if path:
-                try:
-                    os.unlink(path)
-                except OSError:
-                    pass
+    if raise_window():
+        return "raised"
     ok = sender._send_via_notify_send("normal", "Deciplain: Sign-in window closed", "Return to Connected accounts in Deciplain to see the result.")
     return "notified" if ok else "none"

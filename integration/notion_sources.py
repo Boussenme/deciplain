@@ -21,6 +21,7 @@ from pathlib import Path
 import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from integration.deciplain_home import contract_path as rules_path
 from integration.live_project_auth import compute_workspace_contract_sha256
 from integration.notion_integration import (
     MAX_PROJECT_TASKS,
@@ -337,7 +338,7 @@ def review_notion_project(
     if not contract_sha:
         raise ProjectApprovalError("VERIFICATION_CONTRACT_REQUIRED", "This workspace has no verification contract yet, so there is no boundary to approve. Set the folders Deciplain may change under Project Controls first.")
     try:
-        contract = ProjectVerificationContract.from_json_file(ws / "verification_contract.json")
+        contract = ProjectVerificationContract.from_json_file(rules_path(ws))
     except (ValueError, OSError) as exc:
         raise ProjectApprovalError("VERIFICATION_CONTRACT_INVALID", f"The workspace's verification contract cannot be used: {exc}"[:400]) from exc
     nstate = NotionStateStore(store)

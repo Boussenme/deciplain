@@ -1339,3 +1339,13 @@
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: none; }
 }
+
+/* What the provider wrote, one click away from the plain sentence. */
+.conversation-desk .failed-details {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+.conversation-desk .failed-details summary {
+  cursor: pointer;
+}

@@ -1,0 +1,294 @@
+[
+ {
+  "name": "accessibility",
+  "sha256": "09910fdadf0d7e6ce8a40708f02909491b22a1964aa5f71f7fa3258921c6d300",
+  "from": "affaan-m/ECC",
+  "commit": "b5aa19e15c8fd370319ea22f8d1104d42aa0af34",
+  "path": "skills/accessibility/SKILL.md",
+  "license": "MIT"
+ },
+ {
+  "name": "api-design",
+  "sha256": "250e464413a13c0eb93cc73447b423df1f9aa8e4f80e5e68c41f895b2c33e352",
+  "from": "affaan-m/ECC",
+  "commit": "b5aa19e15c8fd370319ea22f8d1104d42aa0af34",
+  "path": "skills/api-design/SKILL.md",
+  "license": "MIT"
+ },
+ {
+  "name": "article-writing",
+  "sha256": "4aa61709450a2148ef4036896d870da748e93ad68528bb7679b74f3597ffb021",
+  "from": "affaan-m/ECC",
+  "commit": "b5aa19e15c8fd370319ea22f8d1104d42aa0af34",
+  "path": "skills/article-writing/SKILL.md",
+  "license": "MIT"
+ },
+ {
+  "name": "automations-people-can-see",
+  "sha256": "4a80e3b9ea320966c7760e58d111ba6241a4f71f1eb22db09d679595562366fa",
+  "from": "Deciplain",
+  "license": "Apache-2.0"
+ },
+ {
+  "name": "backend-patterns",
+  "sha256": "9b983d0297a983110fdfda8dce55d19b750ca3e53ef155d75a3eff740d3874b8",
+  "from": "affaan-m/ECC",
+  "commit": "b5aa19e15c8fd370319ea22f8d1104d42aa0af34",
+  "path": "skills/backend-patterns/SKILL.md",
+  "license": "MIT"
+ },
+ {
+  "name": "cost-aware-llm-pipeline",
+  "sha256": "2d6c19c2d21a473db8720c4f723f17d265eeec48f84614f0169be2df2fbe28ff",
+  "from": "affaan-m/ECC",
+  "commit": "b5aa19e15c8fd370319ea22f8d1104d42aa0af34",
+  "path": "skills/cost-aware-llm-pipeline/SKILL.md",
+  "license": "MIT"
+ },
+ {
+  "name": "dart-flutter-patterns",
+  "sha256": "43b6e45cc3f15d8de113ed2aa9884528a9207f83f6bb1901f72a712698705706",
+  "from": "affaan-m/ECC",
+  "commit": "b5aa19e15c8fd370319ea22f8d1104d42aa0af34",
+  "path": "skills/dart-flutter-patterns/SKILL.md",
+  "license": "MIT"
+ },
+ {
+  "name": "database-migrations",
+  "sha256": "34c3735e759063f8a0c5c36a4974af7baf99c05b206c761a4e42e9584f5fb34f",
+  "from": "affaan-m/ECC",
+  "commit": "b5aa19e15c8fd370319ea22f8d1104d42aa0af34",
+  "path": "skills/database-migrations/SKILL.md",
+  "license": "MIT"
+ },
+ {
+  "name": "deployment-patterns",
+  "sha256": "b864abd1954570c4a469b7e1deb897e57858d25db2fd98d035ff7bca4a15b9b6",
+  "from": "affaan-m/ECC",
+  "commit": "b5aa19e15c8fd370319ea22f8d1104d42aa0af34",
+  "path": "skills/deployment-patterns/SKILL.md",
+  "license": "MIT"
+ },
+ {
+  "name": "docker-patterns",
+  "sha256": "c0cedeb9b64d4468f5af3bb0a97659c654f0ceb916acbec867a29dc682dd633f",
+  "from": "affaan-m/ECC",
+  "commit": "b5aa19e15c8fd370319ea22f8d1104d42aa0af34",
+  "path": "skills/docker-patterns/SKILL.md",
+  "license": "MIT"
+ },
+ {
+  "name": "dotnet-patterns",
+  "sha256": "61bc21a6c6d6d1230d90f0bbebca55101b1b63de68ece8574152cbad152cef07",
+  "from": "affaan-m/ECC",
+  "commit": "b5aa19e15c8fd370319ea22f8d1104d42aa0af34",
+  "path": "skills/dotnet-patterns/SKILL.md",
+  "license": "MIT"
+ },
+ {
+  "name": "error-handling",
+  "sha256": "e8eec6756c950b570486493e64e3bf14c12baf6bf0858bf3928097fe2bfeaf79",
+  "from": "affaan-m/ECC",
+  "commit": "b5aa19e15c8fd370319ea22f8d1104d42aa0af34",
+  "path": "skills/error-handling/SKILL.md",
+  "license": "MIT"
+ },
+ {
+  "name": "fastapi-patterns",
+  "sha256": "3ad1bb7ce5d48722d41504e4b84bbc2c9898e9accc1e5a659ec0418be11b4553",
+  "from": "affaan-m/ECC",
+  "commit": "b5aa19e15c8fd370319ea22f8d1104d42aa0af34",
+  "path": "skills/fastapi-patterns/SKILL.md",
+  "license": "MIT"
+ },
+ {
+  "name": "frontend-design",
+  "sha256": "d91970639e9f5c37682ac7ab60094d35f1c7c1f38d731bd56396563aee10c1d3",
+  "from": "anthropics/skills",
+  "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
+  "path": "skills/frontend-design/SKILL.md",
+  "license": "Apache-2.0"
+ },
+ {
+  "name": "golang-patterns",
+  "sha256": "6d5b957e83c469f8484ebe50dec5a8c4dd6c2bceea4341d5a953f3676e9b1c13",
+  "from": "affaan-m/ECC",
+  "commit": "b5aa19e15c8fd370319ea22f8d1104d42aa0af34",
+  "path": "skills/golang-patterns/SKILL.md",
+  "license": "MIT"
+ },
+ {
+  "name": "hexagonal-architecture",
+  "sha256": "1579f70e4cd5a2dde39d29a2055d18b39f06b063a308d3b43a498900c99495b7",
+  "from": "affaan-m/ECC",
+  "commit": "b5aa19e15c8fd370319ea22f8d1104d42aa0af34",
+  "path": "skills/hexagonal-architecture/SKILL.md",
+  "license": "MIT"
+ },
+ {
+  "name": "java-coding-standards",
+  "sha256": "c7088a434cd7efb4f3bb449bed2178cf683c1d71bc50f8ae5234a8880d3633f4",
+  "from": "affaan-m/ECC",
+  "commit": "b5aa19e15c8fd370319ea22f8d1104d42aa0af34",
+  "path": "skills/java-coding-standards/SKILL.md",
+  "license": "MIT"
+ },
+ {
+  "name": "make-interfaces-feel-better",
+  "sha256": "aff91aef917cba9c65681ae77197cee93ce9b697ee8916ea684ef8537c99fb52",
+  "from": "affaan-m/ECC",
+  "commit": "b5aa19e15c8fd370319ea22f8d1104d42aa0af34",
+  "path": "skills/make-interfaces-feel-better/SKILL.md",
+  "license": "MIT"
+ },
+ {
+  "name": "motion-foundations",
+  "sha256": "ac0dd6de088e8cf2bff57230b365469e893c5f3a9578815a7f113689d0401972",
+  "from": "affaan-m/ECC",
+  "commit": "b5aa19e15c8fd370319ea22f8d1104d42aa0af34",
+  "path": "skills/motion-foundations/SKILL.md",
+  "license": "MIT"
+ },
+ {
+  "name": "mysql-patterns",
+  "sha256": "cab57c6a6d7e0bab99329945edda900811c40ec929b47aa95611f9df58f7391d",
+  "from": "affaan-m/ECC",
+  "commit": "b5aa19e15c8fd370319ea22f8d1104d42aa0af34",
+  "path": "skills/mysql-patterns/SKILL.md",
+  "license": "MIT"
+ },
+ {
+  "name": "nextjs-turbopack",
+  "sha256": "336034322d2022f47b097e55b5448cbc1e204c11f964910fa6fb3baeab06a474",
+  "from": "affaan-m/ECC",
+  "commit": "b5aa19e15c8fd370319ea22f8d1104d42aa0af34",
+  "path": "skills/nextjs-turbopack/SKILL.md",
+  "license": "MIT"
+ },
+ {
+  "name": "postgres-patterns",
+  "sha256": "9c8c391ae9e9aa87faa7ca091e1d395c97766df14080d0bfbea8a97721776163",
+  "from": "affaan-m/ECC",
+  "commit": "b5aa19e15c8fd370319ea22f8d1104d42aa0af34",
+  "path": "skills/postgres-patterns/SKILL.md",
+  "license": "MIT"
+ },
+ {
+  "name": "python-patterns",
+  "sha256": "103e0130dac33a49d26705fc5a2df804980fcab6a0138d65bc7f370a987d49f6",
+  "from": "affaan-m/ECC",
+  "commit": "b5aa19e15c8fd370319ea22f8d1104d42aa0af34",
+  "path": "skills/python-patterns/SKILL.md",
+  "license": "MIT"
+ },
+ {
+  "name": "python-testing",
+  "sha256": "8f8c24020abbf953727c5995abce8aabeb28d2a593cbc39b7e5de36cf5002abd",
+  "from": "affaan-m/ECC",
+  "commit": "b5aa19e15c8fd370319ea22f8d1104d42aa0af34",
+  "path": "skills/python-testing/SKILL.md",
+  "license": "MIT"
+ },
+ {
+  "name": "react-native-patterns",
+  "sha256": "caf04da7ea1f20213b010f24dc19a8a20f1939c928156caa2f0482f26c31b12b",
+  "from": "affaan-m/ECC",
+  "commit": "b5aa19e15c8fd370319ea22f8d1104d42aa0af34",
+  "path": "skills/react-native-patterns/SKILL.md",
+  "license": "MIT"
+ },
+ {
+  "name": "react-patterns",
+  "sha256": "f3208d44a5d553038c42e046cec4dc16e4a3d90a9dbf931f883a2e21919a64a9",
+  "from": "affaan-m/ECC",
+  "commit": "b5aa19e15c8fd370319ea22f8d1104d42aa0af34",
+  "path": "skills/react-patterns/SKILL.md",
+  "license": "MIT"
+ },
+ {
+  "name": "react-testing",
+  "sha256": "51c18b4e28285bb876ef469e47c6f53108b5a9f900950a60e897c3c24826a65e",
+  "from": "affaan-m/ECC",
+  "commit": "b5aa19e15c8fd370319ea22f8d1104d42aa0af34",
+  "path": "skills/react-testing/SKILL.md",
+  "license": "MIT"
+ },
+ {
+  "name": "redis-patterns",
+  "sha256": "6cabb1cd03174a0584ff3538371c780aba90da156db15260691278ed3307d8fe",
+  "from": "affaan-m/ECC",
+  "commit": "b5aa19e15c8fd370319ea22f8d1104d42aa0af34",
+  "path": "skills/redis-patterns/SKILL.md",
+  "license": "MIT"
+ },
+ {
+  "name": "rust-patterns",
+  "sha256": "51379df2bd92a482309e109e5a210210842594f660cceeb2d68d18e995108edf",
+  "from": "affaan-m/ECC",
+  "commit": "b5aa19e15c8fd370319ea22f8d1104d42aa0af34",
+  "path": "skills/rust-patterns/SKILL.md",
+  "license": "MIT"
+ },
+ {
+  "name": "security-review",
+  "sha256": "b9e8fec532aee270df810f980eb9b9f5a929bd5c0150c2b907e363e316252903",
+  "from": "affaan-m/ECC",
+  "commit": "b5aa19e15c8fd370319ea22f8d1104d42aa0af34",
+  "path": "skills/security-review/SKILL.md",
+  "license": "MIT"
+ },
+ {
+  "name": "seo",
+  "sha256": "4b744d2ff5c9313e903e4e5139322cc98adb9f9778a7231d4826216ab0f6873a",
+  "from": "affaan-m/ECC",
+  "commit": "b5aa19e15c8fd370319ea22f8d1104d42aa0af34",
+  "path": "skills/seo/SKILL.md",
+  "license": "MIT"
+ },
+ {
+  "name": "systematic-debugging",
+  "sha256": "4dde5f76c1be1fa303299b7396dfe628ea91ed46e77287886894192647ef7ea8",
+  "from": "obra/superpowers",
+  "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+  "path": "skills/systematic-debugging/SKILL.md",
+  "license": "MIT"
+ },
+ {
+  "name": "test-driven-development",
+  "sha256": "64b03fce4aee5a97a93160cea8111f3ba13a17b7c001db4bd5836d67fd10705d",
+  "from": "obra/superpowers",
+  "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+  "path": "skills/test-driven-development/SKILL.md",
+  "license": "MIT"
+ },
+ {
+  "name": "typescript-patterns",
+  "sha256": "e7c607d2d24bafe10411b559e841a0f88462238bbbebee0c621fdcf6d305ef22",
+  "from": "affaan-m/ECC",
+  "commit": "b5aa19e15c8fd370319ea22f8d1104d42aa0af34",
+  "path": "skills/typescript-patterns/SKILL.md",
+  "license": "MIT"
+ },
+ {
+  "name": "vue-patterns",
+  "sha256": "65e322383510de25bd5fc6fce4b0980d99d38b341f09bea662bd9a410e20c016",
+  "from": "affaan-m/ECC",
+  "commit": "b5aa19e15c8fd370319ea22f8d1104d42aa0af34",
+  "path": "skills/vue-patterns/SKILL.md",
+  "license": "MIT"
+ },
+ {
+  "name": "web-interface-guidelines",
+  "sha256": "d246b026f4f29b5823a9cc857f9edf3d2507002e055e32040cadeaf3b38e0234",
+  "from": "vercel-labs/web-interface-guidelines",
+  "commit": "434b7f91364665f2f733b310ec54809bf8f37937",
+  "path": "command.md",
+  "license": "MIT"
+ },
+ {
+  "name": "websites-with-tailwind",
+  "sha256": "f661630c29f6fdec2cb20c4d2e54afcb34aac773f891c39dcbb1dc2eca65aa0c",
+  "from": "Deciplain",
+  "license": "Apache-2.0"
+ }
+]

@@ -53,6 +53,7 @@ from backend.trusted_device_store import (
 )
 
 from client.floodgate import redact_sensitive_text
+from integration.deciplain_home import CONTRACT_FILE, project_home
 from integration.live_project_auth import (
     OperatorAuthProof,
     OperatorAuthenticationError,
@@ -79,6 +80,7 @@ DEFAULT_HANDOFF_TTL_SECONDS = 15.0
 DEFAULT_UNLOCK_RATE_LIMIT_MAX_FAILURES = 5
 DEFAULT_UNLOCK_RATE_LIMIT_WINDOW_SECONDS = 60.0
 MAX_HANDOFF_INVALID_SIGNATURE_ATTEMPTS = 3
+MAX_WINDOW_SIGN_INS_PER_MINUTE = 10
 
 _BROWSER_KEY_ID_RE = re.compile(r"^bkey_[a-f0-9]{32}$")
 _DEVICE_ID_RE = re.compile(r"^dev_[a-f0-9]{24}$")
@@ -738,6 +740,10 @@ class OwnerSessionManager:
         self._step_up_challenges: Dict[str, _StepUpChallengeRecord] = {}
         self._auto_enroll_slots: Dict[str, _AutoEnrollSlotRecord] = {}
         self._explicitly_locked: bool = False
+        # The owner's setting (27 Dec 2026): a paired window stays signed in until its device expires, is revoked or is locked.
+        # Above 0 it also locks after this time without use. Terminal-token sessions always keep their own short limits.
+        self.auto_lock_seconds: float = 0.0
+        self._window_arm_times: Deque[float] = deque()
 
     def _current_store_epochs(self) -> Tuple[int, int]:
         if self.device_store is None:
@@ -916,10 +922,13 @@ class OwnerSessionManager:
 
     def _set_session_cookie(self, request: Request, response: Response, raw_session: str) -> None:
         is_https = self.force_secure_cookie or (request.url.scheme == "https")
+        with self._lock:
+            sess = self._sessions.get(_sha256_hex(raw_session))
+        left = sess.absolute_expires_at_epoch - float(self.clock_fn()) if sess is not None else 0.0
         response.set_cookie(
             key=SESSION_COOKIE_NAME,
             value=raw_session,
-            max_age=int(self.max_session_lifetime_seconds),
+            max_age=int(max(self.max_session_lifetime_seconds, left)),
             path="/api",
             httponly=True,
             samesite="strict",
@@ -942,10 +951,11 @@ class OwnerSessionManager:
         raw_session = secrets.token_urlsafe(32)
         sess_sha = _sha256_hex(raw_session)
         csrf_token = secrets.token_hex(32)
-        abs_exp = now + self.max_session_lifetime_seconds
-        if device_expires_at_epoch is not None:
-            abs_exp = min(abs_exp, float(device_expires_at_epoch))
-        inact_exp = min(now + self.session_ttl_seconds, abs_exp)
+        if auth_method == "trusted_device" and device_expires_at_epoch is not None:
+            abs_exp = inact_exp = float(device_expires_at_epoch)
+        else:
+            abs_exp = now + self.max_session_lifetime_seconds
+            inact_exp = min(now + self.session_ttl_seconds, abs_exp)
         sess = OwnerSessionRecord(
             session_id=f"osess_{secrets.token_hex(8)}",
             session_sha256=sess_sha,
@@ -1590,6 +1600,11 @@ class OwnerSessionManager:
                 sess.notify_revoked("device_expired")
                 self._sessions.pop(session_sha256, None)
                 return None
+            if sess.auth_method == "trusted_device" and 0 < self.auto_lock_seconds < check_now - sess.last_activity_epoch:
+                self._explicitly_locked = True  # as if the owner had locked it: opening it again takes a click
+                sess.notify_revoked("auto_lock")
+                self._sessions.pop(session_sha256, None)
+                return None
 
         # IPC-independent SQLite epoch & device check
         if self.device_store is not None:
@@ -1615,10 +1630,11 @@ class OwnerSessionManager:
                 return None
             if touch_activity:
                 sess.last_activity_epoch = check_now
-                sess.inactivity_expires_at_epoch = min(
-                    check_now + self.session_ttl_seconds,
-                    sess.absolute_expires_at_epoch,
-                )
+                if sess.auth_method != "trusted_device":
+                    sess.inactivity_expires_at_epoch = min(
+                        check_now + self.session_ttl_seconds,
+                        sess.absolute_expires_at_epoch,
+                    )
             return sess
 
     def get_valid_session(
@@ -1817,6 +1833,28 @@ class OwnerSessionManager:
             "expires_at_epoch": exp,
         }
 
+    def device_that_may_sign_in_again(self, *, browser_key_id: str, unlock: bool, request: Request) -> TrustedDeviceRecord:
+        """Whether this window may ask for a new sign-in without the launcher: only a window that is already paired and not
+        revoked, a few times a minute, and after a lock only when the owner clicked (`unlock`). It signs nobody in: the window still
+        has to prove its own key in the handoff that follows."""
+        self.validate_request_boundary(request, is_mutation=True, require_strict_same_origin_fetch=True)
+        store = self._require_device_store()
+        now = float(self.clock_fn())
+        origin = self._canonical_origin_from_request(request)
+        with self._lock:
+            while self._window_arm_times and self._window_arm_times[0] < now - 60.0:
+                self._window_arm_times.popleft()
+            if len(self._window_arm_times) >= MAX_WINDOW_SIGN_INS_PER_MINUTE:
+                raise HTTPException(status_code=429, detail="SIGN_IN_RATE_LIMITED: wait a minute and try again.")
+            self._window_arm_times.append(now)
+            if self._explicitly_locked and not unlock:
+                raise HTTPException(status_code=401, detail="SESSION_LOCKED: Deciplain was locked; opening it takes a click.")
+        bkey = str(browser_key_id or "").strip()
+        rec = store.get_active_device_by_browser_key_id(bkey, now=now) if _BROWSER_KEY_ID_RE.match(bkey) else None
+        if rec is None or rec.expected_origin != origin:
+            raise HTTPException(status_code=401, detail="WINDOW_NOT_PAIRED: this window is not a trusted device.")
+        return rec
+
     def issue_auto_enroll_challenge(self, request: Request) -> Dict[str, Any]:
         """Returns the armed first-launch enrollment challenge for the isolated browser profile (or 404)."""
         self.validate_request_boundary(request, is_mutation=True, require_strict_same_origin_fetch=True)
@@ -1917,6 +1955,7 @@ class OwnerSessionManager:
             )
             with self._lock:
                 sess.device_expires_at_epoch = activated.expires_at_epoch
+                sess.absolute_expires_at_epoch = sess.inactivity_expires_at_epoch = float(activated.expires_at_epoch)
         except Exception as exc:
             with self._lock:
                 sess.notify_revoked("auto_enroll_failed")
@@ -2341,6 +2380,7 @@ class ExplicitProjectRegistry:
 
             for d in (self.state_root / "projects", state_dir, ws_path):
                 ensure_private_dir(d)
+            (project_home(ws_path) / CONTRACT_FILE).unlink(missing_ok=True)  # rules of a project that was here before are not this one's
 
             store = ProjectStateStore(
                 db_path,

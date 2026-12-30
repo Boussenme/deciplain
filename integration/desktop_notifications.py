@@ -10,7 +10,8 @@ Strictly bounded to meaningful owner-attention events:
 Security & UX invariants:
   - Uses ONLY existing installed `/usr/bin/notify-send` (zero new dependencies or cloud services).
   - NEVER includes credentials, tokens, prompts, file paths, code, or raw stack traces.
-  - Deduplicates per `(project_id, category, dedupe_key)` within a configurable cooldown window.
+  - Deduplicates per `(project_id, category, dedupe_key)`: a state that lasts is said once, and again only after it was
+    gone for the configurable cooldown window.
   - Fails closed/silently in headless/offline environments or when disabled via
     `LUNA_SOL_DISABLE_DESKTOP_NOTIFICATIONS=1`.
 """
@@ -24,10 +25,13 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Tuple
 from integration.role_names import ARCHITECT
 from backend.platform_support import LINUX, host_platform
 from backend.platform_support import desktop as platform_desktop
+
+TRAY_LOCK_NAME = "tray.lock"
 
 ALLOWED_NOTIFICATION_CATEGORIES = frozenset({
     "HUMAN_DECISION_NEEDED",
@@ -48,8 +52,8 @@ _CATEGORY_TEMPLATES: Dict[str, Tuple[str, str, str]] = {
     ),
     "SERIOUS_FAILURE": (
         "critical",
-        "Deciplain: Execution blocked",
-        "Project '{project}' encountered a serious provider or execution failure and paused safely. Open Deciplain to inspect.",
+        "Deciplain: Work stopped",
+        "The work in project '{project}' stopped safely and waits for you. Open Deciplain to see why and go on.",
     ),
     "BUDGET_EXHAUSTED": (
         "normal",
@@ -79,6 +83,33 @@ def sanitize_notification_project_label(raw_label: str) -> str:
     if not cleaned:
         return "project"
     return cleaned[:40]
+
+
+def is_a_question(decision: Dict[str, Any]) -> bool:
+    """A question to answer, not files or a step to approve."""
+    gate = str(decision.get("gate_type") or "").lower()
+    return ("clarif" in gate or "question" in gate) and not decision.get("bound_artifact_sha256")
+
+
+def icon_shows_messages(state_dir: Any) -> bool:
+    """The icon near the clock is there (backend/tray.py). It shows "Deciplain needs you" itself, with a button and until it
+    is dealt with, so the background service must not say the same a second time."""
+    from backend.platform_support.locks import lock_fd
+
+    here = Path(state_dir)
+    for root in (here, *list(here.parents)[:2]):
+        try:
+            fd = os.open(root / TRAY_LOCK_NAME, os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0))
+        except OSError:
+            continue
+        try:
+            lock_fd(fd, exclusive=False, blocking=False)
+            return False
+        except OSError:
+            return True
+        finally:
+            os.close(fd)
+    return False
 
 
 def _running_under_automated_tests() -> bool:
@@ -180,6 +211,7 @@ class DesktopNotificationDispatcher:
         with self._lock:
             prev_ts = self._last_sent.get(cache_key)
             if prev_ts is not None and (now - prev_ts) < self.cooldown_seconds:
+                self._last_sent[cache_key] = now  # still the same state: said once, not again every few minutes
                 return {
                     "sent": False,
                     "reason": "DEDUPLICATED_COOLDOWN",
@@ -191,11 +223,11 @@ class DesktopNotificationDispatcher:
         body = body_tpl.format(project=safe_project)
         hint = (detail_hint or "").strip().lower()
         if cat == "HUMAN_DECISION_NEEDED" and hint == "clarification":
-            title = "Deciplain: Clarification needed"
-            body = f"Project '{safe_project}' needs a quick answer to continue a task. Open Deciplain to reply."
+            title = "Deciplain has a question"
+            body = f"Project '{safe_project}' waits for your answer. Open Deciplain, one click is enough."
         elif cat == "HUMAN_DECISION_NEEDED" and hint == "approval":
-            title = "Deciplain: Owner approval needed"
-            body = f"Project '{safe_project}' has a gated task awaiting your explicit approval. Open Deciplain to review."
+            title = "Deciplain needs your OK"
+            body = f"Project '{safe_project}' waits for your approval. Open Deciplain to look at it."
         elif cat == "GLOBAL_HOLD_ATTENTION" and hint == "revised_plan_ready":
             title = "Deciplain: Revised plan ready"
             body = f"{ARCHITECT} prepared a revised plan for held project '{safe_project}'. Open Deciplain to review and decide."

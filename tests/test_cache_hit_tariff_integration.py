@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import dataclasses
 import json
 import os
 from pathlib import Path
@@ -407,6 +408,19 @@ class TestCacheHitTariffIntegration(unittest.TestCase):
             )
             self.assertEqual(srv.post_count, 0)
             assert_private(self, ev_path, 0o600)
+
+            # A role whose main model runs at another provider: FloodGate's catalog is only asked for FloodGate's own models.
+            other = dataclasses.replace(self.cfg.sol.primary, model_id="only-elsewhere", provider_binding="other@https://other.example")
+            mixed = dataclasses.replace(self.cfg, sol=dataclasses.replace(self.cfg.sol, primary=other, fallback=self.cfg.sol.primary))
+            mixed_ev = fetch_and_verify_live_floodgate_preflight(
+                api_key=SYNTHETIC_API_KEY, frozen_config=mixed, operator_boundary=boundary, base_url=srv.base_url, catalog_url=srv.catalog_url,
+                usage_url=srv.usage_url, clock_fn=lambda: fixed_now)
+            self.assertEqual(sorted(mixed_ev["verified_models"]), ["deepseek-v4.1-flash", "glm-5.3-flash", "glm-5.4"])
+            missing = dataclasses.replace(self.cfg, sol=dataclasses.replace(self.cfg.sol, primary=dataclasses.replace(other, provider_binding=None)))
+            with self.assertRaisesRegex(LiveAuthorizationError, "PREFLIGHT_MODEL_MISSING_IN_STANDARD_CATALOG"):
+                fetch_and_verify_live_floodgate_preflight(
+                    api_key=SYNTHETIC_API_KEY, frozen_config=missing, operator_boundary=boundary, base_url=srv.base_url,
+                    catalog_url=srv.catalog_url, usage_url=srv.usage_url, clock_fn=lambda: fixed_now)
 
             loaded = load_and_verify_preflight_evidence(
                 ev_path, operator_boundary=boundary, clock_fn=lambda: fixed_now + 10.0

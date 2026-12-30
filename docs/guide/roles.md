@@ -12,7 +12,9 @@ The Guide is your conversational partner. It:
 - understands your requests and keeps the context;
 - answers questions about status, progress and decisions directly;
 - hands analysis, architecture and engineering decisions to the Architect, with the full context;
-- brings the Architect's results back to you.
+- brings the Architect's results back to you;
+- reads the files a coding agent has finished and gives the Architect a short report, so that the Architect's model has
+  less to read. The provider of the Guide's model therefore receives these files.
 
 Each reply says whether the Guide answered directly or handed the question to the Architect. The Guide never stands
 in for the Architect: if the Architect's model is unavailable, the work stops safely rather than being done silently
@@ -24,8 +26,11 @@ The Architect:
 
 - analyses the project and designs the approach;
 - produces a plan of tasks with their dependencies, which Deciplain checks automatically before anything runs;
+- says how hard each task is (easy, normal, design or hard), so that Claude Code uses a small model for easy work and its
+  strongest one only for hard work. A task that does not pass is corrected with a stronger model;
 - delegates bounded tasks to coding agents, where they are available;
-- reviews every result, and decides on corrections or next steps.
+- reviews every result that passed the automatic checks, from the Guide's report, and decides on corrections or next steps.
+  When a check fails, the coding agent first gets one chance to correct it.
 
 Everything happens only within the permissions you grant. To talk to the Architect directly, choose
 **Architect** under the message box.
