@@ -58,6 +58,7 @@ from integration.workflow_engine import (
 )
 from models import ModelCandidate, Scenario
 from runner.guard import build_authorization_request_scope
+from runner.r3_policy import AttemptOutcome, classify_provider_attempt_outcome
 from storage.db import (
     BenchmarkDB,
     DuplicateDispatchException,
@@ -1521,10 +1522,34 @@ def check_live_answer(*, role: str, turn_type: str, response_text: str, review_m
 
 
 def _lost_reply(diag: Dict[str, Any], http_status: Any) -> Optional[str]:
-    """How a reply got lost, in the words of the other providers' transport (ProviderCallResult.outcome): its cost stays on the list as
-    unknown, but the work goes on by itself. None: nothing was lost. An error FloodGate answered with, without a word about its cost,
-    still stops the work until the owner has looked, and so does an end nobody can explain."""
-    if diag.get("cancelled_by_owner") or (http_status is not None and int(http_status) != 200):
+    """Classify an ended request that can be retried, while its cost remains unknown.
+
+    A structured temporary outage or busy-provider response is a recoverable failure, even when FloodGate
+    returns an HTTP error instead of starting a stream. Other unexplained HTTP errors still require owner review.
+    """
+    if diag.get("cancelled_by_owner"):
+        return None
+    if http_status is not None and int(http_status) != 200:
+        status = int(http_status)
+        try:
+            body = json.loads(diag.get("error_body") or "")
+        except (TypeError, ValueError):
+            return None
+        error = body.get("error") if isinstance(body, dict) else None
+        if not isinstance(error, dict):
+            return None
+        code, kind = error.get("code"), error.get("type")
+        busy_reasons = ("rate_limit_error", "rate_limit_exceeded")
+        known_outage = (
+            (500 <= status < 600 and code == "model_unavailable")
+            or (status == 503 and code == "policy_moderation_unavailable")
+            or (status in (429, 503) and (code in busy_reasons or kind in busy_reasons))
+        )
+        if known_outage:
+            outcome, _reason = classify_provider_attempt_outcome(
+                completed=False, has_content=False, http_status=status, error_message=diag.get("error_body"))
+            if outcome == AttemptOutcome.TRANSIENT_FAILURE:
+                return "http_error"
         return None
     if diag.get("timeout_error"):
         return "timeout"

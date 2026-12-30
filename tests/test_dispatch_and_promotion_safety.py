@@ -50,6 +50,9 @@ HALTED = "HALTED_UNRESOLVED_FINANCIAL_LIABILITY"
 API = _chat_harness.API
 NO_PROOF = {"status": 503, "json_body": {"error": {"message": "overloaded"}}}
 ZERO_PROOF = {"status": 503, "json_body": {"error": {"message": "overloaded"}, "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}}}
+MODEL_UNAVAILABLE = {"status": 500, "json_body": {"error": {
+    "message": "FloodGate: The model is temporarily unavailable. Try again shortly.",
+    "type": "api_error", "code": "model_unavailable", "request_id": "mock_outage"}}}
 NEW_FILES = {"src/a.py": "def a():\n    return 2\n", "src/b.py": "B = 2\n"}
 
 
@@ -111,7 +114,10 @@ class DispatchLiabilityTests(unittest.TestCase):
 
     def _provider(self, _idx: int, req: Dict[str, Any]) -> Dict[str, Any]:
         system = req["body"]["messages"][0]["content"]
-        if "Principal Intelligence and software architect" in system:
+        if "READ-ONLY engineering review" in system:
+            turn, text = "review", json.dumps({"approved": True, "summary": "Looks good.", "blockers": [],
+                "next_action": "promote", "owner_question": None, "reviewed_agent_kind": "codex"})
+        elif "Principal Intelligence and software architect" in system:
             turn, text = "plan", json.dumps({"project_analysis": "x", "tasks": [{
                 "task_id": "T1", "title": "Do it", "description": "Do it.", "assigned_role": "sol", "dependencies": [],
                 "scope_paths": ["src/"], "prerequisites": [], "requires_human_approval": False, "approval_gate_type": None}]})
@@ -354,6 +360,107 @@ class DispatchLiabilityTests(unittest.TestCase):
         self.assertFalse(self._invoke(self._transport()).completed)
         self.assertEqual((self._statuses(), self.store.list_blocking_liabilities("demo")), (["UNRESOLVED_LIABILITY"], []))
         self.assertTrue(self._invoke(self._transport(), attempt=2).completed)
+
+    def test_a_temporary_model_outage_retries_without_claiming_zero_charge(self) -> None:
+        # Exact response from the ShirtTalk incident: FloodGate returned an HTTP 500 before streaming.
+        self.failures = {"oneshot": [MODEL_UNAVAILABLE]}
+        engine = self._engine()
+        self.assertEqual(self._steps(engine)[0]["action"], "TASK_COMPLETED")
+        self.assertEqual(self.posts.count("oneshot"), 2)
+        self.assertEqual(self.sleeps, [15.0])
+        self.assertEqual(self.store.list_blocking_liabilities("demo"), [])
+        (unsettled,) = self.store.list_external_outcomes("demo", only_unresolved=True)
+        self.assertEqual(unsettled["details"]["http_status"], 500)
+        self.assertEqual(unsettled["details"]["provider_result"]["outcome"], "http_error")
+        self.assertIsNone(unsettled["actual_billed_micro_usd"])
+        self.assertGreater(unsettled["reserved_micro_usd"], 0)
+        self.assertGreaterEqual(self.store.get_effective_liability_micro_usd("demo"), unsettled["reserved_micro_usd"])
+        reservation_id = unsettled["details"]["reservation_id"]
+        reservation = next(r for r in self._transport().reservation_db.get_spending_reservations()
+                           if r["reservation_id"] == reservation_id)
+        self.assertEqual(reservation["status"], "UNRESOLVED_LIABILITY")
+        self.assertIsNone(reservation["actual_billed_micro_usd"])
+        self.assertEqual(self._alerts(), [])
+
+    def test_retrying_the_exact_request_keeps_the_previous_reservation(self) -> None:
+        self.failures = {"plan": [MODEL_UNAVAILABLE]}
+        transport = self._transport()
+        self.assertFalse(self._invoke(transport).completed)
+        self.assertTrue(self._invoke(transport).completed)  # identical request and attempt index
+        first, second = self.store.list_external_outcomes("demo")
+        self.assertEqual(first["details"]["request_key"], second["details"]["request_key"])
+        self.assertEqual((first["outcome_status"], second["outcome_status"]), ("UNRESOLVED_LIABILITY", "COMMITTED"))
+        self.assertNotEqual(first["details"]["reservation_id"], second["details"]["reservation_id"])
+        reservations = {r["reservation_id"]: r for r in transport.reservation_db.get_spending_reservations()}
+        self.assertEqual(reservations[first["details"]["reservation_id"]]["status"], "UNRESOLVED_LIABILITY")
+        self.assertEqual(reservations[second["details"]["reservation_id"]]["status"], "COMMITTED")
+
+    def test_a_review_outage_retries_the_review_and_does_not_repeat_the_coding_task(self) -> None:
+        from tests.test_phase4d_sol_principal_luna_bridge import _StubExternalAgentController
+
+        self.store.save_project_execution_policy(create_signed_project_execution_policy(
+            boundary=self.boundary, frozen_config=self.cfg, project_id="demo", workspace_dir=self.ws,
+            approved_actions=["plan", "plan_correction", "sol_review", "post_execution_eval"],
+            approved_external_agents=["codex"], owner_proof=self.boundary.issue_proof(
+                actor_id="owner", action="create_project_execution_policy", target_id="demo")))
+        self.failures = {"review": [MODEL_UNAVAILABLE]}
+        coder = _StubExternalAgentController([dict(NEW_FILES)])
+        engine = LunaSolWorkflowEngine(config=self.cfg, store=self.store, transport=self._transport(), verifier=_FilesVerifier(),
+            replay_only=False, allow_authorized_live_project_dispatch=True, operator_boundary=self.boundary,
+            require_trusted_operator_proof=True, sleep_fn=self.sleeps.append, external_agent_controller=coder,
+            default_external_agent_kind="codex", sol_review_external_agent_output=True, guide_reads_finished_work=False)
+        result = self._steps(engine)[0]
+        self.assertEqual(result["action"], "TASK_COMPLETED", result)
+        self.assertEqual(len(coder.calls), 1)
+        self.assertEqual(self.posts.count("review"), 2)
+        self.assertEqual(self.posts.count("oneshot"), 0)
+        self.assertEqual(self.store.get_task("demo", result["task_id"])["correction_count"], 0)
+        (unsettled,) = self.store.list_external_outcomes("demo", only_unresolved=True)
+        self.assertEqual(unsettled["details"]["turn_type"], "sol_review")
+        self.assertEqual((self.ws / "src" / "a.py").read_text(), NEW_FILES["src/a.py"])
+
+    def test_a_persistent_temporary_model_outage_obeys_retry_limit_and_restarts(self) -> None:
+        self.failures = {"oneshot": [MODEL_UNAVAILABLE] * 9}
+        self._steps(self._engine())
+        self._steps(self._restarted()[0], 2)
+        self.assertEqual(self.posts.count("oneshot"), 3)
+        self.assertEqual(self.sleeps, [15.0, 30.0])
+        self.assertEqual(len(self.store.list_external_outcomes("demo", only_unresolved=True)), 3)
+        self.assertEqual(self.store.list_blocking_liabilities("demo"), [])
+        self.assertEqual(len(self.store.list_model_incidents("demo")), 1)
+
+    def test_explicit_busy_and_moderation_service_outages_keep_unknown_costs_and_retry(self) -> None:
+        self.failures = {"plan": [
+            {"status": 429, "json_body": {"error": {"message": "Too many requests", "code": "rate_limit_exceeded"}}},
+            {"status": 503, "json_body": {"error": {"message": "Admission queue is full", "type": "rate_limit_error"}}},
+            {"status": 503, "json_body": {"error": {"message": "Safety screening is temporarily unavailable",
+                                                   "code": "policy_moderation_unavailable"}}},
+        ]}
+        transport = self._transport()
+        for attempt in range(1, 4):
+            self.assertFalse(self._invoke(transport, attempt=attempt).completed)
+        self.assertEqual(self.store.list_blocking_liabilities("demo"), [])
+        unresolved = self.store.list_external_outcomes("demo", only_unresolved=True)
+        self.assertEqual(len(unresolved), 3)
+        self.assertTrue(all(o["actual_billed_micro_usd"] is None for o in unresolved))
+        self.assertTrue(all(o["details"]["provider_result"]["outcome"] == "http_error" for o in unresolved))
+
+    def test_an_explicit_auth_refusal_overrides_a_contradictory_outage_code(self) -> None:
+        self.failures = {"plan": [{"status": 503, "json_body": {"error": {
+            "message": "Invalid API key", "code": "model_unavailable"}}}]}
+        self.assertFalse(self._invoke(self._transport()).completed)
+        self.assertEqual(self._statuses(), ["UNRESOLVED_LIABILITY"])
+        self.assertEqual(len(self.store.list_blocking_liabilities("demo")), 1)
+
+    def test_an_unclassified_http_500_still_requires_cost_review(self) -> None:
+        self.failures = {"plan": [{"status": 500, "json_body": {"error": {
+            "message": "model_unavailable", "code": "internal_error"}}}]}
+        self.assertFalse(self._invoke(self._transport()).completed)
+        self.assertEqual(self._statuses(), ["UNRESOLVED_LIABILITY"])
+        self.assertEqual(len(self.store.list_blocking_liabilities("demo")), 1)
+        with self.assertRaises(UnresolvedPaidLiability):
+            self._invoke(self._transport(), attempt=2)
+        self.assertEqual(self.posts, ["plan"])
 
     def test_11_a_stop_that_is_only_requested_already_prevents_sending(self) -> None:
         def stop(_info: Dict[str, Any]) -> None:
