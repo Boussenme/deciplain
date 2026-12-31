@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.1.0-rc.10 (release candidate)
+
+This release improves the desktop workspace, first build setup, recovery and verification of the delivered project.
+Windows and macOS remain experimental. The Linux desktop window and local project workflows have been exercised on
+Debian; live provider performance and the quality of a newly generated project still depend on the connected tools.
+This release also includes the rc.9 improvements recorded below.
+
+- **Desktop windows.** Linux uses GTK and WebKitGTK. macOS 14 and later can use an experimental WKWebView window.
+  Windows continues to use WebView2 when it is available. A browser is available as a fallback.
+- **Project workspace.** Open project files, an interactive terminal, agent output and problems from the workspace.
+  Resize the terminal and switch between shell sessions.
+- **Automatic recovery.** Retry explicit temporary provider failures and resume eligible interrupted work. Requests
+  with an unknown charge still require the owner's acknowledgement before further build recovery.
+- **Stronger planning.** Record whether research returned sources, compare task lists with the owner's request and
+  recheck known gaps after plan corrections. Distinguish working integrations from demonstration data.
+- **Images and other evidence.** Coding-agent image files can be verified and promoted as binary artifacts. Requested
+  pictures are tracked, missing files are reported, and image briefs can specify exact lettering. Image suitability is
+  still assessed by the visual review.
+- **Quality review.** Check the rendered homepage, examine desktop and phone screenshots and record individual quality
+  scores. A completed build can show **Needs work** or **Verification incomplete** when the final review has open findings
+  or missing evidence. Existing saved build reports also reflect those findings.
+- **Simpler first use.** Select one model for both roles by default, with separate model choices available. Connect
+  coding agents and open a project from setup. Project permissions still determine which agents can be selected.
+- **Open the result.** Preview the site, open the project folder or control page, and request a correction directly from
+  the build result. Recovery refers to the saved build and respects the original project permissions and cost holds.
+
 ## 0.1.0-rc.9 (release candidate)
 
 Say what you want once, and Deciplain works until it is finished. Windows and macOS builds remain **experimental**. This

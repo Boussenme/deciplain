@@ -21,11 +21,11 @@ kept in four separate kinds, and **only the last one counts as verification**:
 An *experimental* build has passed the automated CI checks but has not been verified on real desktops. Release notes
 say which checks each build passed.
 
-## Known limitations in 0.1.0-rc.9
+## Known limitations in 0.1.0-rc.10
 
 **Windows and macOS**
 
-- **Validation on real devices is still pending.** 0.1.0-rc.9 was checked on hosted machines only. For an
+- **Validation on real devices is still pending.** Windows and macOS are checked on hosted machines. For an
   earlier version, 0.1.0-rc.3, there is one informal report from a real Windows PC (December 2026): downloading,
   installing and starting worked without errors. It came without details of the computer or a test report, says nothing
   about longer use or Deciplain's own window (new in 0.1.0-rc.4), and does not count as verification. There is no
@@ -64,7 +64,19 @@ say which checks each build passed.
   failed; no wrong result was seen. Four tests were running at once on three processors; in an earlier run with only
   their group of tests, both passed. The limits were not loosened.
 
-## Changed since 0.1.0-rc.8
+## Changed since 0.1.0-rc.9
+
+| Feature | 0.1.0-rc.10 |
+|---|---|
+| Linux desktop window | GTK and WebKitGTK, with browser fallback |
+| macOS desktop window | Experimental WKWebView on macOS 14 or later |
+| Project workspace | File browsing, a resizable terminal and execution output |
+| Build verification | Open findings and incomplete review have separate statuses |
+| First project | Shared role model selection and direct preview and recovery actions |
+
+The Linux desktop window has been tested on Debian. See the release notes for the checks of the published packages.
+
+## Changed between 0.1.0-rc.8 and 0.1.0-rc.9
 
 | | 0.1.0-rc.8 | 0.1.0-rc.9 |
 |---|---|---|
@@ -195,7 +207,7 @@ The full test suite on the same code:
 | | Linux | Windows | macOS, Intel | macOS, Apple Silicon |
 |---|---|---|---|---|
 | Passed | 772 | 634 | 652 | 650 |
-| Failed | 0 | 0 | 0 | 2 (response-time limits, see [above](#known-limitations-in-010-rc9)) |
+| Failed | 0 | 0 | 0 | 2 (response-time limits, see [above](#known-limitations-in-010-rc10)) |
 
 Tests that need something a system does not have are skipped there, so the totals differ. A repeat on the
 same code gave the same result on Linux and one response-time failure on Windows (633 passed, 1 failed).

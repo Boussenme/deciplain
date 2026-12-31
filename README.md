@@ -2,7 +2,7 @@
 
 # Deciplain
 
-> **Release candidate 0.1.0-rc.9.** Linux on x86-64; Windows and macOS builds are **experimental**. Feedback is
+> **Release candidate 0.1.0-rc.10.** Linux on x86-64; Windows and macOS builds are **experimental**. Feedback is
 > welcome; names and interfaces can still change before 0.1.0.
 >
 > **Website and documentation: <https://deciplain.boussen.me>** · **Downloads: [GitHub Releases](https://github.com/Boussenme/deciplain/releases)**
@@ -55,7 +55,7 @@ not available on Windows.
 The Windows and macOS packages include their own Python. On Linux:
 
 ```sh
-sudo apt install python3 python3-venv python3-dbus bubblewrap git      # Fedora: sudo dnf install python3 python3-dbus bubblewrap git
+sudo apt install python3 python3-venv python3-dbus python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 bubblewrap git
 tar -xzf deciplain-<version>.tar.gz && cd deciplain-<version>
 ./install.sh
 ```
