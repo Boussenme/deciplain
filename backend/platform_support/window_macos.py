@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import platform
 import sys
+import traceback
 from pathlib import Path
 from typing import Any, Dict
 from uuid import UUID, uuid4
@@ -65,6 +66,7 @@ class AppWindow:
         self.loaded = False
         self.ready = False
         self.closing = False
+        self.stage = "importing window libraries"
 
     def _log(self, message: str) -> None:
         try:
@@ -85,26 +87,39 @@ class AppWindow:
             with objc.autorelease_pool():
                 return self._run(AppKit, Foundation, WebKit, objc)
         except Exception as exc:
-            self._log(f"window startup failed ({type(exc).__name__})")
+            self._log_failure("window startup failed", exc)
             return dw.EXIT_ENGINE_FAILED
+
+    def _log_failure(self, message: str, exc: Exception) -> None:
+        # Record the stage and code location without exception text, paths, or account information.
+        frames = traceback.extract_tb(exc.__traceback__)
+        location = next((frame for frame in reversed(frames) if frame.filename == __file__), None)
+        where = f" at line {location.lineno}" if location else ""
+        errno = f", errno {exc.errno}" if isinstance(exc, OSError) and isinstance(exc.errno, int) else ""
+        self._log(f"{message} during {self.stage} ({type(exc).__name__}{errno}){where}")
 
     def _run(self, AppKit: Any, Foundation: Any, WebKit: Any, objc: Any) -> int:
         self.appkit, self.foundation, self.webkit = AppKit, Foundation, WebKit
+        self.stage = "activating AppKit"
         self.app = AppKit.NSApplication.sharedApplication()
         if not self.app.setActivationPolicy_(AppKit.NSApplicationActivationPolicyRegular):
             raise RuntimeError("No interactive macOS window session")
 
+        self.stage = "opening WebKit profile"
         configuration = WebKit.WKWebViewConfiguration.alloc().init()
         identifier = Foundation.NSUUID.alloc().initWithUUIDString_(_profile_identifier(self.state_root))
         data_store = WebKit.WKWebsiteDataStore.dataStoreForIdentifier_(identifier)
         if data_store is None or not data_store.isPersistent():
             raise RuntimeError("WebKit could not open the persistent profile")
         configuration.setWebsiteDataStore_(data_store)
+        self.stage = "creating AppKit window"
         self.window = self._create_window()
         bounds = self.window.contentView().bounds()
+        self.stage = "creating WKWebView"
         self.webview = WebKit.WKWebView.alloc().initWithFrame_configuration_(bounds, configuration)
         if self.webview is None:
             raise RuntimeError("WebKit could not create a view")
+        self.stage = "installing window delegates"
         self.webview.setNavigationDelegate_(self._make_delegate(objc))
         self.webview.setUIDelegate_(self.delegate)
         if hasattr(self.webview, "setInspectable_"):
@@ -112,6 +127,7 @@ class AppWindow:
         self.window.setDelegate_(self.delegate)
         self.app.setDelegate_(self.delegate)
         self.window.setContentView_(self.webview)
+        self.stage = "installing AppKit menu and icon"
         self._install_menu()
         icon_path = Path(__file__).resolve().parents[2] / "brand/png/app-icon/deciplain-128.png"
         icon = AppKit.NSImage.alloc().initWithContentsOfFile_(str(icon_path))
@@ -119,8 +135,10 @@ class AppWindow:
             self.app.setApplicationIconImage_(icon)
 
         # Warm the WebKit content process before publishing the window as ready for sign-in.
+        self.stage = "warming WebKit renderer"
         self.webview.loadRequest_(Foundation.NSURLRequest.requestWithURL_(Foundation.NSURL.URLWithString_("about:blank")))
         self.app.run()
+        self._log(f"window event loop exited ({self.exit_code})")
         return self.exit_code
 
     def _create_window(self) -> Any:
@@ -168,11 +186,13 @@ class AppWindow:
         self.app.setMainMenu_(bar)
 
     def _show(self) -> None:
+        self.stage = "showing app window"
         self.window.deminiaturize_(None)
         self.window.makeKeyAndOrderFront_(None)
         self.app.activateIgnoringOtherApps_(True)
         if not self.shown:
             self.shown = True
+            self.stage = "loading local page"
             self.webview.loadRequest_(self.foundation.NSURLRequest.requestWithURL_(
                 self.foundation.NSURL.URLWithString_(self.origin + "/")))
         elif self.loaded:
@@ -180,13 +200,17 @@ class AppWindow:
 
     def _window_ready(self) -> None:
         self.ready = True
+        self._log("WebKit renderer ready")
         if self.control is None:
             self._show()
             return
+        self.stage = "starting window control"
         self.control.start()
+        self.stage = "starting window timer"
         self.timer = self.foundation.NSTimer.timerWithTimeInterval_target_selector_userInfo_repeats_(
             0.04, self.delegate, "pollControl:", None, True)
         self.foundation.NSRunLoop.mainRunLoop().addTimer_forMode_(self.timer, self.foundation.NSRunLoopCommonModes)
+        self._log("window control ready")
 
     def _stop(self, code: int = dw.EXIT_CLOSED) -> None:
         if self.closing:
@@ -219,7 +243,7 @@ class AppWindow:
                 try:
                     owner.control.poll(owner._show, owner._stop)
                 except Exception as exc:
-                    owner._log(f"window control failed ({type(exc).__name__})")
+                    owner._log_failure("window control failed", exc)
                     owner._stop(dw.EXIT_ENGINE_FAILED)
 
             def windowWillClose_(self, _notification):
@@ -262,11 +286,12 @@ class AppWindow:
             def webView_didFinishNavigation_(self, _view, _navigation):
                 if owner.ready:
                     owner.loaded = True
+                    owner._log("local page loaded")
                 else:
                     try:
                         owner._window_ready()
                     except Exception as exc:
-                        owner._log(f"window control failed ({type(exc).__name__})")
+                        owner._log_failure("window control failed", exc)
                         owner._stop(dw.EXIT_ENGINE_FAILED)
 
             def webView_didFailProvisionalNavigation_withError_(self, _view, _navigation, error):

@@ -869,9 +869,11 @@ def _open_in_own_window(*, state_root: Path, host: str, port: int, url: str, rep
         raise
     handle = _wait_for_own_window(state_root, proc)
     if handle is None:
-        if proc is not None and proc.poll() is None:
+        exit_code = proc.poll() if proc is not None else None
+        if proc is not None and exit_code is None:
             proc.terminate()
-        return srv, None, "Deciplain's own window could not start (see window.log in the state folder)."
+        detail = f" Window process exit status: {exit_code}." if isinstance(exit_code, int) else ""
+        return srv, None, "Deciplain's own window could not start (see window.log in the state folder)." + detail
     if getattr(handle, "origin", url) != url:
         return srv, None, "Deciplain's window is already open on a different local address."
     if enroll_mode:
