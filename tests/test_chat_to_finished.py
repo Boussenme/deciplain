@@ -282,7 +282,8 @@ class ChatToFinishedTests(unittest.TestCase):
         entry = self.rt.registry.resolve_project("mine")
         self.assertTrue((entry.workspace_path / "src/word_counter.py").is_file())
         messages = self.store("mine").list_conversation_messages(cid)
-        self.assertEqual(self.state("mine", reply["message_id"])["phase"], "FINISHED")
+        state = self.state("mine", reply["message_id"])
+        self.assertEqual((state["phase"], state["tests_passed"]), ("FINISHED", 1))
         closing = [m for m in messages if m["metadata"].get("finished_run_of") == reply["message_id"]]
         self.assertEqual(len(closing), 1)
         for part in ("**Finished.**", "1 test passed", "Write the word counter", "`src/word_counter.py`", str(entry.workspace_path)):
@@ -534,6 +535,71 @@ class ChatToFinishedTests(unittest.TestCase):
         self.assertEqual((final["phase"], final["verified"]), ("QUALITY_INCOMPLETE", False))
         self.assertIn("The shirt is blank", final["quality_findings"])
         self.assertEqual(store.get_conversation_message(mid)["metadata"]["build_run"], historical)
+
+    def test_recover_saved_build_uses_review_findings_and_respects_the_cost_hold(self):
+        cid = self.chat("mine")
+        mid = self.say("mine", cid, ASK)["reply_message"]["message_id"]
+        self.work("mine")
+        store = self.store("mine")
+        files = Path(self.rt.registry.resolve_project("mine").workspace_path) / "src" / "word_counter.py"
+        original = files.read_bytes()
+        completed = store.get_conversation_message(mid)["metadata"]["build_run"]
+        store.update_conversation_message(mid, metadata_update={
+            "build_run": {**completed, "look": {"state": "INCOMPLETE", "left": ["Count hyphenated words consistently"]}},
+        })
+        request = "Architect, fix the remaining issues from the latest build in this project. Use the saved files and the final review findings. Check the fixes before finishing."
+        url = f"/api/orchestrator/projects/mine/conversations/{cid}/messages"
+        data = {"content": request, "recover_build_of": mid}
+        calls = len(self.transport.calls)
+        self.assertEqual(self.state("mine", mid)["phase"], "QUALITY_INCOMPLETE")
+        self.assertEqual(len(self.transport.calls), calls)
+        stale = self.client.post(url, headers=self.headers, json={**data, "recover_build_of": "other_build"})
+        self.assertEqual((stale.status_code, len(self.transport.calls)), (409, calls))
+        with self.rt.reserve_build_recovery("mine", cid):
+            duplicate = self.client.post(url, headers=self.headers, json=data)
+            self.assertEqual((duplicate.status_code, len(self.transport.calls)), (409, calls))
+        active = self.rt.register_active_generation(project_id="mine", conversation_id=cid, stream_id="dummy", message_id="dummy")
+        try:
+            in_flight = self.client.post(url, headers=self.headers, json=data)
+            self.assertEqual((in_flight.status_code, len(self.transport.calls)), (409, calls))
+            self.assertFalse(active.cancel_event.is_set())
+        finally:
+            self.rt.unregister_active_generation(active)
+        cost = store.record_external_outcome(
+            project_id="mine", task_id=None, role="sol", model_id="m", attempt_id="recovery-cost", outcome_status="UNRESOLVED_LIABILITY",
+            details={"dispatched_to_network": True, "turn_type": "plan"},
+        )
+        blocked = self.client.post(url, headers=self.headers, json=data)
+        self.assertEqual((blocked.status_code, len(self.transport.calls)), (409, calls))
+        self.assertIn("earlier request may have been charged", blocked.json()["detail"])
+        self.assertEqual(open_costs(store, "mine"), [cost])
+        settle_url = "/api/orchestrator/projects/mine/ask-models-again"
+        with mock.patch("backend.orchestrator_api.try_blocked_models_again") as probe:
+            step = _get_step_up(self.client, self.headers, "ask_models_again", "mine")
+            pending = self.client.post(settle_url, headers=self.headers, json={"step_up": step, "reconcile_only": True})
+            self.assertEqual((pending.status_code, pending.json()["open_costs"]), (200, [cost]))
+            step = _get_step_up(self.client, self.headers, "ask_models_again", f"mine:{cost}")
+            checked = self.client.post(settle_url, headers=self.headers, json={"step_up": step, "reconcile_only": True, "checked_requests": [cost]})
+            self.assertEqual((checked.status_code, checked.json()["open_costs"]), (200, []))
+            probe.assert_not_called()
+
+        architect = self.architect
+        self.architect = f"[[BUILD_NEW: Another project]]\n{DESIGN}"
+        misplaced = self.client.post(url, headers=self.headers, json=data)
+        self.assertEqual(self.run_of(misplaced.json())["status"], "NOT_STARTED")
+        self.assertEqual(self.run_of(misplaced.json())["project_id"], "mine")
+        self.architect = architect
+        result = self.client.post(url, headers=self.headers, json=data)
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual(self.run_of(result.json())["project_id"], "mine")
+        self.assertEqual(self.run_of(result.json())["status"], "STARTED")
+        sent = self.transport.calls[-1]["prompt_payload"]
+        self.assertEqual(sent["owner_work_request"], request)
+        self.assertEqual(sent["build_recovery_context"]["source_message_id"], mid)
+        self.assertEqual(sent["build_recovery_context"]["review_findings"], ["Count hyphenated words consistently"])
+        self.assertEqual(files.read_bytes(), original)
+        retry = self.client.post(url, headers=self.headers, json=data)
+        self.assertEqual(retry.status_code, 409)
 
     def test_an_empty_website_is_never_finished_also_when_no_tool_can_look(self):
         self.answers_of_the_last_look(None, None, None)
@@ -826,6 +892,10 @@ class ChatToFinishedTests(unittest.TestCase):
         (ws / "site").mkdir()
         (ws / "site" / "index.html").write_text("<h1>Shirts</h1>")
         cid, calls = self.chat("mine"), len(self.transport.calls)
+        with mock.patch.object(open_project, "show") as show:
+            result = self.client.get("/api/orchestrator/projects/mine/open", headers=self.headers)
+            self.assertEqual(result.json(), {"preview": True, "control": False})
+            show.assert_not_called()  # Finding the button never starts a preview.
         with mock.patch.object(desktop, "open_page", return_value=True) as opened:
             body = self.say("mine", cid, "can you open it please?")
             pressed = self.client.post("/api/orchestrator/projects/mine/open", headers=self.headers).json()
@@ -835,12 +905,19 @@ class ChatToFinishedTests(unittest.TestCase):
         self.assertEqual((len(self.transport.calls), self.spawned, body["reply_message"]["status"]), (calls, [], "COMPLETED"))
         self.assertEqual([m["sender_role"] for m in self.store("mine").list_conversation_messages(cid, project_id="mine")], ["owner", "luna"])
         self.assertIn(self.client.post("/api/orchestrator/projects/mine/open").status_code, (401, 403))  # not from another page
+        with TestClient(self.client.app, base_url=str(self.client.base_url)) as stranger:
+            self.assertIn(stranger.get("/api/orchestrator/projects/mine/open").status_code, (401, 403))
         # a project without pages: its folder; in the chat the Guide answers as before
         (ws / "site" / "index.html").unlink()
+        self.assertEqual(self.client.get("/api/orchestrator/projects/mine/open", headers=self.headers).json(), {"preview": False, "control": False})
         with mock.patch.object(desktop, "open_folder", return_value=True):
             self.assertEqual(self.client.post("/api/orchestrator/projects/mine/open", headers=self.headers).json()["kind"], "folder")
         self.guide = "There is nothing to open."
         self.assertEqual(self.say("mine", cid, "open it")["reply_message"]["content_text"], "There is nothing to open.")
+        (ws / "web").mkdir()
+        (ws / "web" / "package.json").write_text('{"scripts":{"control":"node control.mjs"}}', encoding="utf-8")
+        (ws / "web" / "control.mjs").write_text("", encoding="utf-8")
+        self.assertEqual(self.client.get("/api/orchestrator/projects/mine/open", headers=self.headers).json(), {"preview": True, "control": True})
 
     def test_words_the_model_wrote_never_stop_the_project(self):
         """Choices are the model's words: only what the owner typed may count as a rejection."""

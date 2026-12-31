@@ -10,7 +10,6 @@
 }
 .build-run p { margin: 0; }
 .build-run > * + *, .build-run > p + *, .build-run > * + p { margin-top: 10px; }
-.build-run-folder { align-items: center; margin: 4px 0 8px; }
 .build-run ol, .build-run ul { margin-bottom: 0; padding: 0; list-style: none; }
 .build-run-steps { display: flex; flex-wrap: wrap; gap: 6px 18px; }
 .build-run-steps li { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); }

@@ -467,6 +467,7 @@ def build_objective(request_text: str, design: str) -> str:
 # ---------------------------------------------------------------- what a chat started, and how far it is
 
 RUN_KEY = "build_run"
+RECOVER_BUILD_KEY = "recover_build_of"
 RUN_STARTED = "STARTED"
 RUN_FINISHED = "FINISHED"
 RUN_EVENT = "CHAT_BUILD_STATE_CHANGED"
@@ -723,10 +724,7 @@ def finished_text(store: ProjectStateStore, project_id: str, run: Dict[str, Any]
     tasks = run_tasks(store, project_id, run)
     files = files_of(workspace, tasks)
     look = closing_lines(run)
-    ids = {t["task_id"] for t in tasks}
-    # Each check runs all tests of the project, so the last one that passed says how many there are.
-    checks = next((int(v["test_passed_count"] or 0) for v in reversed(store.list_verification_results(project_id))
-                   if v["passed"] and v["task_id"] in ids), 0)
+    checks = int(state.get("tests_passed") or 0)
     state = completion_quality(run, state)
     tested = f"{checks} test{'s' if checks != 1 else ''} passed." if checks else ""
     lines = [
@@ -748,7 +746,7 @@ def finished_text(store: ProjectStateStore, project_id: str, run: Dict[str, Any]
     readme = next((f for f in files if f.lower() == "readme.md"), None)
     lines += ["", f"**Your folder:** `{workspace}`"]
     if start:
-        lines += ["", "To see it, press **Open my project**, or write \"open it\"."]
+        lines += ["", "Choose **Open preview** in the build result, or write \"open it\"."]
     elif readme:
         lines += ["", f"To start it, open the folder and read `{readme}`."]
     unknown = unknown_costs(store, project_id)
@@ -765,10 +763,10 @@ def closing_lines(run: Dict[str, Any]) -> List[str]:
     left = list(dict.fromkeys([*(look.get("left") or ()), *(look.get("found") or ())]))
     evidence = look.get("evidence_gaps") or []
     if look.get("state") == "NOT_POSSIBLE" or evidence:
-        lines += ["", "The independent review is incomplete. Write *compare everything with my first message and finish what is missing* to try again.",
+        lines += ["", "The independent review is incomplete.",
                   *[f"- {t}" for t in evidence]]
     if left:
-        lines += ["", "**Not done yet.** These findings remain unresolved or could not be verified after repair. Write *finish this* to try again:", *[f"- {t}" for t in left]]
+        lines += ["", "**Not done yet.** These findings remain unresolved or could not be verified after repair.", *[f"- {t}" for t in left]]
     elif look.get("rounds") and look.get("state") == "DONE" and not evidence:
         n = int(look.get("added") or 0)
         lines += ["", "A last look compared the whole result with your request" + (
@@ -799,6 +797,12 @@ def announce_finished_runs(
             if run is None:
                 continue
         state = completion_quality(run, state)
+        ids = {task["task_id"] for task in state["tasks"]}
+        # Verification counts include overlapping suites. Show the latest passed count once.
+        checks = next((int(row["test_passed_count"] or 0) for row in reversed(store.list_verification_results(project_id))
+                       if row["passed"] and row["task_id"] in ids), 0)
+        if checks:
+            state = {**state, "tests_passed": checks}
         text = finished_text(store, project_id, run, state)
         set_run(store, project_id=project_id, conversation_id=m["conversation_id"], message_id=m["message_id"],
                 run={**run, "status": RUN_FINISHED, "finished_at_utc": utc_now_iso(), "final": state})

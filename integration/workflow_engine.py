@@ -102,6 +102,9 @@ from integration.chat_build import (
     ANSWERS_OWN_WORDS_KEY,
     KIND_ANSWERS,
     MarkFilter,
+    RECOVER_BUILD_KEY,
+    RUN_KEY,
+    completion_quality,
     default_brief,
     describe_run,
     answered_request,
@@ -3791,6 +3794,20 @@ class LunaSolWorkflowEngine:
             if can_start
             else None
         )
+        recovery_context = None
+        if work_request is not None and owner_meta.get(RECOVER_BUILD_KEY):
+            source = self.store.get_conversation_message(str(owner_meta[RECOVER_BUILD_KEY]))
+            if source and source["project_id"] == project_id and source["conversation_id"] == conversation_id:
+                source_meta = source.get("metadata") or {}
+                run = source_meta.get(RUN_KEY) or {}
+                final = completion_quality(run, run.get("final") or {})
+                recovery_context = {
+                    "source_message_id": source["message_id"],
+                    "phase": final.get("phase"),
+                    "original_request": redact_incident_text(str((source_meta.get("work_request") or {}).get("text") or ""))[:4000],
+                    "review_findings": [redact_incident_text(str(f))[:300] for f in (final.get("quality_findings") or [])[:8]],
+                }
+                work_request = {**work_request, "kind": "recovery", RECOVER_BUILD_KEY: source["message_id"]}
         # What the fixed rules cannot place, the models decide: it becomes a request only with their marks.
         maybe_request = (
             possible_request(clean_msg_text)
@@ -4180,6 +4197,8 @@ class LunaSolWorkflowEngine:
                 prompt_payload["owner_work_request_uncertain"] = True
             elif work_request["kind"] == KIND_ANSWERS:
                 prompt_payload["owner_answered_questions"] = True
+            if recovery_context is not None:
+                prompt_payload["build_recovery_context"] = recovery_context
         else:
             runs = self.store.list_messages_with_metadata_key(project_id, "build_run", conversation_id=conversation_id)
             if runs and runs[-1]["metadata"]["build_run"].get("project_id") == project_id:

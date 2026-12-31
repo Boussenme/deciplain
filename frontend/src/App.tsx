@@ -370,8 +370,9 @@ export const App: React.FC = () => {
   activeConversationRef.current = selectedConversationId;
   conversationVersionRef.current = conversationVersion;
 
-  // First-run guide: opens once when neither Luna nor Sol has a model yet (until finished or skipped here).
+  // First-run guide: opens when a role still needs a model, until finished or skipped here.
   const [firstRunOpen, setFirstRunOpen] = useState(false);
+  const [returnToFirstRun, setReturnToFirstRun] = useState(false);
   useEffect(() => {
     if (!session?.authenticated) return;
     let seen: string | null = null;
@@ -385,7 +386,7 @@ export const App: React.FC = () => {
     orchestratorApi
       .getIntelligenceSettings()
       .then((s) => {
-        if (!cancelled && !s.roles.luna.configured && !s.roles.sol.configured) setFirstRunOpen(true);
+        if (!cancelled && (!s.roles.luna.configured || !s.roles.sol.configured)) setFirstRunOpen(true);
       })
       .catch(() => undefined);
     return () => {
@@ -395,6 +396,7 @@ export const App: React.FC = () => {
 
   const closeFirstRun = useCallback((completed: boolean) => {
     setFirstRunOpen(false);
+    setReturnToFirstRun(false);
     try {
       window.localStorage.setItem(FIRST_RUN_GUIDE_KEY, completed ? 'done' : 'skipped');
     } catch {
@@ -2472,7 +2474,11 @@ export const App: React.FC = () => {
               </React.Suspense>
             )}
 
-            {activeTab === 'accounts' && <ConnectedAccountsView />}
+            {activeTab === 'accounts' && (
+              <ConnectedAccountsView
+                onFinishSetup={returnToFirstRun ? () => setFirstRunOpen(true) : undefined}
+              />
+            )}
 
             {activeTab === 'providers' && <ProvidersView />}
           </main>
@@ -2791,7 +2797,12 @@ export const App: React.FC = () => {
           onClose={closeFirstRun}
           onCreateProject={() => handleOpenOnboardingModal('new_project')}
           onOpenFolder={() => void handleStartOpenFolder()}
-          onOpenAccounts={() => navigate('accounts')}
+          onOpenAccounts={() => {
+            setReturnToFirstRun(true);
+            setFirstRunOpen(false);
+            navigate('accounts');
+          }}
+          resumeAfterSignIn={returnToFirstRun}
           onOpenProviders={() => navigate('providers')}
         />
       )}

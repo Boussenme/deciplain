@@ -220,6 +220,7 @@ export interface BuildRun {
   tools?: string[];
   error?: string;
   final?: BuildRunState;
+  look?: { workflow_checks?: string[]; only_you?: string[] };
 }
 
 export interface BuildRunState {
@@ -236,6 +237,7 @@ export interface BuildRunState {
   /** level, level_reason, model, tool: only where the Architect or the work level chose the AI model. */
   tasks: { task_id: string; title: string; status: string; level?: 'easy' | 'normal' | 'design' | 'hard'; level_reason?: string | null; model?: string | null; tool?: string | null }[];
   verified?: boolean;
+  tests_passed?: number;
   quality_findings?: string[];
   /** Why the work gave up, when the records say it. `reason_text`: the Architect's own words. OWN_ERROR: NOT_RUNNING after a fault in Deciplain itself. */
   reason?: 'CHECKS' | 'ANSWER_UNREADABLE' | 'REFUSED' | 'OWN_ERROR';

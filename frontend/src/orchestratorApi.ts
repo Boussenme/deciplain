@@ -451,6 +451,18 @@ export const orchestratorApi = {
     });
   },
 
+  async configureInitialRoles(
+    providerId: string,
+    models: Partial<Record<'luna' | 'sol', RoleModelPayload>>
+  ): Promise<{ saved: boolean; settings: IntelligenceSettings }> {
+    const stepUp = await this.createSignedStepUpAssertion('role_assign', 'setup');
+    return requestJson('/intelligence/roles/setup', {
+      method: 'POST',
+      requireCsrf: true,
+      body: { provider_id: providerId, models, step_up: stepUp },
+    });
+  },
+
   async clearRole(role: 'luna' | 'sol'): Promise<{ saved: boolean; settings: IntelligenceSettings }> {
     const stepUp = await this.createSignedStepUpAssertion('role_assign', role);
     return requestJson(`/intelligence/roles/${role}/clear`, { method: 'POST', requireCsrf: true, body: { step_up: stepUp } });
@@ -569,7 +581,7 @@ export const orchestratorApi = {
     projectId: string,
     conversationId: string,
     content: string,
-    opts?: { linkedTaskId?: string | null; linkedHoldId?: string | null; asyncStream?: boolean; answers?: QuestionAnswers }
+    opts?: { linkedTaskId?: string | null; linkedHoldId?: string | null; asyncStream?: boolean; answers?: QuestionAnswers; recoverBuildOf?: string }
   ): Promise<PostMessageResponse> {
     return requestJson<PostMessageResponse>(
       `/projects/${encodeURIComponent(projectId)}/conversations/${encodeURIComponent(conversationId)}/messages`,
@@ -579,6 +591,7 @@ export const orchestratorApi = {
         body: {
           content,
           ...(opts?.answers ? { answers: opts.answers } : {}),
+          ...(opts?.recoverBuildOf ? { recover_build_of: opts.recoverBuildOf } : {}),
           linked_task_id: opts?.linkedTaskId ?? null,
           linked_hold_id: opts?.linkedHoldId ?? null,
           async_stream: opts?.asyncStream ?? false,
@@ -934,17 +947,21 @@ export const orchestratorApi = {
     });
   },
 
-  async askModelsAgain(projectId: string, checkedRequests: string[] = []): Promise<{ answering: boolean; open_costs: string[] }> {
+  async askModelsAgain(projectId: string, checkedRequests: string[] = [], reconcileOnly = false): Promise<{ answering: boolean; open_costs: string[] }> {
     const stepUp = await this.createSignedStepUpAssertion('ask_models_again', [projectId, ...checkedRequests].join(':'));
-    return requestJson(`/projects/${encodeURIComponent(projectId)}/ask-models-again`, { method: 'POST', requireCsrf: true, body: { checked_requests: checkedRequests, step_up: stepUp } });
+    return requestJson(`/projects/${encodeURIComponent(projectId)}/ask-models-again`, {
+      method: 'POST',
+      requireCsrf: true,
+      body: { checked_requests: checkedRequests, reconcile_only: reconcileOnly, step_up: stepUp },
+    });
   },
 
   openProject(projectId: string): Promise<{ kind: 'page' | 'folder' | 'problem'; opened: boolean; url?: string; folder?: string; problem?: string }> {
     return requestJson(`/projects/${encodeURIComponent(projectId)}/open`, { method: 'POST', requireCsrf: true });
   },
 
-  hasControlPage(projectId: string): Promise<{ available: boolean }> {
-    return requestJson(`/projects/${encodeURIComponent(projectId)}/control-page`);
+  getProjectResultActions(projectId: string): Promise<{ preview: boolean; control: boolean }> {
+    return requestJson(`/projects/${encodeURIComponent(projectId)}/open`);
   },
 
   openControlPage(projectId: string): Promise<{ kind: 'page' | 'problem'; opened: boolean; url?: string; problem?: string }> {

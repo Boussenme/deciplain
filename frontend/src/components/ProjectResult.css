@@ -1,0 +1,35 @@
+.project-result {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md, 10px);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
+.project-result-heading,
+.project-result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.project-result-heading span,
+.project-result-notice {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.project-result-findings,
+.project-result-details ul {
+  padding-inline-start: 20px;
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.project-result-details { border-top: 1px solid var(--border-color); padding-top: 9px; }
+.project-result-details summary { cursor: pointer; color: var(--text-secondary); }
+.project-result-details[open] > :not(summary) { margin-top: 8px; }

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Check, Circle, ExternalLink, FolderOpen, LoaderCircle, SlidersHorizontal, Square } from 'lucide-react';
+import { AlertCircle, Check, Circle, LoaderCircle, Square } from 'lucide-react';
 import { orchestratorApi } from '../orchestratorApi';
 import type { BuildLive, BuildRun, BuildRunState } from '../orchestratorTypes';
 import { ARCHITECT } from '../roleNames';
@@ -41,6 +41,22 @@ const ACTION_LABEL: Record<Action, string> = {
   governance: 'Open Project controls',
 };
 
+export function buildRecoveryFor(phase: BuildRunState['phase'] | undefined): { label: string; request: string } | null {
+  if (phase === 'QUALITY_INCOMPLETE') {
+    return {
+      label: 'Fix remaining issues',
+      request: 'Fix the remaining issues from the latest build in this project. Use the saved files and the final review findings. Check the fixes before finishing.',
+    };
+  }
+  if (phase === 'QUALITY_UNVERIFIED') {
+    return {
+      label: 'Verify and fix',
+      request: 'Complete verification of the latest build in this project. Use the saved files, run the missing checks, and correct any issues those checks confirm.',
+    };
+  }
+  return null;
+}
+
 function gaveUpText(state: BuildRunState): string {
   switch (state.reason) {
     case 'ANSWER_UNREADABLE':
@@ -76,11 +92,11 @@ function problemOf(state: BuildRunState): { text: string; actions: Action[] } | 
     case 'WAITING_LIMIT':
       return { text: `Your ${state.tool || 'coding tool'} limit is used up. Nothing is wrong and your work is safe: Deciplain goes on by itself${clockOf(state.next_try_at_epoch)}. To go on sooner, allow another coding tool for this project.`, actions: ['governance'] };
     case 'GAVE_UP':
-      return { text: gaveUpText(state), actions: ['tasks', 'continue'] };
+      return { text: gaveUpText(state), actions: ['continue', 'tasks'] };
     case 'QUALITY_INCOMPLETE':
-      return { text: 'The build is saved. The final review found issues that still need work. Write “finish this” to request another correction.', actions: [] };
+      return { text: 'The build is saved. The final review found issues that still need work.', actions: [] };
     case 'QUALITY_UNVERIFIED':
-      return { text: 'The build is saved. Deciplain could not verify the finished result. Write “finish this” to request another review.', actions: [] };
+      return { text: 'The build is saved. Deciplain still needs to verify the result.', actions: [] };
     case 'WAITING_INTERNET':
       return { text: 'There is no internet connection right now. Your work is safe, and you do not need to do anything: Deciplain goes on by itself when the internet is back.', actions: [] };
     case 'NOT_RUNNING':
@@ -105,6 +121,8 @@ interface Props {
   run: BuildRun;
   messageId: string;
   busy: boolean;
+  canRecover?: boolean;
+  onRecover: (request: string) => void;
   onOpenProject: (projectId: string) => void;
   onAllow: () => void;
   onTryAgain: () => void;
@@ -147,85 +165,7 @@ export const ModelOffCard: React.FC<{ projectId: string; role: string; busy: boo
   );
 };
 
-/** Under the closing message: a new project's folder is not easy to find by hand. */
-/** What was built, in the owner's browser. Deciplain does whatever has to happen before that. */
-export const OpenProjectButtons: React.FC<{ projectId: string }> = ({ projectId }) => {
-  const [note, setNote] = useState('');
-  const [address, setAddress] = useState('');
-  const [opening, setOpening] = useState(false);
-  const [control, setControl] = useState(false);
-  const [starting, setStarting] = useState(false);
-  useEffect(() => {
-    let on = true;
-    orchestratorApi
-      .hasControlPage(projectId)
-      .then((r) => on && setControl(r.available))
-      .catch(() => undefined);
-    return () => {
-      on = false;
-    };
-  }, [projectId]);
-  const showControl = async () => {
-    setNote('');
-    setAddress('');
-    setStarting(true);
-    try {
-      const r = await orchestratorApi.openControlPage(projectId);
-      setNote(r.kind === 'problem' ? `The control page could not start. ${r.problem ?? ''}` : r.opened ? 'The control page is open in your browser.' : 'The control page is at this address:');
-      setAddress(r.url ?? '');
-    } catch {
-      setNote('The control page could not be opened. Please try again.');
-    } finally {
-      setStarting(false);
-    }
-  };
-  const show = async () => {
-    setNote('');
-    setAddress('');
-    setOpening(true);
-    try {
-      const r = await orchestratorApi.openProject(projectId);
-      if (r.kind === 'page') {
-        setNote(r.opened ? 'Opened in your browser.' : 'It is ready at this address:');
-        setAddress(r.url ?? '');
-      } else if (r.kind === 'folder') {
-        setNote(r.opened ? 'This project has no page to show, so its folder was opened.' : 'This project has no page to show. Its folder is in the message above.');
-      } else {
-        setNote(`The pages could not be built. ${r.problem ?? ''}`);
-      }
-    } catch {
-      setNote('It could not be opened. Please try again.');
-    } finally {
-      setOpening(false);
-    }
-  };
-  const open = async () => {
-    setNote('');
-    try {
-      if (!(await orchestratorApi.openProjectFolder(projectId)).opened) setNote('The folder could not be opened from here. Its address is in the message above.');
-    } catch {
-      setNote('The folder could not be opened from here. Its address is in the message above.');
-    }
-  };
-  return (
-    <div className="build-run-actions build-run-folder">
-      <button type="button" className="btn btn-primary btn-sm" disabled={opening} onClick={() => void show()} data-testid="open-project-btn">
-        {opening ? <LoaderCircle size={13} className="build-run-spin" aria-hidden="true" /> : <ExternalLink size={13} aria-hidden="true" />} {opening ? 'Opening…' : 'Open my project'}
-      </button>
-      {control && (
-        <button type="button" className="btn btn-secondary btn-sm" disabled={starting} onClick={() => void showControl()} data-testid="open-control-btn">
-          <SlidersHorizontal size={13} aria-hidden="true" /> {starting ? 'Starting…' : 'Control page'}
-        </button>
-      )}
-      <button type="button" className="btn btn-secondary btn-sm" onClick={() => void open()} data-testid="open-folder-btn">
-        <FolderOpen size={13} aria-hidden="true" /> Open the folder
-      </button>
-      {note && <span className="build-run-quiet break-anywhere" role="status">{note}{address && <> <a href={address} target="_blank" rel="noreferrer">{address}</a></>}</span>}
-    </div>
-  );
-};
-
-export const BuildRunCard: React.FC<Props> = ({ run, messageId, busy, onOpenProject, onAllow, onTryAgain, onOpen, onWorkChanged }) => {
+export const BuildRunCard: React.FC<Props> = ({ run, messageId, busy, canRecover, onRecover, onOpenProject, onAllow, onTryAgain, onOpen, onWorkChanged }) => {
   const [state, setState] = useState<BuildRunState | null>(run.final ?? null);
   const [now, setNow] = useState<BuildLive | null>(null);
   const [error, setError] = useState('');
@@ -351,6 +291,7 @@ export const BuildRunCard: React.FC<Props> = ({ run, messageId, busy, onOpenProj
 
   const phase = state?.phase ?? 'PLANNING';
   const problem = state ? problemOf(state) : null;
+  const recovery = canRecover ? buildRecoveryFor(phase) : null;
   const planned = (state?.total ?? 0) > 0;
   const finished = phase === 'FINISHED';
   const qualityIssue = phase === 'QUALITY_INCOMPLETE' || phase === 'QUALITY_UNVERIFIED';
@@ -404,12 +345,17 @@ export const BuildRunCard: React.FC<Props> = ({ run, messageId, busy, onOpenProj
               {state.quality_findings.map((finding, i) => <li key={i}>{finding}</li>)}
             </ul>
           )}
-          {problem.actions.length > 0 && <div className="build-run-actions">
-            {problem.actions.map((a) => (
+          {(recovery || problem.actions.length > 0) && <div className="build-run-actions">
+            {recovery && (
+              <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => onRecover(recovery.request)} data-testid="build-recover-btn">
+                {recovery.label}
+              </button>
+            )}
+            {problem.actions.map((a, index) => (
               <button
                 key={a}
                 type="button"
-                className="btn btn-secondary btn-sm"
+                className={`btn ${index === 0 ? 'btn-primary' : 'btn-secondary'} btn-sm`}
                 disabled={starting || (a === 'again' && busy)}
                 onClick={() => (a === 'continue' || a === 'now' || a === 'checked' ? void goOn(a === 'checked') : a === 'again' ? onTryAgain() : onOpen(a))}
               >

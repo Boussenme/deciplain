@@ -46,22 +46,16 @@ An online service gives you an **API key**: a long secret text, like a password,
 
 Never share your key with anyone. Deciplain keeps it in your computer's password store and sends it only to that service.
 
-## 4. Choose the models
+## 4. Choose a model
 
-![Choosing a model for each role](../screenshots/choose-models.png){ .dp-shot }
-
-Click one model for the Guide and one for the Architect. (The names in this picture are only examples.) To keep it simple, tick **Use the same model for the Guide and
-the Architect**. Then choose **Use these models**.
+Pick a model and choose **Use this model**. Both the Guide and the Architect can use it. Open **Separate models for each role** if you want to choose two models.
 
 **Want to pay nothing?** Keep **Free** selected above the list. It shows only the models that your service lists at no
 cost. **All** shows the others too, each with its price.
 
-## 5. Coding tools: you can skip this
+## 5. Connect a coding agent (optional)
 
-![The coding tools step on Linux](../screenshots/coding-tools.png){ .dp-shot }
-
-Deciplain now shows three programs that can help with writing code: **Codex**, **Claude Code** and **Antigravity**. If
-you do not use them, choose **Continue without them**: the Architect writes the code itself.
+On Linux, **Connect a coding agent** takes you to Connected accounts. Sign in to **Codex**, **Claude Code**, or **Antigravity** and return to setup. You can open a project immediately and let the Architect write the code itself.
 
 On Windows these programs do not work with Deciplain yet, and you do not need them.
 

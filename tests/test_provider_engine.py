@@ -1169,6 +1169,46 @@ class SettingsApiTests(unittest.TestCase):
         self.assertEqual(wrong.status_code, 403)
         self.assertFalse(rc.config_path(self.state_root).exists())
 
+    def test_first_run_saves_both_models_together_and_preserves_existing_roles(self) -> None:
+        self._setup_providers()
+        path = rc.config_path(self.state_root)
+        before = path.read_bytes()
+        body = {"provider_id": "local", "models": {"luna": {"model_id": "test-local"}, "sol": {"model_id": "test-local"}}}
+
+        def setup(payload: Dict[str, Any]):
+            return self._post("/intelligence/roles/setup", {**payload, "step_up": self._step_up("role_assign", "setup")})
+
+        self.assertEqual(self._post("/intelligence/roles/setup", body).status_code, 403)
+        invalid = {**body, "models": {"luna": {"model_id": "test-local"}, "sol": {"model_id": " "}}}
+        self.assertEqual(setup(invalid).status_code, 400)
+        self.assertEqual(path.read_bytes(), before)
+
+        existing = self._assign("sol", {"provider_id": "hosted", "model": {"model_id": "existing"},
+                                        "fallback": {"model_id": "existing-fallback"}})
+        self.assertEqual(existing.status_code, 200, existing.text)
+        before = path.read_bytes()
+        self.assertEqual(setup(body).status_code, 409)
+        self.assertEqual(path.read_bytes(), before)
+
+        self.assertEqual(setup({**body, "models": {"luna": {"model_id": "test-local"}}}).status_code, 200)
+        view = self.client.get(f"{API}/intelligence/settings", headers=self._headers()).json()
+        self.assertEqual(view["roles"]["luna"]["model_id"], "test-local")
+        self.assertEqual(view["roles"]["sol"]["fallback_model_id"], "existing-fallback")
+
+    def test_first_run_uses_one_explicit_model_for_both_roles(self) -> None:
+        self._setup_providers()
+        payload = {"provider_id": "local", "models": {role: {"model_id": "test-local"} for role in ("luna", "sol")}}
+        path = rc.config_path(self.state_root)
+        for n in range(2):
+            r = self._post("/intelligence/roles/setup", {**payload, "step_up": self._step_up("role_assign", "setup")})
+            self.assertEqual(r.status_code, 200, r.text)
+            for role in ("luna", "sol"):
+                self.assertEqual(r.json()["settings"]["roles"][role]["model_id"], "test-local")
+            if n == 0:
+                stamp = path.stat().st_mtime_ns
+            else:
+                self.assertEqual(path.stat().st_mtime_ns, stamp)
+
     def test_configure_discover_assign_and_converse(self) -> None:
         self._setup_providers()
         self.assertFalse(KEY.encode() in rc.config_path(self.state_root).read_bytes())

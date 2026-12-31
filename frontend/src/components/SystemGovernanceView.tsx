@@ -129,6 +129,7 @@ export const SystemGovernanceView: React.FC<SystemGovernanceViewProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [govError, setGovError] = useState<string | null>(null);
   const [govSuccess, setGovSuccess] = useState<string | null>(null);
+  const [confirmingCharges, setConfirmingCharges] = useState(false);
 
   // Trusted Device V2 read-only list & one-time browser-profile enrollment state
   const [trustedDevices, setTrustedDevices] = useState<TrustedDeviceSummary[]>([]);
@@ -427,6 +428,36 @@ export const SystemGovernanceView: React.FC<SystemGovernanceViewProps> = ({
       setGovError(err instanceof Error ? err.message : 'Unable to return workspace to read-only mode.');
     } finally {
       setWsAccessBusy(false);
+    }
+  };
+
+  const handleCheckedProvider = async () => {
+    if (!projectId) return;
+    const shownCharges = new Set((liabilities?.unresolved_liabilities ?? []).map((outcome) => outcome.outcome_id));
+    setConfirmingCharges(true);
+    setGovError(null);
+    setGovSuccess(null);
+    try {
+      const { open_costs } = await orchestratorApi.askModelsAgain(projectId, [], true);
+      if (open_costs.length) {
+        if (open_costs.some((id) => !shownCharges.has(id))) {
+          await onRefreshAll();
+          setGovError('The pending charges changed. Check your provider account again before continuing.');
+          return;
+        }
+        const result = await orchestratorApi.askModelsAgain(projectId, open_costs, true);
+        if (result.open_costs.length) {
+          await onRefreshAll();
+          setGovError('The pending charges changed. Check your provider account again before continuing.');
+          return;
+        }
+      }
+      setGovSuccess(open_costs.length ? 'Charge check recorded. You can return to the build.' : 'There are no charge checks blocking the build.');
+      await onRefreshAll();
+    } catch (err: unknown) {
+      setGovError(err instanceof Error ? err.message : 'Deciplain could not record the charge check.');
+    } finally {
+      setConfirmingCharges(false);
     }
   };
 
@@ -1084,12 +1115,15 @@ export const SystemGovernanceView: React.FC<SystemGovernanceViewProps> = ({
                 </dl>
 
                 {unresCount > 0 && (
-                  <div className="banner banner-danger" role="alert" style={{ fontSize: 'var(--fs-xs)', padding: '7px 10px' }}>
+                  <div className="banner banner-danger system-charge-check" role="alert">
                     <span>
                       {unresCount === 1
-                        ? 'One charge is not yet confirmed by the provider. It stays on record until it is reconciled.'
-                        : `${unresCount} charges are not yet confirmed by the provider. They stay on record until reconciled.`}
+                        ? 'One charge needs confirmation. Check your provider account before continuing.'
+                        : `${unresCount} charges need confirmation. Check your provider account before continuing.`}
                     </span>
+                    <button type="button" className="btn btn-secondary btn-sm" disabled={confirmingCharges} onClick={() => void handleCheckedProvider()} data-testid="confirm-provider-costs-btn">
+                      {confirmingCharges ? 'Recording…' : 'I checked the provider'}
+                    </button>
                   </div>
                 )}
 

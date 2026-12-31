@@ -17,6 +17,7 @@ Security & governance invariants:
 from __future__ import annotations
 
 import asyncio
+from contextlib import contextmanager, nullcontext
 import difflib
 from datetime import datetime
 import hashlib
@@ -79,8 +80,13 @@ from integration.chat_build import (
     ANSWERS_KEY,
     ANSWERS_OWN_WORDS_KEY,
     MAX_QUESTIONS,
+    QUALITY_INCOMPLETE,
+    QUALITY_UNVERIFIED,
+    RECOVER_BUILD_KEY,
+    RUN_FINISHED,
     RUN_KEY,
     RUN_STARTED,
+    asks_for_work,
     completion_quality,
     describe_run,
     open_runs,
@@ -472,6 +478,7 @@ class OrchestratorRuntime:
         self._active_generations_by_id: Dict[str, ActiveGenerationHandle] = {}
         self._active_generations_by_stream: Dict[str, ActiveGenerationHandle] = {}
         self._active_generations_by_conv: Dict[Tuple[str, str], ActiveGenerationHandle] = {}
+        self._starting_build_recoveries: set[Tuple[str, str]] = set()
         self._res_db_lock = threading.Lock()
         self._reservation_dbs: Dict[str, BenchmarkDB] = {}
         self.project_terminals = ProjectTerminalManager()
@@ -521,6 +528,20 @@ class OrchestratorRuntime:
             conv_key = (handle.project_id, handle.conversation_id)
             if self._active_generations_by_conv.get(conv_key) is handle:
                 self._active_generations_by_conv.pop(conv_key, None)
+
+    @contextmanager
+    def reserve_build_recovery(self, project_id: str, conversation_id: str):
+        """Close the gap between accepting a recovery click and registering its generation."""
+        key = (project_id, conversation_id)
+        with self._gen_lock:
+            if key in self._starting_build_recoveries or key in self._active_generations_by_conv:
+                raise HTTPException(status_code=409, detail="A reply is already running in this conversation. Wait for it before requesting a correction.")
+            self._starting_build_recoveries.add(key)
+        try:
+            yield
+        finally:
+            with self._gen_lock:
+                self._starting_build_recoveries.discard(key)
 
     def cancel_active_generation(
         self,
@@ -1207,6 +1228,7 @@ class QuestionAnswers(BaseModel):
 class PostMessageRequest(BaseModel):
     content: str = Field(default="", max_length=32000)
     answers: Optional[QuestionAnswers] = None  # instead of content: the message is then written from the questions on record
+    recover_build_of: Optional[str] = Field(default=None, min_length=1, max_length=128)
     linked_task_id: Optional[str] = None
     linked_hold_id: Optional[str] = None
     async_stream: bool = False
@@ -1390,6 +1412,13 @@ class RoleAssignRequest(BaseModel):
     step_up: Optional[StepUpPayload] = None
 
 
+class InitialRolesRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    provider_id: str = Field(..., min_length=2, max_length=32)
+    models: Dict[str, RoleModelSpec] = Field(..., min_length=1, max_length=2)
+    step_up: Optional[StepUpPayload] = None
+
+
 class DeleteFloodgateKeyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     operator_proof: Optional[OperatorProofPayload] = None
@@ -1420,6 +1449,7 @@ class PolicyStatusActionRequest(BaseModel):
 
 class AskModelsAgainRequest(BaseModel):
     checked_requests: List[str] = Field(default_factory=list, max_length=200)  # requests whose cost the owner looked up
+    reconcile_only: bool = False
     step_up: Optional[StepUpPayload] = None
 
 
@@ -2257,6 +2287,8 @@ def create_orchestrator_router(
     # signed with this installation's key, and only re-derives grants for the actions the owner's policy already
     # allows: a provider or model change never broadens a project's permissions.
 
+    intelligence_settings_lock = threading.Lock()
+
     def _intelligence_view(rt: Any) -> Dict[str, Any]:
         from integration.runtime_config import ADAPTERS, PRESETS, binding_for_profile, resolve_profile_credential
 
@@ -2316,40 +2348,41 @@ def create_orchestrator_router(
         rt = _require_runtime()
         sess = rt.session_manager.require_session(request, require_csrf=True)
         _account_step_up(sess, request, req, "provider_configure", req.provider_id or "new")
-        doc = _intelligence_doc(rt)
-        if req.api_key is not None and req.credential_source != "keyring":
-            raise HTTPException(status_code=400, detail="KEY_NEEDS_KEYRING: a key typed here is kept in the system "
-                                                        "keyring; choose 'system keyring' as its place.")
-        before = next((p for p in doc.get("providers") or [] if p.get("id") == req.provider_id), None)
-        try:
-            new_doc, pid = upsert_provider(
-                doc, provider_id=req.provider_id, label=req.label, adapter=req.adapter, base_url=req.base_url,
-                credential_source=req.credential_source, env_var=req.env_var, billing=req.billing,
-                options=req.options, preset=req.preset, key_saved_for_address=req.api_key is not None,
-                confirm_env_key_for_address=req.confirm_env_key_for_address)
-        except RuntimeConfigError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        prof = next(p for p in new_doc["providers"] if p["id"] == pid)
-        origin = endpoint_origin(prof["base_url"])
-        if req.api_key is not None:
+        with intelligence_settings_lock:
+            doc = _intelligence_doc(rt)
+            if req.api_key is not None and req.credential_source != "keyring":
+                raise HTTPException(status_code=400, detail="KEY_NEEDS_KEYRING: a key typed here is kept in the system "
+                                                            "keyring; choose 'system keyring' as its place.")
+            before = next((p for p in doc.get("providers") or [] if p.get("id") == req.provider_id), None)
             try:
-                rt.keyring.store_provider_credential(state_root=rt.state_root, provider=prof["credential"]["keyring_id"],
-                                                     endpoint_origin=origin, secret_value=req.api_key.strip())
-            except KeyringUnavailableError as exc:
-                raise HTTPException(status_code=503, detail=f"KEYRING_UNAVAILABLE: {exc}") from exc
-            except ValueError as exc:
+                new_doc, pid = upsert_provider(
+                    doc, provider_id=req.provider_id, label=req.label, adapter=req.adapter, base_url=req.base_url,
+                    credential_source=req.credential_source, env_var=req.env_var, billing=req.billing,
+                    options=req.options, preset=req.preset, key_saved_for_address=req.api_key is not None,
+                    confirm_env_key_for_address=req.confirm_env_key_for_address)
+            except RuntimeConfigError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
-        _write_intelligence(rt, new_doc)
-        # A key saved for the old address is never used for a new one; remove it instead of leaving it behind.
-        old_cred = (before or {}).get("credential") or {}
-        if before is not None and old_cred.get("source") == "keyring" and old_cred.get("bound_origin") and (
-                prof["credential"]["source"] != "keyring" or old_cred.get("bound_origin") != origin):
-            try:
-                rt.keyring.delete_provider_credential(state_root=rt.state_root, provider=old_cred.get("keyring_id") or pid,
-                                                      endpoint_origin=old_cred["bound_origin"])
-            except Exception:
-                pass
-        return _json_sanitized({"saved": True, "provider_id": pid, "settings": _intelligence_view(rt)})
+            prof = next(p for p in new_doc["providers"] if p["id"] == pid)
+            origin = endpoint_origin(prof["base_url"])
+            if req.api_key is not None:
+                try:
+                    rt.keyring.store_provider_credential(state_root=rt.state_root, provider=prof["credential"]["keyring_id"],
+                                                         endpoint_origin=origin, secret_value=req.api_key.strip())
+                except KeyringUnavailableError as exc:
+                    raise HTTPException(status_code=503, detail=f"KEYRING_UNAVAILABLE: {exc}") from exc
+                except ValueError as exc:
+                    raise HTTPException(status_code=400, detail=str(exc)) from exc
+            _write_intelligence(rt, new_doc)
+            # A key saved for the old address is never used for a new one; remove it instead of leaving it behind.
+            old_cred = (before or {}).get("credential") or {}
+            if before is not None and old_cred.get("source") == "keyring" and old_cred.get("bound_origin") and (
+                    prof["credential"]["source"] != "keyring" or old_cred.get("bound_origin") != origin):
+                try:
+                    rt.keyring.delete_provider_credential(state_root=rt.state_root, provider=old_cred.get("keyring_id") or pid,
+                                                          endpoint_origin=old_cred["bound_origin"])
+                except Exception:
+                    pass
+            return _json_sanitized({"saved": True, "provider_id": pid, "settings": _intelligence_view(rt)})
 
     @router.post("/intelligence/providers/{provider_id}/remove")
     def remove_intelligence_provider(provider_id: str, req: StepUpOnlyRequest, request: Request):
@@ -2358,23 +2391,24 @@ def create_orchestrator_router(
         rt = _require_runtime()
         sess = rt.session_manager.require_session(request, require_csrf=True)
         _account_step_up(sess, request, req, "provider_disconnect", provider_id)
-        doc = _intelligence_doc(rt)
-        before = next((p for p in doc.get("providers") or [] if p.get("id") == provider_id), None)
-        try:
-            new_doc = remove_provider(doc, provider_id)
-        except RuntimeConfigError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        _write_intelligence(rt, new_doc)
-        cred = (before or {}).get("credential") or {}
-        key_removed = False
-        if cred.get("source") == "keyring" and cred.get("bound_origin") and provider_id != "floodgate":
+        with intelligence_settings_lock:
+            doc = _intelligence_doc(rt)
+            before = next((p for p in doc.get("providers") or [] if p.get("id") == provider_id), None)
             try:
-                key_removed = bool(rt.keyring.delete_provider_credential(
-                    state_root=rt.state_root, provider=cred.get("keyring_id") or f"p-{provider_id}",
-                    endpoint_origin=cred["bound_origin"]))
-            except Exception:
-                key_removed = False
-        return _json_sanitized({"removed": True, "key_removed": key_removed, "settings": _intelligence_view(rt)})
+                new_doc = remove_provider(doc, provider_id)
+            except RuntimeConfigError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            _write_intelligence(rt, new_doc)
+            cred = (before or {}).get("credential") or {}
+            key_removed = False
+            if cred.get("source") == "keyring" and cred.get("bound_origin") and provider_id != "floodgate":
+                try:
+                    key_removed = bool(rt.keyring.delete_provider_credential(
+                        state_root=rt.state_root, provider=cred.get("keyring_id") or f"p-{provider_id}",
+                        endpoint_origin=cred["bound_origin"]))
+                except Exception:
+                    key_removed = False
+            return _json_sanitized({"removed": True, "key_removed": key_removed, "settings": _intelligence_view(rt)})
 
     @router.post("/intelligence/providers/{provider_id}/models")
     def discover_intelligence_models(provider_id: str, request: Request):
@@ -2407,6 +2441,31 @@ def create_orchestrator_router(
             "note": "Listed by the provider. A listed model is not proof that it will answer or what it costs.",
         })
 
+    @router.post("/intelligence/roles/setup")
+    def configure_initial_roles(req: InitialRolesRequest, request: Request):
+        from integration.runtime_config import RuntimeConfigError, assign_role
+
+        rt = _require_runtime()
+        sess = rt.session_manager.require_session(request, require_csrf=True)
+        _account_step_up(sess, request, req, "role_assign", "setup")
+        with intelligence_settings_lock:
+            doc = _intelligence_doc(rt)
+            updated = doc
+            try:
+                for role, model in req.models.items():
+                    previous = (doc.get("roles") or {}).get(role) or {}
+                    primary = previous.get("primary") or {}
+                    if primary.get("enabled") and primary.get("model_id"):
+                        if (previous.get("provider"), primary["model_id"]) == (req.provider_id, model.model_id.strip()):
+                            continue  # the owner can safely retry a save whose reply was interrupted
+                        raise HTTPException(status_code=409, detail="This role already has a model. Change it in AI providers.")
+                    updated = assign_role(updated, role, provider_id=req.provider_id, model=model.model_dump(exclude_none=True))
+            except (RuntimeConfigError, ValueError, TypeError) as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            if updated is not doc:
+                _write_intelligence(rt, updated)
+            return _json_sanitized({"saved": True, "settings": _intelligence_view(rt)})
+
     @router.post("/intelligence/roles/{role}")
     def assign_intelligence_role(role: str, req: RoleAssignRequest, request: Request):
         from integration.runtime_config import RuntimeConfigError, assign_role
@@ -2414,14 +2473,15 @@ def create_orchestrator_router(
         rt = _require_runtime()
         sess = rt.session_manager.require_session(request, require_csrf=True)
         _account_step_up(sess, request, req, "role_assign", role)
-        doc = _intelligence_doc(rt)
-        try:
-            new_doc = assign_role(doc, role, provider_id=req.provider_id, model=req.model.model_dump(exclude_none=True),
-                                  fallback=req.fallback.model_dump(exclude_none=True) if req.fallback else None)
-        except (RuntimeConfigError, ValueError, TypeError) as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        _write_intelligence(rt, new_doc)
-        return _json_sanitized({"saved": True, "settings": _intelligence_view(rt)})
+        with intelligence_settings_lock:
+            doc = _intelligence_doc(rt)
+            try:
+                new_doc = assign_role(doc, role, provider_id=req.provider_id, model=req.model.model_dump(exclude_none=True),
+                                      fallback=req.fallback.model_dump(exclude_none=True) if req.fallback else None)
+            except (RuntimeConfigError, ValueError, TypeError) as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            _write_intelligence(rt, new_doc)
+            return _json_sanitized({"saved": True, "settings": _intelligence_view(rt)})
 
     @router.post("/intelligence/roles/{role}/clear")
     def clear_intelligence_role(role: str, req: StepUpOnlyRequest, request: Request):
@@ -2430,13 +2490,14 @@ def create_orchestrator_router(
         rt = _require_runtime()
         sess = rt.session_manager.require_session(request, require_csrf=True)
         _account_step_up(sess, request, req, "role_assign", role)
-        doc = _intelligence_doc(rt)
-        try:
-            new_doc = clear_role(doc, role)
-        except RuntimeConfigError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        _write_intelligence(rt, new_doc)
-        return _json_sanitized({"saved": True, "settings": _intelligence_view(rt)})
+        with intelligence_settings_lock:
+            doc = _intelligence_doc(rt)
+            try:
+                new_doc = clear_role(doc, role)
+            except RuntimeConfigError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            _write_intelligence(rt, new_doc)
+            return _json_sanitized({"saved": True, "settings": _intelligence_view(rt)})
 
     # ---------------- Freeze Integrity ----------------
 
@@ -3381,6 +3442,21 @@ def create_orchestrator_router(
             result["worker_wakeup"] = worker_wakeup
         return result
 
+    def _require_recoverable_build(store: ProjectStateStore, project_id: str, conversation_id: str, message_id: str) -> None:
+        latest = next((m for m in reversed(store.list_messages_with_metadata_key(project_id, RUN_KEY, conversation_id=conversation_id))
+                       if not m["metadata"].get("superseded") and isinstance(run := m["metadata"][RUN_KEY], dict)
+                       and run.get("project_id") == project_id and run.get("status") in (RUN_STARTED, RUN_FINISHED)), None)
+        if latest is None or latest["message_id"] != message_id:
+            raise HTTPException(status_code=409, detail="Open the latest build in this conversation to request a correction.")
+        run = latest["metadata"][RUN_KEY]
+        state = completion_quality(run, run.get("final") or {})
+        if run["status"] != RUN_FINISHED or state.get("phase") not in (QUALITY_INCOMPLETE, QUALITY_UNVERIFIED):
+            raise HTTPException(status_code=409, detail="This build has no remaining issues or missing verification on record.")
+        if store.get_active_global_rejection_hold(project_id) is not None:
+            raise HTTPException(status_code=409, detail="Release the project hold before requesting a correction.")
+        if open_costs(store, project_id):
+            raise HTTPException(status_code=409, detail="An earlier request may have been charged. Check and settle its cost in Project controls before requesting a correction.")
+
     def _run_or_start_conversation_turn(
         *,
         rt: OrchestratorRuntime,
@@ -3400,6 +3476,9 @@ def create_orchestrator_router(
         turn_action: str = "send",
     ):
         t_receipt = time.perf_counter()
+        owner_meta = owner_message_metadata or (existing_owner_message or {}).get("metadata") or {}
+        if turn_action != "send" and owner_meta.get(RECOVER_BUILD_KEY):
+            _require_recoverable_build(store, entry.project_id, conversation_id, owner_meta[RECOVER_BUILD_KEY])
         try:
             look_at_the_folder(rt, entry, store, actor=owner_actor)
             t_auth0 = time.perf_counter()
@@ -3630,7 +3709,11 @@ def create_orchestrator_router(
                 detail=f"Conversation {conversation_id!r} not found in project {entry.project_id!r}.",
             )
         content, meta = req.content, None
-        if req.answers is not None:
+        if req.recover_build_of is not None:
+            if req.answers is not None or not asks_for_work(content):
+                raise HTTPException(status_code=422, detail="A build recovery needs a request to verify or correct the saved work.")
+            meta = {RECOVER_BUILD_KEY: req.recover_build_of}
+        elif req.answers is not None:
             asked = store.get_conversation_message(req.answers.message_id)
             decision = ((asked or {}).get("metadata") or {}).get("architect_decision") or {}
             if asked is None or asked["conversation_id"] != conversation_id or asked["project_id"] != entry.project_id or not decision.get("questions"):
@@ -3649,32 +3732,36 @@ def create_orchestrator_router(
         elif (open_project.asks_to_open(content) and open_project.has_pages(Path(entry.workspace_path))) or (
                 open_project.asks_for_control(content) and control_page.program(Path(entry.workspace_path)) is not None):
             return _answer_open_request(entry, store, conversation_id, sess.actor_id, content)
-        # If this conversation has an active previous stream, cancel it cleanly before starting the new turn
-        prior_cancel = rt.cancel_active_generation(
-            project_id=entry.project_id,
-            conversation_id=conversation_id,
-            reason="superseded_by_new_owner_message",
-        )
-        if prior_cancel is not None and prior_cancel.get("stream_id"):
-            try:
-                store.mark_stream_ui_detached(str(prior_cancel["stream_id"]), reason="superseded_by_new_owner_message")
-            except Exception:
-                pass
-        return _run_or_start_conversation_turn(
-            rt=rt,
-            entry=entry,
-            store=store,
-            conversation_id=conversation_id,
-            owner_actor=sess.actor_id,
-            content_text=content,
-            async_stream=bool(req.async_stream),
-            linked_task_id=req.linked_task_id,
-            linked_hold_id=req.linked_hold_id,
-            auto_activate_global_hold=True,
-            allow_objective_and_worker_wakeup=True,
-            owner_message_metadata=meta,
-            turn_action="send",
-        )
+        reservation = rt.reserve_build_recovery(entry.project_id, conversation_id) if req.recover_build_of else nullcontext()
+        with reservation:
+            if req.recover_build_of:
+                _require_recoverable_build(store, entry.project_id, conversation_id, req.recover_build_of)
+            else:
+                prior_cancel = rt.cancel_active_generation(
+                    project_id=entry.project_id,
+                    conversation_id=conversation_id,
+                    reason="superseded_by_new_owner_message",
+                )
+                if prior_cancel is not None and prior_cancel.get("stream_id"):
+                    try:
+                        store.mark_stream_ui_detached(str(prior_cancel["stream_id"]), reason="superseded_by_new_owner_message")
+                    except Exception:
+                        pass
+            return _run_or_start_conversation_turn(
+                rt=rt,
+                entry=entry,
+                store=store,
+                conversation_id=conversation_id,
+                owner_actor=sess.actor_id,
+                content_text=content,
+                async_stream=bool(req.async_stream),
+                linked_task_id=req.linked_task_id,
+                linked_hold_id=req.linked_hold_id,
+                auto_activate_global_hold=True,
+                allow_objective_and_worker_wakeup=True,
+                owner_message_metadata=meta,
+                turn_action="send",
+            )
 
     @router.post("/projects/{project_id}/conversations/{conversation_id}/cancel")
     def cancel_conversation_generation(
@@ -5647,7 +5734,8 @@ def create_orchestrator_router(
         """The owner's own click: one small request to each model that was taken out of use here. A message never does this.
 
         While a provider has not said whether an earlier request cost money, nothing is sent. The owner looks it up and says
-        so; the confirmation names exactly these requests, and their cost stays on record as not known."""
+        so; the confirmation names exactly these requests, and their cost stays on record as not known.
+        A reconcile-only confirmation updates those saved records without probing models."""
         rt = _require_runtime()
         sess = rt.session_manager.require_session(request, require_csrf=True)
         entry, store = rt.registry.open_project_store(project_id)
@@ -5664,7 +5752,7 @@ def create_orchestrator_router(
                     actual_billed_micro_usd=None, reconciliation_note="The owner looked at the provider's account and went on; amount not entered.",
                 )
             unknown = []
-        if not unknown:
+        if not unknown and not req.reconcile_only:
             try_blocked_models_again(rt, entry, store, actor=sess.actor_id)
         return {"answering": not unknown and not blocked_roles(rt, store, entry.project_id), "open_costs": unknown}
 
@@ -5683,6 +5771,15 @@ def create_orchestrator_router(
         if shown.get("problem"):
             return {"kind": "problem", "opened": False, "problem": shown["problem"][:600]}
         return {"kind": "folder", "opened": platform_desktop.open_folder(entry.workspace_path), "folder": str(entry.workspace_path)}
+
+    @router.get("/projects/{project_id}/open")
+    def project_result_actions(project_id: str, request: Request):
+        """Discover result actions without building the project or starting its programs."""
+        rt = _require_runtime()
+        rt.session_manager.require_session(request, require_csrf=False, touch_activity=False)
+        entry, _store = rt.registry.open_project_store(project_id)
+        workspace = Path(entry.workspace_path)
+        return {"preview": open_project.has_pages(workspace), "control": control_page.program(workspace) is not None}
 
     @router.post("/projects/{project_id}/open")
     def open_project_result(project_id: str, request: Request):

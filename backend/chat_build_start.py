@@ -219,6 +219,8 @@ def start_from_chat(
     kind = decision.get("kind") or ""
     if kind in (DECISION_ANSWER, DECISION_ASK) or store.get_active_global_rejection_hold(entry.project_id) is not None:
         return None
+    if request.get("kind") == "recovery" and kind == DECISION_NEW:
+        raise ValueError("A correction must use the saved build in this project. Ask the Architect to try again here.")
     contract, ready, fresh = _state_of(rt, entry, store)
     ids = {"project_id": entry.project_id, "conversation_id": conversation_id, "message_id": message["message_id"]}
     unused = contract is None and inspect_folder(entry.workspace_path)["folder_empty"] and not store.list_tasks(entry.project_id)

@@ -40,9 +40,10 @@ interface Props {
 export const BuildDialog: React.FC<Props> = ({ projectId, initialText, planText, messageId, onClose, onStarted, onOpenProviders, onOpenAccounts }) => {
   const [setup, setSetup] = useState<BuildSetup | null>(null);
   const [accounts, setAccounts] = useState<AccountsOverview | null>(null);
+  const [checkingAccounts, setCheckingAccounts] = useState(true);
   const [text, setText] = useState(initialText);
   const [withPlan, setWithPlan] = useState(true);
-  const [unticked, setUnticked] = useState<AccountKind[]>([]);
+  const [chosenAgents, setChosenAgents] = useState<string[] | null>(null);
   const [stage, setStage] = useState<Stage | null>(null);
   const [error, setError] = useState('');
   const open = useRef(true);
@@ -59,8 +60,10 @@ export const BuildDialog: React.FC<Props> = ({ projectId, initialText, planText,
   useEffect(() => {
     open.current = true;
     void load();
-    // Coding tools are optional: without this answer the Architect writes the code itself.
-    orchestratorApi.getAccounts().then((a) => open.current && setAccounts(a), () => undefined);
+    orchestratorApi.getAccounts().then(
+      (a) => { if (open.current) setAccounts(a); },
+      () => undefined
+    ).finally(() => { if (open.current) setCheckingAccounts(false); });
     return () => {
       open.current = false;
     };
@@ -71,7 +74,12 @@ export const BuildDialog: React.FC<Props> = ({ projectId, initialText, planText,
   const fullText = planFits && withPlan ? `${text.trim()}\n\n${PLAN_HEADING}\n${plan}` : text.trim();
 
   const tools = readyTools(accounts);
-  const agents = tools.map((t) => t.kind).filter((k) => !unticked.includes(k));
+  const agents = chosenAgents ?? (setup?.permission.mode === 'EXISTING'
+    ? setup.permission.external_agents
+    : tools.slice(0, 1).map((tool) => tool.kind));
+  const toggleAgent = (kind: AccountKind, checked: boolean) => {
+    setChosenAgents(checked ? [...agents, kind] : agents.filter((agent) => agent !== kind));
+  };
   const contract = setup?.contract ?? null;
   const architectTests = setup !== null && !contract && !setup.folder.has_python_tests;
   const paths = setup ? (contract ? contract.allowed_write_paths : [...setup.folder.suggested_write_paths, ...(architectTests ? [setup.folder.new_tests_dir] : [])]) : [];
@@ -91,7 +99,7 @@ export const BuildDialog: React.FC<Props> = ({ projectId, initialText, planText,
               : null;
 
   const start = async () => {
-    if (!setup || blocked || stage || !text.trim()) return;
+    if (!setup || blocked || stage || checkingAccounts || !text.trim()) return;
     setError('');
     let recorded = false;
     try {
@@ -157,7 +165,7 @@ export const BuildDialog: React.FC<Props> = ({ projectId, initialText, planText,
           <button
             type="button"
             className="btn btn-primary"
-            disabled={!setup || blocked !== null || stage !== null || !text.trim() || text.trim().length > MAX_TEXT}
+            disabled={!setup || blocked !== null || stage !== null || checkingAccounts || !text.trim() || text.trim().length > MAX_TEXT}
             onClick={() => void start()}
             data-testid="build-start-btn"
           >
@@ -229,19 +237,33 @@ export const BuildDialog: React.FC<Props> = ({ projectId, initialText, planText,
             </section>
             <section>
               <h3>Who writes the code</h3>
-              {tools.length > 0 ? (
+              {checkingAccounts ? (
+                <p role="status">Checking coding accounts…</p>
+              ) : tools.length > 0 || agents.length > 0 ? (
                 <>
+                  {agents.filter((agent) => !tools.some((tool) => tool.kind === agent)).map((agent) => (
+                    <label key={agent} className="build-check">
+                      <input
+                        type="checkbox"
+                        checked
+                        disabled={stage !== null}
+                        onChange={() => setChosenAgents(agents.filter((k) => k !== agent))}
+                      />
+                      <span>{accounts?.kinds.find((tool) => tool.kind === agent)?.display_name || agent}, already allowed for this project</span>
+                    </label>
+                  ))}
                   {tools.map((t) => (
                     <label key={t.kind} className="build-check">
                       <input
                         type="checkbox"
                         checked={agents.includes(t.kind)}
                         disabled={stage !== null}
-                        onChange={(e) => setUnticked((u) => (e.target.checked ? u.filter((k) => k !== t.kind) : [...u, t.kind]))}
+                        onChange={(e) => toggleAgent(t.kind, e.target.checked)}
                       />
                       <span>{t.display_name}, with your account</span>
                     </label>
                   ))}
+                  {agents.length === 1 && tools.length > 1 && <p className="notion-quiet">Select another tool if you want Deciplain to have a fallback.</p>}
                   {agents.length === 0 && <p>The {ARCHITECT} writes the code itself.</p>}
                 </>
               ) : (
@@ -256,8 +278,7 @@ export const BuildDialog: React.FC<Props> = ({ projectId, initialText, planText,
               )}
             </section>
             <p className="notion-quiet">
-              Work goes on in the background until it is finished or you pause it. Your provider may charge for the model’s work. Publishing, deleting data and new
-              spending always wait for you.
+              Work continues in the background. Your selected model and coding accounts may incur provider charges.
             </p>
           </>
         )}

@@ -52,7 +52,8 @@ import { AccessibleModal } from './AccessibleModal';
 import { CopyableCommandBlock } from './CopyableCommandBlock';
 import { OnboardingModalMode } from './ProjectOnboardingModal';
 import { BuildDialog } from './BuildDialog';
-import { BuildRunCard, ModelOffCard, OpenProjectButtons } from './BuildRunCard';
+import { BuildRunCard, ModelOffCard } from './BuildRunCard';
+import { ProjectResult } from './ProjectResult';
 import { QuestionCards } from './QuestionCards';
 import { findNotionLink, NotionApprovalDialog } from './NotionApprovalDialog';
 import { addressesSolExplicitly, describeAiAccess, describeMessageRoute, ROLE_COPY } from '../projectState';
@@ -608,6 +609,14 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       : messages.filter((m) => !(m.metadata && m.metadata.superseded));
     return { visibleMessages: vis, supersededCount: supCount };
   }, [messages, showSuperseded]);
+  const reportedBuildIds = new Set(visibleMessages.map((message) => message.metadata?.finished_run_of));
+  const latestBuildRunId = [...visibleMessages].reverse().find((message) => {
+    if (message.metadata?.superseded) return false;
+    const run = message.metadata?.build_run as BuildRun | undefined;
+    return run?.status === 'STARTED' || run?.status === 'FINISHED';
+  })?.message_id;
+  const recoverBuild = (messageId: string, request: string) =>
+    void sendContent(addressToSol(request), { restoreDraft: null, recoverBuildOf: messageId });
 
   const lastMsgSignature =
     visibleMessages.length > 0
@@ -797,7 +806,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     await sendContent(content, { restoreDraft: null });
   };
 
-  const sendContent = async (content: string, opts: { restoreDraft: string | null; answers?: QuestionAnswers }) => {
+  const sendContent = async (content: string, opts: { restoreDraft: string | null; answers?: QuestionAnswers; recoverBuildOf?: string }) => {
     if (!selectedProjectId || !content || isGenerating) return;
 
     // Immediately clear composer & show crisp processing state on frame 1!
@@ -833,6 +842,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
 
       const postRes = await orchestratorApi.postMessage(selectedProjectId, targetConversationId, opts.answers ? '' : content, {
         answers: opts.answers,
+        recoverBuildOf: opts.recoverBuildOf,
         linkedHoldId: activeHold?.hold_id ?? null,
         asyncStream: true,
       });
@@ -1869,6 +1879,10 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                     .filter(Boolean)
                     .join('\n');
                   const buildRun = (m.metadata?.build_run as BuildRun | undefined) ?? null;
+                  const finishedRunId = typeof m.metadata?.finished_run_of === 'string' ? m.metadata.finished_run_of : undefined;
+                  const finishedRun = finishedRunId
+                    ? visibleMessages.find((message) => message.message_id === finishedRunId)?.metadata?.build_run as BuildRun | undefined
+                    : undefined;
                   const decision = (m.metadata?.architect_decision as { kind?: string; questions?: OwnerQuestion[] } | undefined) ?? null;
                   const waitsForOwner =
                     isSol && !buildRun && !isStreamingMsg && !isSuperseded && m.status === 'COMPLETED' && m.message_id === latestAssistantId &&
@@ -1949,7 +1963,15 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                             <span className="break-anywhere">{handoffBrief}</span>
                           </div>
                         )}
-                        {m.content_text.trim() ? (
+                        {finishedRunId ? (
+                          <ProjectResult
+                            projectId={m.project_id}
+                            run={finishedRun}
+                            report={m.content_text}
+                            busy={isGenerating || submittingTurn}
+                            onRecover={finishedRunId === latestBuildRunId ? (request) => recoverBuild(finishedRunId, request) : undefined}
+                          />
+                        ) : m.content_text.trim() ? (
                           <div className={isStreamingMsg ? 'streaming-prose-live' : undefined}>
                             <SafeContentRenderer content={m.content_text} />
                             {isStreamingMsg && <span className="streaming-caret" aria-hidden="true" />}
@@ -2003,7 +2025,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                           </div>
                         )}
 
-                        {buildRun && !isStreamingMsg && (
+                        {buildRun && !isStreamingMsg && !reportedBuildIds.has(m.message_id) && (
                           <BuildRunCard
                             run={buildRun}
                             messageId={m.message_id}
@@ -2011,6 +2033,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                             onOpenProject={onOpenProject}
                             onAllow={() => openBuildDialog(m)}
                             onTryAgain={() => void sendContent('Please try again.', { restoreDraft: null })}
+                            canRecover={m.message_id === latestBuildRunId}
+                            onRecover={(request) => recoverBuild(m.message_id, request)}
                             onWorkChanged={onWorkChanged}
                             onOpen={(target) => (target === 'providers' ? onOpenProviders?.() : target === 'decisions' ? onOpenDecisions?.() : onNavigateTab(target))}
                           />
@@ -2037,8 +2061,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                             </button>
                           </div>
                         ) : null}
-
-                        {Boolean(m.metadata?.finished_run_of) && <OpenProjectButtons projectId={m.project_id} />}
 
                         {isSol && !buildRun && !m.metadata?.work_request && !m.metadata?.finished_run_of && !isStreamingMsg && m.message_id === latestAssistantId && m.status === 'COMPLETED' && m.content_text.trim() && (
                           <div style={{ margin: '4px 0 6px' }}>
@@ -2082,7 +2104,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                                 <span>Ask {ARCHITECT}</span>
                               </button>
                             )}
-                            {!isSuperseded && (
+                            {!isSuperseded && !finishedRunId && (
                               <button
                                 type="button"
                                 className="msg-action-btn"

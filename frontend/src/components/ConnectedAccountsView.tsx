@@ -81,7 +81,7 @@ const EVENT_LABEL: Record<string, string> = {
 
 type Pending = { profileId: string; action: 'switch' | 'disconnect' } | null;
 
-export const ConnectedAccountsView: React.FC = () => {
+export const ConnectedAccountsView: React.FC<{ onFinishSetup?: () => void }> = ({ onFinishSetup }) => {
   const [data, setData] = useState<AccountsOverview | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -412,6 +412,7 @@ export const ConnectedAccountsView: React.FC = () => {
           The accounts Deciplain uses to run Codex, Claude Code and Antigravity. They belong to you, not to a project: each
           project&apos;s Permissions &amp; Agents only decide whether it may use these tools.
         </p>
+        {onFinishSetup && <button type="button" className="btn btn-primary" onClick={onFinishSetup}>Continue project setup</button>}
       </header>
 
       {loadError && (

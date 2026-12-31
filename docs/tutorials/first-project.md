@@ -52,9 +52,9 @@ Open **Settings → Project Controls**:
 3. Read the window: what is built, which folders may change, and how the work is checked. Then choose **Allow and start
    building**.
 
-That is all. The chat shows each step and says when the work is **finished**. The next request in this folder starts
-without a question. In a **New Project** there is no such window. For something
-new, the Architect may show a few cards first, so that you can choose what it should be like.
+The chat shows the progress and puts the actions for the result above the build report. Choose **Open preview** for a site or **Open folder** to see the files. Open findings stay visible. **Fix remaining issues** asks the Architect to continue from the saved build.
+
+The next request in this folder uses the permissions you granted. For a new project, the Architect may ask a few questions before starting.
 
 Each change is tried in a sandbox first and is applied only after the tests pass. You can stop at any time in **Settings →
 Project Controls**.

@@ -54,15 +54,21 @@ class FirstRunGuideCopyTests(unittest.TestCase):
         cls.src = (SRC / "components" / "FirstRunGuide.tsx").read_text(encoding="utf-8")
 
     def test_roles_can_share_a_provider_or_use_different_ones(self):
-        self.assertIn("Use the same model for the {GUIDE} and the {ARCHITECT}", self.src)
+        self.assertIn("One model for both roles", self.src)
         self.assertIn("a different provider", self.src)
-        self.assertIn("assignRole('sol', providerId", self.src)
-        self.assertIn("They are roles, not AI models", self.src)
+        self.assertIn("configureInitialRoles(providerId, selection)", self.src)
 
-    def test_each_role_gets_its_own_model_unless_the_owner_chooses_one_for_both(self):
-        self.assertIn("const [sameModel, setSameModel] = useState(false);", self.src)
-        self.assertNotIn("setSameModel(true)", self.src)
+    def test_one_explicit_model_choice_is_the_default_and_separate_choices_are_available(self):
+        self.assertIn("const [sameModel, setSameModel] = useState(true);", self.src)
+        self.assertIn("const [lunaModel, setLunaModel] = useState('');", self.src)
+        self.assertIn("<summary>Separate models for each role</summary>", self.src)
         self.assertIn("Choose a model for each role", self.src)
+
+    def test_setup_leads_to_project_creation_or_folder_selection(self):
+        self.assertIn("finish(onCreateProject)", self.src)
+        self.assertIn("finish(onOpenFolder)", self.src)
+        self.assertIn("Connect a coding agent", self.src)
+        self.assertIn("resumeAfterSignIn", self.src)
 
     def test_every_listed_service_has_an_address_a_description_and_a_key_page(self):
         from integration.runtime_config import PRESETS

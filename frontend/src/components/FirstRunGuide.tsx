@@ -9,8 +9,7 @@ import type {
   ProviderPreset,
 } from '../orchestratorTypes';
 import { DeciplainMark, Orb } from './Identity';
-import { CodingToolList, NO_TOOLS_NEEDED, readyTools } from './CodingTools';
-import { ContactLink } from './ContactLink';
+import { readyTools } from './CodingTools';
 import { DemoWalkthrough } from './DemoWalkthrough';
 import { ModelFilter } from './ModelFilter';
 import './FirstRunGuide.css';
@@ -18,18 +17,13 @@ import { filterModels, hasFreeModels, isFreePrice, modelLabel, priceSentence } f
 import { ARCHITECT, GUIDE } from '../roleNames';
 import { LOCAL_PRESETS, ONLINE_HINT, ONLINE_PRESETS, PRESET_HELP } from '../providerCatalog';
 
-// First-run guide: helps a new owner give the Guide (internal id luna) and the Architect (sol) a model each, from the
-// same provider or from different ones, using the same provider settings as Settings > AI providers. It saves nothing
-// on its own: every save goes through the normal provider and role endpoints. Checking a provider only lists its models;
-// it never sends a message, so it proves the address and key are accepted for listing, not that a model will answer.
+// First-run setup assigns only missing roles. Discovering models does not test inference.
 
 export const FIRST_RUN_GUIDE_KEY = 'deciplain.firstRunGuide';
 
-type Step = 'welcome' | 'source' | 'connect' | 'models' | 'tools' | 'ready' | 'later' | 'demo';
+type Step = 'welcome' | 'source' | 'connect' | 'models' | 'ready' | 'later' | 'demo';
 type Source = 'local' | 'online' | 'custom' | 'existing';
-// 'both': choosing for both roles (one model, or one per role from this provider). 'sol': the Guide is saved and the
-// Architect gets its own provider.
-type Target = 'both' | 'sol';
+type Target = 'both' | 'luna' | 'sol';
 
 function portOf(url: string): string {
   try {
@@ -61,6 +55,7 @@ interface FirstRunGuideProps {
   onCreateProject: () => void;
   onOpenFolder: () => void;
   onOpenAccounts: () => void;
+  resumeAfterSignIn?: boolean;
   onOpenProviders: () => void;
 }
 
@@ -70,6 +65,7 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
   onCreateProject,
   onOpenFolder,
   onOpenAccounts,
+  resumeAfterSignIn = false,
   onOpenProviders,
 }) => {
   const titleId = useId();
@@ -94,11 +90,9 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
   const [canTypeModel, setCanTypeModel] = useState(false);
   // The address a key was saved for during this visit; the key field empties once the keyring holds it.
   const [keySavedFor, setKeySavedFor] = useState<string | null>(null);
-  // Each role gets its own model; one model for both is a choice the owner makes.
-  const [sameModel, setSameModel] = useState(false);
+  const [sameModel, setSameModel] = useState(true);
   const [replaceKey, setReplaceKey] = useState(false);
   const [target, setTarget] = useState<Target>('both');
-  const [solFrom, setSolFrom] = useState<'same' | 'other'>('same');
   const [demoFrom, setDemoFrom] = useState<Step>('welcome');
   const [lunaModel, setLunaModel] = useState('');
   const [solModel, setSolModel] = useState('');
@@ -127,7 +121,10 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
 
   useEffect(() => {
     if (!open) return;
-    checkRun.current += 1;
+    const run = ++checkRun.current;
+    setSettings(null);
+    setAccounts(null);
+    setProblem(null);
     setPhase(null);
     setBusy(null);
     setServiceFilter('');
@@ -135,19 +132,31 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
     setTarget('both');
     setSource('online');
     setPreset('openrouter');
-    setSameModel(false);
-    setSolFrom('same');
+    setSameModel(true);
+    setBaseUrl(null);
+    setApiKey('');
+    setReplaceKey(false);
     setProviderId(null);
     setDraft(null);
     setKeySavedFor(null);
     orchestratorApi
       .getIntelligenceSettings()
       .then((s) => {
+        if (run !== checkRun.current) return;
         setSettings(s);
-        if (s.providers.length > 0) setExistingId(s.providers[0].id);
+        if (s.roles.luna.configured && !s.roles.sol.configured) setTarget('sol');
+        if (!s.roles.luna.configured && s.roles.sol.configured) setTarget('luna');
+        if (s.providers.length > 0) {
+          setExistingId(s.providers[0].id);
+          setSource('existing');
+        }
+        if (resumeAfterSignIn && s.roles.luna.configured && s.roles.sol.configured) setStep('ready');
       })
-      .catch((err) => setProblem(errorText(err, 'Could not read the provider settings.')));
-  }, [open]);
+      .catch((err) => {
+        if (run === checkRun.current) setProblem(errorText(err, 'Could not read the provider settings.'));
+      });
+    return () => { checkRun.current += 1; };
+  }, [open, resumeAfterSignIn]);
 
   useEffect(() => {
     headingRef.current?.focus({ preventScroll: true });
@@ -167,7 +176,7 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
   };
 
   useEffect(() => {
-    if (open && step === 'tools') loadAccounts();
+    if (open && step === 'ready') loadAccounts();
   }, [open, step]);
 
   const presets = useMemo(() => {
@@ -248,6 +257,8 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
     setBusy('connect');
     setProblem(null);
     setCanTypeModel(false);
+    setLunaModel('');
+    setSolModel('');
     try {
       let fresh = settings as IntelligenceSettings;
       let pid: string;
@@ -285,10 +296,7 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
           });
           fresh = res.settings;
           pid = res.provider_id;
-          if (run !== checkRun.current) {
-            setSettings(fresh); // stopped after the key was already saved: keep what the server has
-            return;
-          }
+          if (run !== checkRun.current) return;
           if (!same) setDraft({ id: pid, preset: presetKey });
           setKeySavedFor(keyNeeded ? url : null);
           setReplaceKey(false);
@@ -317,11 +325,13 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
   };
 
   const visibleModels = filterModels(models, freeOnly, filter);
-  // For target 'sol' the single picker holds the Architect's model.
-  const pickedLuna = target === 'both' ? lunaModel.trim() : '';
-  const pickedSol = (target === 'sol' ? lunaModel : sameModel ? lunaModel : solModel).trim();
-  const architectElsewhere = target === 'both' && !sameModel && solFrom === 'other';
-  const canSave = target === 'sol' ? Boolean(pickedSol) : architectElsewhere ? Boolean(pickedLuna) : Boolean(pickedLuna && pickedSol);
+  const allRolesConfigured = Boolean(settings?.roles.luna.configured && settings?.roles.sol.configured);
+  const availableTools = readyTools(accounts);
+  const roleName = target === 'luna' ? GUIDE : ARCHITECT;
+  // The first picker holds the shared model or the only role that still needs one.
+  const pickedModel = lunaModel.trim();
+  const pickedArchitect = sameModel ? pickedModel : solModel.trim();
+  const canSave = Boolean(pickedModel && (target !== 'both' || pickedArchitect));
 
   const payload = (id: string) => {
     const m = models.find((x) => x.model_id === id);
@@ -333,32 +343,14 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
     setBusy('assign');
     setProblem(null);
     try {
-      if (target === 'sol') {
-        const res = await orchestratorApi.assignRole('sol', providerId, payload(pickedSol));
-        setSettings(res.settings);
-        setStep('tools');
-        return;
-      }
-      let res = await orchestratorApi.assignRole('luna', providerId, payload(pickedLuna));
-      if (architectElsewhere) {
-        // The Guide is saved; the Architect now gets its own provider, chosen from the start.
-        setSettings(res.settings);
-        setTarget('sol');
-        setProviderId(null);
-        setDraft(null);
-        setModels([]);
-        setLunaModel('');
-        setSolModel('');
-        setExistingId(res.settings.providers.find((p) => p.id !== providerId)?.id || res.settings.providers[0]?.id || '');
-        pickSource('online');
-        setStep('source');
-        return;
-      }
-      res = await orchestratorApi.assignRole('sol', providerId, payload(pickedSol));
+      const selection = target === 'both'
+        ? { luna: payload(pickedModel), sol: payload(pickedArchitect) }
+        : { [target]: payload(pickedModel) };
+      const res = await orchestratorApi.configureInitialRoles(providerId, selection);
       setSettings(res.settings);
-      setStep('tools');
+      setStep('ready');
     } catch (err) {
-      setProblem(errorText(err, 'The models could not be saved.'));
+      setProblem(errorText(err, 'The model setup could not be saved.'));
     } finally {
       setBusy(null);
     }
@@ -374,15 +366,14 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
     if (then) then();
   };
 
-  const stepIndex = { welcome: 0, source: 1, connect: 2, models: 3, tools: 4, ready: 5, later: 0, demo: 0 }[step];
+  const stepIndex = { welcome: 0, source: 1, connect: 2, models: 3, ready: 4, later: 0, demo: 0 }[step];
   const back: Partial<Record<Step, Step>> = {
-    source: target === 'sol' ? undefined : 'welcome',
+    source: 'welcome',
     connect: 'source',
     models: 'connect',
     later: 'welcome',
     demo: demoFrom,
   };
-  const forRole = target === 'sol' ? `the ${ARCHITECT}'s model` : 'the models';
   const help = source === 'online' || source === 'local' ? PRESET_HELP[preset] : undefined;
   const portClash =
     source === 'local' && portOf(shownUrl) !== '' && portOf(shownUrl) === (window.location.port || (window.location.protocol === 'https:' ? '443' : '80'));
@@ -411,9 +402,7 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
     id: string,
     value: string,
     onChange: (v: string) => void,
-    role: 'luna' | 'sol' | 'both',
-    choices?: React.ReactNode,
-    withList = true
+    role: 'luna' | 'sol' | 'both'
   ) => {
     const name = role === 'luna' ? GUIDE : role === 'sol' ? ARCHITECT : `${GUIDE} and ${ARCHITECT}`;
     const picked = models.find((m) => m.model_id === value);
@@ -429,14 +418,13 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
             </small>
           </span>
         </div>
-        {choices}
-        {withList &&
-          (listUnavailable ? (
+        {listUnavailable ? (
             <input
               id={id}
               type="text"
               aria-label={`Model for the ${name}`}
               value={value}
+              disabled={busy !== null}
               maxLength={200}
               placeholder="Model identifier, exactly as the provider names it"
               onChange={(e) => onChange(e.target.value)}
@@ -445,10 +433,12 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
             <select
               id={id}
               aria-label={`Model for the ${name}`}
-              size={Math.min(role === 'both' || target === 'sol' ? 8 : 5, Math.max(3, visibleModels.length))}
+              size={Math.min(role === 'both' || target !== 'both' ? 8 : 5, Math.max(3, visibleModels.length))}
               value={value}
+              disabled={busy !== null}
               onChange={(e) => onChange(e.target.value)}
             >
+              {!value && <option value="" disabled>Select a model</option>}
               {/* A chosen model that the filter hides stays in the list, so the choice never looks lost. */}
               {picked && !visibleModels.includes(picked) && <option value={picked.model_id}>{modelLabel(picked, provider)}</option>}
               {visibleModels.length === 0 && !picked && <option disabled>No model matches your search</option>}
@@ -458,12 +448,8 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
                 </option>
               ))}
             </select>
-          ))}
-        {withList && (
-          <small className="frg-cost">
-            {value ? `${picked?.display_name || value} · ${costLabel(provider, picked)}` : 'No model chosen yet'}
-          </small>
-        )}
+          )}
+        {value && <small className="frg-cost">{picked?.display_name || value} · {costLabel(provider, picked)}</small>}
       </div>
     );
   };
@@ -475,7 +461,7 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
       aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault();
-        onClose(false);
+        if (!busy) onClose(false);
       }}
     >
       <div className="frg-card">
@@ -488,15 +474,15 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
             <span />
           )}
           {stepIndex > 0 ? (
-            <ol className="frg-steps" aria-label={`Step ${stepIndex} of 5`}>
-              {[1, 2, 3, 4, 5].map((n) => (
+            <ol className="frg-steps" aria-label={`Step ${stepIndex} of 4`}>
+              {[1, 2, 3, 4].map((n) => (
                 <li key={n} className={n < stepIndex ? 'done' : n === stepIndex ? 'current' : ''} aria-hidden="true" />
               ))}
             </ol>
           ) : (
             <span />
           )}
-          {step !== 'tools' && step !== 'ready' && step !== 'later' && step !== 'demo' ? (
+          {step !== 'ready' && step !== 'later' && step !== 'demo' ? (
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setStep('later')} disabled={busy !== null}>
               Skip for now
             </button>
@@ -509,49 +495,32 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
           <section className="frg-body frg-welcome">
             <DeciplainMark size={48} />
             <h2 id={titleId} ref={headingRef} tabIndex={-1}>
-              Welcome to Deciplain
+              Set up your first build
             </h2>
             <p className="frg-lead">
-              Two roles work on your projects with you. They are roles, not AI models: you choose the model behind each one,
-              online, free or on your own computer, and they can be different.
+              {allRolesConfigured
+                ? 'Your models are configured. Continue to open a folder or start a new project.'
+                : `Choose one model for chat and planning. Then you can connect a coding agent such as Claude Code or Codex.`}
             </p>
-            <ul className="frg-roles">
-              <li>
-                <Orb kind="luna" size={40} />
-                <span>
-                  <strong>{GUIDE}</strong>
-                  <small>Your conversational partner. Understands your requests, keeps the context, talks with you and coordinates.</small>
-                </span>
-              </li>
-              <li>
-                <Orb kind="sol" size={40} />
-                <span>
-                  <strong>{ARCHITECT}</strong>
-                  <small>The engineering intelligence. Reasons, plans, delegates, reviews and verifies, only within the permissions you grant.</small>
-                </span>
-              </li>
-            </ul>
+            {problem && <p className="frg-problem" role="alert">{problem}</p>}
             <div className="frg-actions">
               <button type="button" className="btn btn-secondary" onClick={showDemo}>
                 <PlayCircle size={15} aria-hidden="true" /> See a demonstration
               </button>
-              <button type="button" className="btn btn-primary" onClick={() => setStep('source')}>
-                Connect a model
+              <button type="button" className="btn btn-primary" disabled={!settings} onClick={() => setStep(allRolesConfigured ? 'ready' : 'source')}>
+                {allRolesConfigured ? 'Continue to projects' : 'Connect a model'}
               </button>
             </div>
-            <p className="frg-foot">
-              The demonstration is a recorded example and needs no key or account. Connecting a model takes about two
-              minutes; nothing is sent to any service until you choose one.
-            </p>
+            <p className="frg-foot">The recorded demonstration needs no account.</p>
           </section>
         )}
 
         {step === 'source' && (
           <section className="frg-body">
             <h2 id={titleId} ref={headingRef} tabIndex={-1}>
-              {target === 'sol' ? `Choose a provider for the ${ARCHITECT}` : 'Choose a provider'}
+              {target === 'both' ? 'Choose a provider' : `Choose a provider for the ${roleName}`}
             </h2>
-            {target === 'sol' && <p className="frg-lead">The {GUIDE}'s model is saved. The {ARCHITECT} can use any provider, online or local.</p>}
+            {target !== 'both' && <p className="frg-lead">Set up the {roleName}. Your other role is already configured.</p>}
             <div className="frg-options" role="radiogroup" aria-label="Provider type">
               <button type="button" role="radio" aria-checked={source === 'online'} className="frg-option" onClick={() => pickSource('online')}>
                 <Cloud size={18} aria-hidden="true" />
@@ -792,7 +761,7 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
         {step === 'models' && (
           <section className="frg-body">
             <h2 id={titleId} ref={headingRef} tabIndex={-1}>
-              {target === 'sol' ? `Choose the ${ARCHITECT}'s model` : 'Choose a model for each role'}
+              {target === 'both' ? (sameModel ? 'Choose a model' : 'Choose a model for each role') : `Choose the ${roleName}’s model`}
             </h2>
             <p className="frg-lead">
               {listUnavailable
@@ -805,40 +774,18 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
               </div>
             )}
             <div className="frg-pickers">
-              {target === 'both' && sameModel ? (
-                renderModelPicker('frg-luna', lunaModel, setLunaModel, 'both')
-              ) : target === 'sol' ? (
-                renderModelPicker('frg-luna', lunaModel, setLunaModel, 'sol')
-              ) : (
-                <>
-                  {renderModelPicker('frg-luna', lunaModel, setLunaModel, 'luna')}
-                  {renderModelPicker(
-                    'frg-sol',
-                    solModel,
-                    setSolModel,
-                    'sol',
-                    <div className="frg-options two" role="radiogroup" aria-label={`Where the ${ARCHITECT}'s model comes from`}>
-                      <button type="button" role="radio" aria-checked={solFrom === 'same'} className="frg-option compact" onClick={() => setSolFrom('same')}>
-                        <span>
-                          <strong>From {provider?.label || 'this provider'}</strong>
-                        </span>
-                      </button>
-                      <button type="button" role="radio" aria-checked={solFrom === 'other'} className="frg-option compact" onClick={() => setSolFrom('other')}>
-                        <span>
-                          <strong>From a different provider</strong>
-                        </span>
-                      </button>
-                    </div>,
-                    solFrom === 'same'
-                  )}
-                  {solFrom === 'other' && <p className="frg-foot">You choose the {ARCHITECT}'s provider and model in the next step.</p>}
-                </>
-              )}
+              {renderModelPicker('frg-model', lunaModel, setLunaModel, target === 'both' && !sameModel ? 'luna' : target)}
+              {target === 'both' && !sameModel && renderModelPicker('frg-sol', solModel, setSolModel, 'sol')}
             </div>
             {target === 'both' && (
-              <label className="frg-check">
-                <input type="checkbox" checked={sameModel} onChange={(e) => setSameModel(e.target.checked)} /> Use the same model for the {GUIDE} and the {ARCHITECT}
-              </label>
+              <details className="frg-advanced">
+                <summary>Separate models for each role</summary>
+                <label className="frg-check">
+                  <input type="checkbox" checked={!sameModel} disabled={busy !== null} onChange={(e) => setSameModel(!e.target.checked)} />
+                  Choose a model for the {GUIDE} and a model for the {ARCHITECT}
+                </label>
+                <p className="frg-foot">You can use a different provider for each role in Settings → AI providers.</p>
+              </details>
             )}
             {problem && (
               <p className="frg-problem" role="alert">
@@ -847,96 +794,40 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
             )}
             <div className="frg-actions sticky">
               <button type="button" className="btn btn-primary" onClick={() => void assign()} disabled={busy !== null || !canSave}>
-                {busy === 'assign'
-                  ? 'Saving…'
-                  : architectElsewhere
-                  ? `Save and choose the ${ARCHITECT}'s provider`
-                  : target === 'sol'
-                  ? `Use this model for the ${ARCHITECT}`
-                  : 'Use these models'}
-              </button>
-            </div>
-          </section>
-        )}
-
-        {step === 'tools' && (
-          <section className="frg-body">
-            <h2 id={titleId} ref={headingRef} tabIndex={-1}>
-              Coding tools (optional)
-            </h2>
-            {accounts?.agents_unavailable_here ? (
-              <p className="frg-lead">
-                Codex, Claude Code and Antigravity do not work with Deciplain on this system yet. You do not need them: the {ARCHITECT} writes the
-                code itself with the model you chose.
-              </p>
-            ) : (
-              <>
-                <p className="frg-lead">If you already use one of these, Deciplain can give it coding work. {NO_TOOLS_NEEDED}</p>
-                {accounts && <CodingToolList accounts={accounts} onOpenAccounts={() => finish(onOpenAccounts)} />}
-                {!accounts && !accountsProblem && <p className="frg-foot">Looking for them on this computer…</p>}
-                {accountsProblem && <p className="frg-foot">Deciplain could not check for them now. You can look later in Connected accounts.</p>}
-                {accounts?.agents_experimental_here && <p className="frg-foot">On a Mac this is still experimental.</p>}
-              </>
-            )}
-            <ContactLink>Need another coding tool? Tell us:</ContactLink>
-            <div className="frg-actions">
-              {accounts && !accounts.agents_unavailable_here && (
-                <button type="button" className="btn btn-secondary" onClick={loadAccounts}>
-                  Check again
-                </button>
-              )}
-              <button type="button" className="btn btn-primary" onClick={() => setStep('ready')}>
-                {accounts?.agents_unavailable_here || readyTools(accounts).length > 0 ? 'Continue' : 'Continue without them'}
+                {busy === 'assign' ? 'Saving…' : target === 'both' && !sameModel ? 'Use these models' : 'Use this model'}
               </button>
             </div>
           </section>
         )}
 
         {step === 'ready' && (
-          <section className="frg-body frg-welcome">
-            <span className="frg-done" aria-hidden="true">
-              <Check size={22} />
-            </span>
+          <section className="frg-body">
             <h2 id={titleId} ref={headingRef} tabIndex={-1}>
-              Setup saved
+              Open a project
             </h2>
-            <p className="frg-lead">
-              Your choices are saved. Listing models sends no message, so your first conversation is the first real test. If a model does not answer, the reply says why and you can change it in Settings.
-            </p>
-            <ul className="frg-roles">
-              {(['luna', 'sol'] as const).map((r) => {
-                const role = settings?.roles[r];
-                return (
-                  <li key={r}>
-                    <Orb kind={r} size={30} />
-                    <span>
-                      <strong>{r === 'luna' ? GUIDE : ARCHITECT}</strong>
-                      <small>
-                        {role?.model_display_name || role?.model_id} · {role?.provider_label}
-                      </small>
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-            <div className="frg-actions stacked">
-              <button type="button" className="btn btn-primary" onClick={() => finish(onCreateProject)}>
-                <Sparkles size={15} aria-hidden="true" /> Start a project
-              </button>
+            <p className="frg-lead">Open an existing folder or start a project. Then describe what you want built in the chat.</p>
+            <p className="frg-foot">Model settings are saved. Listing models sends no message, so your first conversation is the first real test.</p>
+            <div className="frg-actions">
               <button type="button" className="btn btn-secondary" onClick={() => finish(onOpenFolder)}>
                 <FolderOpen size={15} aria-hidden="true" /> Open a folder
               </button>
+              <button type="button" className="btn btn-primary" onClick={() => finish(onCreateProject)}>
+                <Sparkles size={15} aria-hidden="true" /> Start a project
+              </button>
             </div>
-            <p className="frg-foot">
-              Tell the {GUIDE} what you want, once. The {ARCHITECT} thinks it through, builds it and tests it, and the chat says when it is finished. You can change these choices later:{' '}
-              <button type="button" className="frg-link" onClick={() => finish(onOpenAccounts)}>
-                Connected accounts
-              </button>
-              {' · '}
-              <button type="button" className="frg-link" onClick={() => finish(onOpenProviders)}>
-                AI providers
-              </button>
-            </p>
+            {availableTools.length > 0 && (
+              <p className="frg-foot">Available coding agents · {availableTools.map((tool) => tool.display_name).join(', ')}</p>
+            )}
+            {accounts && !accounts.agents_unavailable_here && availableTools.length === 0 && (
+              <div className="frg-next">
+                <p className="frg-foot">The {ARCHITECT} can write code. If you use a coding agent already, connect one to build with it.</p>
+                <button type="button" className="frg-link" onClick={onOpenAccounts}>Connect a coding agent</button>
+              </div>
+            )}
+            {accountsProblem && (
+              <button type="button" className="frg-link" onClick={loadAccounts}>Check available coding agents again</button>
+            )}
+            <button type="button" className="frg-link" onClick={() => finish(onOpenProviders)}>AI provider settings</button>
           </section>
         )}
         {step === 'later' && (
@@ -984,8 +875,8 @@ export const FirstRunGuide: React.FC<FirstRunGuideProps> = ({
               <button type="button" className="btn btn-secondary" onClick={() => onClose(false)}>
                 Close
               </button>
-              <button type="button" className="btn btn-primary" onClick={() => setStep('source')}>
-                Connect a model
+              <button type="button" className="btn btn-primary" onClick={() => setStep(allRolesConfigured ? 'ready' : 'source')} disabled={!settings}>
+                {allRolesConfigured ? 'Continue to projects' : 'Connect a model'}
               </button>
             </div>
           </section>

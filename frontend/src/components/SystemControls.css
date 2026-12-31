@@ -115,6 +115,13 @@
 
 .system-controls dt,
 .system-control-note { color: var(--text-secondary); }
+.system-charge-check {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
+  font-size: var(--fs-xs);
+}
 .system-controls dd { margin: 2px 0 0; font-weight: 600; }
 .system-control-note { font-size: var(--fs-sm); line-height: 1.45; }
 
