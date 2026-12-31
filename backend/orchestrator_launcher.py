@@ -28,6 +28,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 import urllib.error
@@ -822,17 +823,27 @@ WINDOW_READY_TIMEOUT_SECONDS = 45.0  # the first start of the web view can wait 
 
 def _start_own_window(state_root: Path, url: str) -> "subprocess.Popen[bytes]":
     """Starts Deciplain's window process. It appears at once and waits for `show_window` before loading the page."""
-    return subprocess.Popen(
-        [sys.executable, *(["-I"] if sys.flags.isolated else []), "-X", "utf8", "-m", "backend.desktop_window",
-         "--url", url, "--state-root", str(state_root)],
-        cwd=str(Path(__file__).resolve().parent.parent),
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        **detached_popen_kwargs(),
-        close_fds=True,
-    )
-
+    stderr = subprocess.DEVNULL
+    diagnostics = (sys.platform == "darwin" and os.environ.get("_DECIPLAIN_PACKAGE_SMOKE_CAPTURE_NATIVE") == "1")
+    try:
+        if diagnostics:
+            # Only the synthetic package smoke enables raw framework stderr. Keep it in a private file;
+            # the smoke report extracts structured crash metadata and code locations, never raw text.
+            stderr, _ = tempfile.mkstemp(prefix="window-native-", suffix=".log", dir=state_root)
+        return subprocess.Popen(
+            [sys.executable, *(["-I"] if sys.flags.isolated else []), "-X", "utf8",
+             *(["-X", "faulthandler"] if diagnostics else []), "-m", "backend.desktop_window",
+             "--url", url, "--state-root", str(state_root)],
+            cwd=str(Path(__file__).resolve().parent.parent),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=stderr,
+            **detached_popen_kwargs(),
+            close_fds=True,
+        )
+    finally:
+        if stderr != subprocess.DEVNULL:
+            os.close(stderr)
 
 def _wait_for_own_window(state_root: Path, proc: Optional["subprocess.Popen[bytes]"],
                          timeout_seconds: float = WINDOW_READY_TIMEOUT_SECONDS) -> Any:

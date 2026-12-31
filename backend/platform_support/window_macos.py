@@ -77,7 +77,12 @@ class AppWindow:
         except OSError:
             pass
 
+    def _begin_stage(self, stage: str) -> None:
+        self.stage = stage
+        self._log(f"phase: {stage}")
+
     def run(self) -> int:
+        self._begin_stage("importing window libraries")
         try:
             import AppKit
             import Foundation
@@ -100,26 +105,26 @@ class AppWindow:
 
     def _run(self, AppKit: Any, Foundation: Any, WebKit: Any, objc: Any) -> int:
         self.appkit, self.foundation, self.webkit = AppKit, Foundation, WebKit
-        self.stage = "activating AppKit"
+        self._begin_stage("activating AppKit")
         self.app = AppKit.NSApplication.sharedApplication()
         if not self.app.setActivationPolicy_(AppKit.NSApplicationActivationPolicyRegular):
             raise RuntimeError("No interactive macOS window session")
 
-        self.stage = "opening WebKit profile"
+        self._begin_stage("opening WebKit profile")
         configuration = WebKit.WKWebViewConfiguration.alloc().init()
         identifier = Foundation.NSUUID.alloc().initWithUUIDString_(_profile_identifier(self.state_root))
         data_store = WebKit.WKWebsiteDataStore.dataStoreForIdentifier_(identifier)
         if data_store is None or not data_store.isPersistent():
             raise RuntimeError("WebKit could not open the persistent profile")
         configuration.setWebsiteDataStore_(data_store)
-        self.stage = "creating AppKit window"
+        self._begin_stage("creating AppKit window")
         self.window = self._create_window()
         bounds = self.window.contentView().bounds()
-        self.stage = "creating WKWebView"
+        self._begin_stage("creating WKWebView")
         self.webview = WebKit.WKWebView.alloc().initWithFrame_configuration_(bounds, configuration)
         if self.webview is None:
             raise RuntimeError("WebKit could not create a view")
-        self.stage = "installing window delegates"
+        self._begin_stage("installing window delegates")
         self.webview.setNavigationDelegate_(self._make_delegate(objc))
         self.webview.setUIDelegate_(self.delegate)
         if hasattr(self.webview, "setInspectable_"):
@@ -127,7 +132,7 @@ class AppWindow:
         self.window.setDelegate_(self.delegate)
         self.app.setDelegate_(self.delegate)
         self.window.setContentView_(self.webview)
-        self.stage = "installing AppKit menu and icon"
+        self._begin_stage("installing AppKit menu and icon")
         self._install_menu()
         icon_path = Path(__file__).resolve().parents[2] / "brand/png/app-icon/deciplain-128.png"
         icon = AppKit.NSImage.alloc().initWithContentsOfFile_(str(icon_path))
@@ -135,7 +140,7 @@ class AppWindow:
             self.app.setApplicationIconImage_(icon)
 
         # Warm the WebKit content process before publishing the window as ready for sign-in.
-        self.stage = "warming WebKit renderer"
+        self._begin_stage("warming WebKit renderer")
         self.webview.loadRequest_(Foundation.NSURLRequest.requestWithURL_(Foundation.NSURL.URLWithString_("about:blank")))
         self.app.run()
         self._log(f"window event loop exited ({self.exit_code})")
@@ -186,13 +191,13 @@ class AppWindow:
         self.app.setMainMenu_(bar)
 
     def _show(self) -> None:
-        self.stage = "showing app window"
+        self._begin_stage("showing app window")
         self.window.deminiaturize_(None)
         self.window.makeKeyAndOrderFront_(None)
         self.app.activateIgnoringOtherApps_(True)
         if not self.shown:
             self.shown = True
-            self.stage = "loading local page"
+            self._begin_stage("loading local page")
             self.webview.loadRequest_(self.foundation.NSURLRequest.requestWithURL_(
                 self.foundation.NSURL.URLWithString_(self.origin + "/")))
         elif self.loaded:
@@ -204,9 +209,9 @@ class AppWindow:
         if self.control is None:
             self._show()
             return
-        self.stage = "starting window control"
+        self._begin_stage("starting window control")
         self.control.start()
-        self.stage = "starting window timer"
+        self._begin_stage("starting window timer")
         self.timer = self.foundation.NSTimer.timerWithTimeInterval_target_selector_userInfo_repeats_(
             0.04, self.delegate, "pollControl:", None, True)
         self.foundation.NSRunLoop.mainRunLoop().addTimer_forMode_(self.timer, self.foundation.NSRunLoopCommonModes)
