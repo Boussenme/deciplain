@@ -16,6 +16,9 @@
 .build-run-steps li { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); }
 .build-run-steps .is-done { color: var(--text-secondary); }
 .build-run-steps .is-now { color: var(--text-primary); font-weight: 600; }
+.build-run-steps .is-issue { color: var(--text-primary); font-weight: 600; }
+.build-run .build-run-findings { list-style: disc; padding-left: 18px; color: var(--text-secondary); }
+.build-run-findings li { padding: 2px 0; overflow-wrap: anywhere; }
 .build-run-tasks li { display: flex; align-items: flex-start; gap: 8px; padding: 2px 0; color: var(--text-secondary); }
 .build-run-tasks svg { flex: none; margin-top: 4px; }
 .build-run-level { display: block; color: var(--text-muted); font-size: var(--fs-xs); font-weight: 400; }

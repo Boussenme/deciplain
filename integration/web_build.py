@@ -307,6 +307,20 @@ def browser_room(browser: Path) -> List[str]:
     return [*cmd, *(["--ro-bind", "/etc/fonts", "/etc/fonts"] if Path("/etc/fonts").is_dir() else [])]
 
 
+def rendered_home(site: Path) -> Optional[str]:
+    """Read the live DOM after the homepage scripts run in the isolated browser."""
+    browser = find_browser()
+    if browser is None or not shutil.which("bwrap"):
+        return None
+    script = ("python3 -m http.server 8080 --bind 127.0.0.1 --directory /work/site >/dev/null 2>&1 &\nsleep 1\n"
+              f"{shlex.quote('/opt/browser/' + browser.name)} --headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage --no-first-run "
+              "--user-data-dir=/tmp/profile --virtual-time-budget=4000 --dump-dom http://127.0.0.1:8080/ 2>/dev/null")
+    cmd = [*browser_room(browser), "--ro-bind", str(site), "/work/site", "--setenv", "PATH", "/usr/bin:/bin",
+           "--setenv", "HOME", "/tmp", "--", "sh", "-c", script]
+    ok, output = _run(cmd, 35)
+    return output if ok and re.search(r"<html\b", output, re.I) else None
+
+
 def pictures(site: Path, into: Path, *, pages: Sequence[str] = ("/",), sizes: Sequence[Tuple[str, int, int]] = PICTURE_SIZES) -> List[str]:
     """Pictures of the pages as people see them, on a computer and on a phone. The browser runs without a network and without the
     owner's profile. [] when there is no browser, or it did not work: a picture is a help, never a check."""

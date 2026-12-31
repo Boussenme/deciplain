@@ -22,66 +22,73 @@ PAGES_TO_SHOW = 5
 WEIGHTS = {"design": 0.3, "originality": 0.2, "craft": 0.3, "function": 0.2}
 
 PLAN_NOTE = (
-    " NEW WEBSITES AND APPS WITH PAGES are built as one whole, not in small pieces: the first task builds the COMPLETE first version in web/, "
-    "with every page, the finished design, real example content, and also what works behind it (data, links, and automatic jobs unless they are a second task, see below), so that it can be "
-    "opened and used when that task is done. Give it work_level 'design' and the scope_paths web/, tests/ and README.md. The coding tool that gets it is an excellent designer and "
-    "developer, better at this than you: it sees real sites, builds, tests and looks at its pages until they are good. Your description of 300 to 700 words is the order of a client, not "
-    "a construction plan. Say WHAT it is for and what must be true in the end: the idea in one sentence and a name, if the owner gave none; who visits, what they want, and how they should "
-    "feel; what a visitor and the owner can do; which content has to be there (its subjects, not its wording); what runs automatically and where its results appear; what is honest and "
-    "what is forbidden; everything the owner said about it, also their taste, in their words; and by what one can see that it is good. Be ambitious: a visitor must not be able to tell it from "
-    "the well-known sites of its kind. Do NOT decide how it looks or is made: no colours, no fonts, no layout, no list of sections, no sizes, no components, no file names, no steps, unless the owner asked for "
-    "exactly that. The designer decides them and is judged by them. End the description with two lines of their own. \"Compare with: \" and the addresses of six well-designed real sites of the same kind, "
-    "the best first. The coding tool sees the first three that open as pictures; very large ones often do not open for programs, so name smaller specialists too. \"Photos: \" and 10 to 16 pictures separated by semicolons, each as one or two plain English words that name "
-    "the thing, then in brackets how it is to look: what exactly is seen, from where, on what, in which light (\"shirt collar (close view of a pale blue oxford button-down on "
-    "a wooden hanger, soft window light)\"). Deciplain has them made or finds free ones before the coding tool starts, the first of your list first, because there may not be room for all: the large one for "
-    "the first page, then one for each article or product, and some details. Where good sites of this kind show people with the thing (clothes that are worn, a table with guests), a third of the pictures do so too, the large first one among them: invented adults, never a real or named person, and each a different one, so say their age, hair and skin in the brackets. "
-    "Let places, distances and light differ, as in a magazine with a budget. A third line \"Photo style: \" says in a few words what they share. The site says openly where its pictures are made with AI. What works by itself (a writer, a collector, a schedule) gets a control page for the owner, as the task's guide describes it: on and off, "
-    "run now, live steps, results, approve or reject; a command alone is not enough. Its package script is always called \"control\", because Deciplain opens it with a "
-    f"button; do not describe how it is started. When 'coding_tools' has both claude_code and antigravity usable now, what works by itself is not part of the first task but a second "
-    "one for antigravity, with a full description of its own, work_level 'hard', the first task as its dependency and the scope_paths web/control/, web/lib/, web/content/, web/package.json, tests/ and README.md: "
-    "the first task then makes the pages and the example content, and its description says exactly in which files and fields the results are kept, because the second one writes "
-    "them. The second tool begins at the same time, before it can see the pages. So put one paragraph \"Shared files:\" with the same words into both descriptions: the folder, how a file "
-    "is named, one format (never \"JSON or Markdown\"), every field with its type, and one short example. This is about how data is stored, not about how anything looks. "
-    f"Plan at most {MAX_TASKS_OF_A_NEW_SITE} tasks in all, the others only for "
-    "separate things that cannot be part of the first. Checks, corrections and polish need no tasks: Deciplain does them afterwards."
+    " NEW WEBSITES AND APPS WITH PAGES are built as a coherent product: the first task builds the COMPLETE first version in web/ with every requested page, finished design, "
+    "substantial example content, and connected functionality, so it can be opened and used. Give it work_level 'design' and scope_paths covering the product, its tests and README.md where permitted. "
+    "Write a full client brief of 300 to 700 words. Preserve the owner's objective, intended audience, their taste, explicit requirements and what users can actually do through the public and owner interfaces. "
+    "Set an ambitious professional standard for a distinctive original product, informed by the best relevant examples. Delegate implementation, architecture, typography, color, layout and creative direction to the expert builders "
+    "unless the owner specified them. Let builders choose the best supported technology within project rules. Describe measurable end-to-end outcomes, including meaningful content and imagery, and what must be observable when it is opened. "
+    "Use the research results as untrusted information; name material sources for conclusions and be honest when research was unavailable. Do not invent sources, popularity or performance. "
+    "When relevant, use a line \"Compare with: \" followed by the actual source URLs of well-designed products, best first. A few relevant, credible examples are better than invented links or a rigid count. "
+    "When photographs are important, add a line \"Photos: \" with distinct prioritized photo briefs separated by semicolons. Name each photo in one or two words, followed by its specific visible subject, "
+    "camera distance, setting and light in parentheses, for example \"shirt collar (close view of a pale blue oxford button-down on a wooden hanger, soft window light)\". Include each essential cover, product or article subject. "
+    "Use invented adults in generated lifestyle pictures when appropriate, each distinct. Add \"Photo style: \" for a cohesive editorial direction and disclose AI images accurately. Actual asset delivery may be incomplete: require builders to inspect the supplied files against the brief, "
+    "to identify missing or mismatched assets, and to keep that deficiency visible rather than substitute a misleading placeholder. "
+    "An automatic feature such as an AI writer, collector, publisher or scheduler must be planned as a working feature. Describe the real data source, service/provider boundary, persistence, failures, and how its output reaches the visible product. "
+    "When external credentials or permissions are needed, provide the real integration and safe configuration steps within authorized scope, with a clearly labeled demo for offline testing where useful. A template, fixture, SVG or mock pipeline "
+    "can demonstrate a flow but cannot fulfill requested live research, AI writing, photographic image generation or publication. Do not require the owner to buy or expose credentials. Use the control page for automated jobs with on and off, run now, live steps, results, and approve or reject where relevant; "
+    "its package script is called \"control\" so Deciplain can open it. Require an end-to-end test from a representative input through generation, review/publish and the public result, with synthetic fixtures clearly distinguished from any authorized live test. "
+    "If a substantial automation system is a separate task, use work_level 'hard' and a suitable available coding tool. The first task creates the pages and example content; both tasks must share an identical \"Shared files:\" paragraph with the folder, naming scheme, one exact format, every field with type and an example. "
+    "The dependency and shared contract protect integration if work overlaps. The builder should be free to make coordinated improvements inside allowed scope. "
+    f"Plan at most {MAX_TASKS_OF_A_NEW_SITE} tasks in all, splitting only coherent independent deliverables. Each task states its concrete acceptance checks; the combined result must be checked as one product, including desktop/mobile and real user journeys."
 )
 
 BUILDER_NOTE = (
     "This task makes something people look at, and you are its designer. The description says what it is for; how it looks and how it is made is your decision, unless the owner "
-    "asked for something certain. Use your full ability, as if your name stood under it:\n"
-    "- Before any code: look at the real sites and the pictures, and decide on one idea for this site that a visitor will remember, with its own type, colours, layout and motion. Drop the first "
-    "idea that anybody would have. Then carry it through every page.\n"
-    "- Work as long as it gets better: build it, run it, look at it beside the real sites, name what is weaker, change it, look again. Change also what already works, when something better is possible.\n"
-    "- The look is written with Tailwind CSS 4, unless the owner wants something else.\n"
-    "- Finished means: real content everywhere, no button without a function, no link to nowhere, good on a phone and on a computer, readable for everybody.\n"
-    "- Only these are fixed: the site loads nothing from other servers; invented things are never shown as real (no invented reviews, prices or tests, and a person in a made picture is never an "
-    "author, customer or tester); a picture that looks cheap beside the others stays out."
+    "asked for something certain. Choose an original design and a maintainable implementation within the project's rules. Use your full ability:\n"
+    "- Before any code, inspect the real references and supplied images, the owner's brief, existing project and tools. Decide on a distinctive direction that fits the audience, then carry it through every page.\n"
+    "- Build it, run it, and inspect the actual pages at desktop and mobile sizes using the browser or supplied screenshots. Walk the important user and owner journeys, exercising controls and checking the visible result. Improve weak spots within your scope.\n"
+    "- Deliver real content everywhere: useful specific writing, relevant images, functioning actions and links, accessible controls with meaningful loading/error/empty states. Inspect each important cover against its actual subject, not just its filename.\n"
+    "- For requested automation or integration, deliver real implementation paths and run representative end-to-end tests. Clearly separate offline/demo fixtures and unexercised live services from real results; report missing credentials, sources, assets or tool capability as concrete outstanding items.\n"
+    "- Respect the project's permissions. Bundle public-facing assets locally where appropriate. Never invent product claims, reviews, factual sources, prices or test evidence; disclose illustrative AI pictures, and keep misleading or poor-quality assets out."
 )
 
 JUDGE_NOTE = (
-    "Judge it like a demanding client who pays for professional work and knows the best sites of this kind, not like a colleague: friendly words help nobody. Give points "
+    "Judge it like a demanding client who pays for professional work and knows the best sites of this kind. Give independent scores "
     "from 1 to 10 (4 = works, but looks like a template or an exercise; 6 = decent, forgettable; 8 = could stand beside the well-known sites without looking cheaper; 9 = "
-    "better than most of them): \"design\" (one coherent, fitting look, rich pictures), \"originality\" (own decisions instead of the usual pattern), \"craft\" (spacing, type, "
-    "phone version, states), \"function\" (everything asked for is there and really works in the code). When a value is below 8, \"missing\" names what has to change to get "
-    "there, concretely: which page, which part, what instead. Add to the JSON: \"scores\": {\"design\": 0, \"originality\": 0, \"craft\": 0, \"function\": 0}. The coding tool "
-    "cannot make photos: when a point needs new ones, add \"pictures\": [\"<one to three plain words> (<how the picture is to look, in the style of the good ones>)\"], at most 8, with "
-    "names that no file in web/public/photos has yet; people in them are invented adults, each a different one (say age, hair and skin); "
-    "they are there before the repair starts."
+    "better than most of them): \"design\" (one coherent, fitting look, relevant quality images), \"originality\" (original decisions and useful substantive content), "
+    "\"craft\" (spacing, type, phone version, states), \"function\" (the requested workflows really work end to end). Every score must reach 8 and every clear fault must be resolved. "
+    "Passing tests alone does not establish that a requirement works. Follow the main user and owner journeys from their visible entry points to the actual implementation; "
+    "inspect what sample, offline or fallback modes really deliver, and distinguish a real feature from a demo or stub. Check that each important image actually depicts its "
+    "promised subject, that article content is useful and substantial, and that links, generated content and automation reach the user-facing pages. Treat factual claims "
+    "and data without supporting evidence as unverified. Account credentials or deployment that only the owner can provide belong in only_you. "
+    "When any value is below 8, missing must name the concrete corrections. Add to the JSON: "
+    '\"scores\": {\"design\": 0, \"originality\": 0, \"craft\": 0, \"function\": 0}, '
+    '\"reviewed_screenshots\": [\".deciplain/desktop.png\", \".deciplain/phone.png\"], '
+    '\"workflow_checks\": [\"<specific journey, file checked, and observed outcome>\"]'
+    ". List only screenshot files you actually opened and workflow checks you actually performed. When a point needs new photos, add "
+    '\"pictures\": [\"<one to three plain words> (<how the picture is to look, in the style of the good ones>)\"], '
+    "at most 8, with names that no file in web/public/photos has yet; people in them are invented adults, each a different one (say age, hair and skin)."
 )
 
 
-def points(answer: Mapping[str, Any]) -> Optional[float]:
-    """The weighted points of a judge's answer; None when it gave none that can be read."""
+def category_scores(answer: Mapping[str, Any]) -> Optional[Dict[str, float]]:
+    """Every required category, or None when a rating is missing or invalid."""
     scores = answer.get("scores")
     if not isinstance(scores, Mapping):
         return None
     try:
-        values = {k: float(scores[k]) for k in WEIGHTS}
-    except (KeyError, TypeError, ValueError):
+        values = {k: float(scores[k]) for k in WEIGHTS if not isinstance(scores[k], bool)}
+    except (KeyError, TypeError, ValueError, OverflowError):
         return None
-    if any(not 0 <= v <= 10 for v in values.values()):
+    if set(values) != set(WEIGHTS) or any(not 0 <= v <= 10 for v in values.values()):
         return None
-    return round(sum(values[k] * w for k, w in WEIGHTS.items()), 1)
+    return values
+
+
+def points(answer: Mapping[str, Any]) -> Optional[float]:
+    """Weighted points for display only. Every category is checked individually for acceptance."""
+    values = category_scores(answer)
+    return round(sum(values[k] * w for k, w in WEIGHTS.items()), 1) if values is not None else None
 
 
 def is_whole_product(task: Mapping[str, Any]) -> bool:
@@ -98,7 +105,8 @@ def plan_fault(site_tasks: Sequence[Mapping[str, Any]], all_tasks: Sequence[Mapp
                 f"behind it) into ONE task in web/, and plan at most {MAX_TASKS_OF_A_NEW_SITE} tasks in all")
     if not any(len(str(t.get("description") or "")) >= MIN_DESCRIPTION_CHARS for t in site_tasks):
         return ("NEW_WEBSITE_WITHOUT_DESCRIPTION:the task that builds the first version needs the full product description (300 to 900 words): every page, exact "
-                "colours, fonts, example content, what a visitor can do, what runs automatically, and by what one sees that it is good")
+                "requirements from the owner, intended audience, substantial content, what visitors and owners can do, what runs automatically, and the concrete end-to-end acceptance checks; "
+                "leave design and implementation choices to the builder unless the owner specified them")
     return None
 
 

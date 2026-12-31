@@ -38,7 +38,7 @@ import traceback
 import uuid
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from integration import free_photos, internet, last_look
+from integration import internet, last_look
 from integration.chat_build import RUN_KEY, announce_finished_runs, open_runs
 from integration.desktop_notifications import DesktopNotificationDispatcher, icon_shows_messages, is_a_question
 from integration.external_agent_controller import redact_event_object
@@ -971,10 +971,7 @@ class LocalExecutionService:
     def _last_look(self, message: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """Is everything there that was asked for? (integration/last_look.py) A look that breaks never holds up the closing message."""
         try:
-            run = last_look.take(self.engine, self.store, self.config.project_id, self.contract, message)
-            if run is not None:
-                free_photos.tidy(Path((self.store.get_project(self.config.project_id) or {})["workspace_path"]))
-            return run
+            return last_look.take(self.engine, self.store, self.config.project_id, self.contract, message)
         except Exception as exc:  # noqa: BLE001
             self._emit_event("LAST_LOOK_FAILED", "WARNING", f"The last look at the result did not work: {type(exc).__name__}")
             run = dict(message["metadata"][RUN_KEY])

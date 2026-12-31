@@ -9,6 +9,7 @@ from unittest import mock
 from integration import last_look, plan_check, whole_product
 from integration.external_agent_controller import ExternalAgentTaskSpec, _one_of_each_kind, _pages_that_matter, format_governed_agent_prompt
 from integration.live_floodgate_transport import build_workflow_prompts
+from integration.workflow_engine import LunaSolWorkflowEngine
 
 RULES = SimpleNamespace(permitted_capabilities=("network", "packages"))
 # The plan of 28 Dec 2026 for "a blog about shirts that does its posts automatically": ten tasks, 145 passed tests, and an empty page.
@@ -45,6 +46,8 @@ class PlanCheckTests(unittest.TestCase):
         self.assertIsNone(self.gap([WHOLE, SHIRT_PLAN[4]]))
         self.assertIsNone(self.gap([t for t in SHIRT_PLAN if "web/" not in t["scope_paths"]]))  # no website at all
         self.assertIsNone(self.gap(SHIRT_PLAN, SimpleNamespace(permitted_capabilities=())))
+        self.assertIn("WEBSITE_WITHOUT_PAGES", plan_check.website_without_pages(
+            [SHIRT_PLAN[1]], contract=RULES, workspace=self.ws, objective="Build a new blog for shirt readers."))
 
     def test_a_website_that_has_pages_may_get_small_changes(self):
         page(self.ws, "<h1>Shirts</h1>" + "<p>Linen keeps you cool on hot days and dries fast.</p>" * 9)
@@ -56,9 +59,37 @@ class PlanCheckTests(unittest.TestCase):
         self.assertEqual((doc["request"], doc["already_built"], len(doc["tasks"]), doc["reviewed_artifact_id"]), ("A blog", ["Skeleton"], 5, "art_1"))
         system, _ = build_workflow_prompts(role="luna", turn_type="luna_relay", task_id=None, prompt_payload=doc)
         self.assertIn("You compare a task list", system)
+        self.assertIn("cannot satisfy a requested real capability", system)
         self.assertEqual(plan_check.read_gaps('```json\n{"missing": ["The home page", " "]}\n```'), ["The home page"])
-        for bad in ("Looks fine", "[]", '{"missing": "x"}', ""):
-            self.assertEqual(plan_check.read_gaps(bad), [], bad)
+        self.assertEqual(plan_check.read_gaps('{"missing": []}'), [])
+        for bad in ("Looks fine", "[]", '{"missing": "x"}', '{"missing": [12]}', ""):
+            self.assertIsNone(plan_check.read_gaps(bad), bad)
+
+    def test_known_omissions_must_be_corrected_and_rechecked(self):
+        task = {"task_id": "T1", "title": "Implement publishing", "description": "Implement and test publication", "assigned_role": "sol",
+                "scope_paths": ["src/"], "dependencies": [], "prerequisites": []}
+        contract = SimpleNamespace(permitted_capabilities=(), allowed_write_paths=("src/",), forbidden_paths=(), human_authorization_triggers={},
+                                   path_is_permitted=lambda _path: (True, ""), required_human_gate_for_paths=lambda _paths: None)
+        response = SimpleNamespace(model_id="sol_model", response_origin="TEST", source_reference="test", response_text=json.dumps({"tasks": [task]}))
+        for reviews, expected in (([["No live writer"], []], "VALID"), ([["No live writer"], ["No live writer"]], "INVALID"),
+                                  ([["No live writer"], None], "INVALID"), ([None], "VALID")):
+            with self.subTest(reviews=reviews):
+                compare = mock.Mock(side_effect=reviews)
+                dispatch = mock.Mock(return_value=(response, None, None))
+                engine = SimpleNamespace(
+                    store=SimpleNamespace(get_project=lambda _id: {"workspace_path": str(self.ws)}, record_artifact=mock.Mock(side_effect=["plan_1", "plan_2"])),
+                    config=SimpleNamespace(max_correction_turns=1), check_plan_against_request=True,
+                    _collect_luna_planning_context=lambda *_: {"project_brief": "", "verification_contract": {}, "source_inventory": []},
+                    _collect_owner_conversation_context_for_planning=lambda *_: [], _authorized_execution_agents_for_planning=lambda *_: [],
+                    _coding_tools_for_planning=lambda *_: [], _look_things_up_before_planning=lambda *_: {"status": "UNAVAILABLE"},
+                    _record_luna_bridge_event=mock.Mock(), _dispatch_role_r3=dispatch, _parts_missing_in_plan=compare,
+                    _another_model=lambda *_: False,
+                )
+                result = LunaSolWorkflowEngine._run_sol_planning(engine, project_id="p", contract=contract, objective="Publish with a live writer", constraints=[])
+                self.assertEqual(result["status"], expected)
+                self.assertEqual(compare.call_count, len(reviews))
+                if len(reviews) == 2:
+                    self.assertIn("No live writer", dispatch.call_args.kwargs["prompt_payload"]["sanitized_feedback"])
 
 
 class WholeProductTests(unittest.TestCase):

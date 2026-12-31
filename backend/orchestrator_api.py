@@ -81,6 +81,7 @@ from integration.chat_build import (
     MAX_QUESTIONS,
     RUN_KEY,
     RUN_STARTED,
+    completion_quality,
     describe_run,
     open_runs,
     files_of,
@@ -3280,6 +3281,10 @@ def create_orchestrator_router(
                 detail=f"Conversation {conversation_id!r} not found in project {entry.project_id!r}.",
             )
         msgs = store.list_conversation_messages(conversation_id, project_id=entry.project_id, limit=limit)
+        for message in msgs:
+            run = (message.get("metadata") or {}).get(RUN_KEY)
+            if isinstance(run, dict) and isinstance(run.get("final"), dict):
+                run["final"] = completion_quality(run, run["final"])
         ckpts = store.list_stream_checkpoints(entry.project_id, conversation_id=conversation_id)
         links = store.list_conversation_task_links(project_id=entry.project_id, conversation_id=conversation_id)
         return _json_sanitized({
@@ -5748,7 +5753,8 @@ def create_orchestrator_router(
         rt.session_manager.require_session(request, require_csrf=False, touch_activity=False)
         entry, store, run = _own_build_run(rt, project_id, message_id)
         if run.get("final"):
-            return _json_sanitized({"run": run, "state": run["final"]})
+            final = completion_quality(run, run["final"])
+            return _json_sanitized({"run": {**run, "final": final}, "state": final})
         worker = inspect_local_service_status(
             state_dir=entry.state_dir, project_id=entry.project_id, store=store, boundary=rt.operator_boundary
         )

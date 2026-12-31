@@ -22,7 +22,6 @@ from integration import web_build
 
 FOLDER = "web/public/photos"
 MADE = "made with AI for this project"
-ENOUGH_MADE = 6  # then the free collections are not asked: one style is better than a mixture
 LIST = "photos.json"
 HOSTS = ("api.openverse.org", "cdn.stocksnap.io", "wordpress.org", "pd.w.org", "commons.wikimedia.org", "upload.wikimedia.org")
 MOST_PHRASES, EACH, MOST_BYTES, SMALLEST_WIDTH = 18, 4, 4_000_000, 900
@@ -39,7 +38,7 @@ def entries(description: str) -> List[Tuple[str, str]]:
             short, _, brief = part.partition("(")
             words = re.sub(r"\s+", " ", re.sub(r"[^\w' -]", " ", short)).strip().lower()
             if 3 <= len(words) <= 60 and 1 <= len(words.split()) <= 7:
-                out.setdefault(words, re.sub(r"\s+", " ", brief).strip(" ).")[:300])
+                out.setdefault(words, re.sub(r"\s+", " ", brief).strip(" ).")[:800])
     return list(out.items())[:MOST_PHRASES]
 
 
@@ -54,6 +53,40 @@ def style(description: str) -> str:
 
 def _name(words: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", words).strip("-")
+
+
+def _exact_lettering(words: str, brief: str) -> bool:
+    """A stock photo cannot be assumed to have the requested print or lettering."""
+    return bool(re.search(r"\b(slogan|lettering|inscription|printed words|reads|reading|text on|text reading)\b", f"{words} {brief}", re.I))
+
+
+def _valid_asset(folder: Path, row: Mapping[str, Any]) -> bool:
+    name = str(row.get("file") or "")
+    if not re.fullmatch(r"[a-z0-9-]+\.(?:jpg|png|webp)", name):
+        return False
+    path = folder / name
+    try:
+        if path.is_symlink() or not path.is_file() or not 12 <= path.stat().st_size <= MOST_BYTES:
+            return False
+        with path.open("rb") as image:
+            return _kind(image.read(16)) == path.suffix[1:]
+    except OSError:
+        return False
+
+
+def _matches(row: Mapping[str, Any], words: str, brief: str) -> bool:
+    if row.get("for") != words:
+        return False
+    if _exact_lettering(words, brief):
+        return row.get("license") == MADE and row.get("brief", row.get("title")) == brief
+    return not row.get("brief") or row["brief"] == brief
+
+
+def delivery(project: Path, description: str) -> List[Dict[str, Any]]:
+    """Files that are present for each requested subject; their suitability still needs visual review."""
+    rows = of(project)
+    return [{"subject": words, "brief": brief, "files": list(dict.fromkeys(r["file"] for r in rows if _matches(r, words, brief)))}
+            for words, brief in entries(description)]
 
 
 class _SameHosts(urllib.request.HTTPRedirectHandler):
@@ -161,23 +194,30 @@ def _find(phrase: str, best: Sequence[Dict[str, Any]], get: Callable[[str], byte
 Maker = Callable[[Mapping[str, str], str], Mapping[str, bytes]]  # ({name: how it is to look}, style) -> {name: picture}
 
 
-def bring(project: Path, description: str, *, get: Callable[[str], bytes] = fetch, make: Optional[Mapping[str, Maker]] = None) -> int:
+def bring(project: Path, description: str, *, get: Callable[[str], bytes] = fetch, make: Optional[Mapping[str, Maker]] = None,
+          permit: Optional[Callable[[str], bool]] = None) -> int:
     """Puts the pictures a plan asks for into the project. The number of new ones; 0 also when nobody answers. `make`: the owner's picture
     tools by name; the next one makes what the one before did not."""
     wanted, folder = phrases(description), Path(project) / FOLDER
     if not wanted or any(p.is_symlink() for p in (folder, folder.parent, folder.parent.parent)):
         return 0
+    if permit is not None and not (permit(FOLDER) and permit(f"{FOLDER}/{LIST}")):
+        return 0
     try:
+        if (folder / LIST).is_symlink():
+            return 0
         have = json.loads((folder / LIST).read_text(encoding="utf-8"))
-        assert isinstance(have, list)
+        assert isinstance(have, list) and all(isinstance(r, dict) for r in have)
     except FileNotFoundError:
         if folder.exists():
             return 0  # the owner's own photos
         have = []
     except (OSError, ValueError, AssertionError):
         return 0
-    known = {r.get("from") for r in have}
-    asked = {r.get("for") for r in have}
+    valid = [r for r in have if _valid_asset(folder, r)]
+    known = {r.get("from") for r in valid}
+    wanted_entries = dict(entries(description))
+    asked = {words for words, brief in wanted_entries.items() if any(_matches(row, words, brief) for row in valid)}
 
     def load(row: Dict[str, Any]) -> Optional[bytes]:
         for url in row["urls"][:2]:
@@ -195,16 +235,16 @@ def bring(project: Path, description: str, *, get: Callable[[str], bytes] = fetc
         if not briefs:
             break
         try:
-            made = {n: raw for n, raw in maker(briefs, style(description)).items() if n in briefs and _kind(raw)}
+            made = {n: raw for n, raw in maker(briefs, style(description)).items()
+                    if n in briefs and isinstance(raw, bytes) and 12 <= len(raw) <= 12_000_000 and _kind(raw)}
         except Exception:  # noqa: BLE001 - the next tool or the free collections are asked instead
             made = {}
-        got += [(f"{_name(w)}.{_kind(made[_name(w)])}", made[_name(w)], {"for": w, "title": briefs[_name(w)][:200], "by": by, "license": MADE, "from": ""})
+        got += [(f"{_name(w)}.{_kind(made[_name(w)])}", made[_name(w)], {"for": w, "brief": wanted_entries[w], "title": briefs[_name(w)][:200], "by": by, "license": MADE, "from": ""})
                 for w in todo if _name(w) in made]
         todo = [w for w in todo if _name(w) not in made]
-    if len(got) >= ENOUGH_MADE:
-        todo = []
-    if sum(r.get("license") == MADE for r in have) >= ENOUGH_MADE:
-        todo = []  # snapshots beside pictures of one style make a finished site look cheaper
+    # Complete the remaining subjects independently of the size of the old library.
+    # For a precise text-bearing image, stock results would be misleading substitutes.
+    todo = [words for words in todo if not _exact_lettering(words, wanted_entries[words])]
     best = _from_openverse(todo, get) if todo else []
     with ThreadPoolExecutor(6) as pool:
         chosen: Dict[str, List[Dict[str, Any]]] = {}
@@ -234,10 +274,23 @@ def bring(project: Path, description: str, *, get: Callable[[str], bytes] = fetc
         if len(raw) > MOST_BYTES:
             continue
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / name).write_bytes(raw)
+        stem, suffix = name.rsplit(".", 1)
+        number = 1
+        while (folder / name).exists() or (folder / name).is_symlink():
+            number += 1
+            name = f"{stem}-{number}.{suffix}"
+        if permit is not None and not permit(f"{FOLDER}/{name}"):
+            continue
+        with (folder / name).open("xb") as image:
+            image.write(raw)
         new.append({"file": name, **about})
     if new:
-        (folder / LIST).write_text(json.dumps([*have, *new], ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        # A previously deleted file may have been recreated with a new source.
+        new_names = {row["file"] for row in new}
+        have = [row for row in have if row.get("file") not in new_names]
+        with tempfile.NamedTemporaryFile(dir=folder, mode="w", encoding="utf-8", delete=False) as manifest:
+            manifest.write(json.dumps([*have, *new], ensure_ascii=False, indent=1) + "\n")
+        Path(manifest.name).replace(folder / LIST)
     return len(new)
 
 
@@ -245,8 +298,10 @@ def of(project: Path) -> List[Dict[str, Any]]:
     """The photos Deciplain brought that are still there."""
     folder = Path(project) / FOLDER
     try:
+        if any(p.is_symlink() for p in (folder, folder.parent, folder.parent.parent, folder / LIST)):
+            return []
         rows = json.loads((folder / LIST).read_text(encoding="utf-8"))
-        return [r for r in rows if re.fullmatch(r"[a-z0-9-]+\.(?:jpg|png|webp)", str(r["file"])) and (folder / r["file"]).is_file()]
+        return [r for r in rows if isinstance(r, dict) and _valid_asset(folder, r)]
     except (OSError, ValueError, TypeError, KeyError):
         return []
 

@@ -30,6 +30,7 @@ import time
 import uuid
 from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
 from integration.deciplain_home import contract_path as rules_path
+from integration.file_content import FileContent, file_sha256, validate_image_budget
 from integration.role_names import ARCHITECT
 from backend.platform_support.file_security import open_nofollow
 from backend.platform_support.local_db import keep_log_between_connections
@@ -387,7 +388,7 @@ def compute_handoff_package_sha256(
     source_checkpoint_id: Optional[str],
     git_head_baseline: Optional[str],
     baseline_file_hashes: Dict[str, str],
-    partial_files: Dict[str, str],
+    partial_files: Dict[str, FileContent],
     partial_file_hashes: Dict[str, str],
     partial_diff_summary: str,
     source_final_message: str,
@@ -411,7 +412,7 @@ def compute_handoff_package_sha256(
         "source_checkpoint_id": str(source_checkpoint_id) if source_checkpoint_id else None,
         "git_head_baseline": str(git_head_baseline) if git_head_baseline else None,
         "baseline_file_hashes": {str(k): str(v) for k, v in sorted((baseline_file_hashes or {}).items())},
-        "partial_files": {str(k): str(v) for k, v in sorted((partial_files or {}).items())},
+        "partial_files": {str(k): v for k, v in sorted((partial_files or {}).items())},
         "partial_file_hashes": {str(k): str(v) for k, v in sorted((partial_file_hashes or {}).items())},
         "partial_diff_summary": str(partial_diff_summary or ""),
         "source_final_message": str(source_final_message or ""),
@@ -6113,7 +6114,13 @@ class ProjectStateStore:
                 f"HANDOFF_INTEGRITY_ERROR: handoff {decoded['handoff_id']!r} partial_files keys mismatch partial_file_hashes."
             )
         for rel, content in pfiles.items():
-            actual_sha = hashlib.sha256(str(content).encode("utf-8")).hexdigest()
+            try:
+                # Old handoff records contain plain strings and their original text hashes.
+                # New binary entries hash the decoded image bytes.
+                actual_sha = (hashlib.sha256(content.encode("utf-8")).hexdigest() if isinstance(content, str)
+                              else file_sha256(rel, content))
+            except ValueError as exc:
+                raise RuntimeError(f"HANDOFF_INTEGRITY_ERROR: handoff {decoded['handoff_id']!r}, file {rel!r}: {exc}") from exc
             if actual_sha != phashes.get(rel):
                 raise RuntimeError(
                     f"HANDOFF_INTEGRITY_ERROR: handoff {decoded['handoff_id']!r} file {rel!r} SHA-256 mismatch."
@@ -6163,7 +6170,7 @@ class ProjectStateStore:
         source_checkpoint_id: Optional[str] = None,
         git_head_baseline: Optional[str] = None,
         baseline_file_hashes: Optional[Dict[str, str]] = None,
-        partial_files: Optional[Dict[str, str]] = None,
+        partial_files: Optional[Dict[str, FileContent]] = None,
         partial_diff_summary: str = "",
         source_final_message: str = "",
         recent_events: Sequence[str] = (),
@@ -6175,8 +6182,9 @@ class ProjectStateStore:
         """Durably persists a sanitized cross-provider handoff package, superseding any prior PENDING handoff for this task."""
         handoff_id = f"hoff_{uuid.uuid4().hex[:12]}"
         now = utc_now_iso()
-        pfiles = {str(k): str(v) for k, v in sorted((partial_files or {}).items())}
-        phashes = {rel: hashlib.sha256(content.encode("utf-8")).hexdigest() for rel, content in pfiles.items()}
+        pfiles = {str(k): v for k, v in sorted((partial_files or {}).items())}
+        validate_image_budget(pfiles)
+        phashes = {rel: file_sha256(rel, content) for rel, content in pfiles.items()}
         bhashes = {str(k): str(v) for k, v in sorted((baseline_file_hashes or {}).items())}
         rev_events = [str(e) for e in (recent_events or [])]
         pkg_sha = compute_handoff_package_sha256(

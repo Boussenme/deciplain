@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Circle, ExternalLink, FolderOpen, LoaderCircle, SlidersHorizontal, Square } from 'lucide-react';
+import { AlertCircle, Check, Circle, ExternalLink, FolderOpen, LoaderCircle, SlidersHorizontal, Square } from 'lucide-react';
 import { orchestratorApi } from '../orchestratorApi';
 import type { BuildLive, BuildRun, BuildRunState } from '../orchestratorTypes';
 import { ARCHITECT } from '../roleNames';
@@ -77,6 +77,10 @@ function problemOf(state: BuildRunState): { text: string; actions: Action[] } | 
       return { text: `Your ${state.tool || 'coding tool'} limit is used up. Nothing is wrong and your work is safe: Deciplain goes on by itself${clockOf(state.next_try_at_epoch)}. To go on sooner, allow another coding tool for this project.`, actions: ['governance'] };
     case 'GAVE_UP':
       return { text: gaveUpText(state), actions: ['tasks', 'continue'] };
+    case 'QUALITY_INCOMPLETE':
+      return { text: 'The build is saved. The final review found issues that still need work. Write “finish this” to request another correction.', actions: [] };
+    case 'QUALITY_UNVERIFIED':
+      return { text: 'The build is saved. Deciplain could not verify the finished result. Write “finish this” to request another review.', actions: [] };
     case 'WAITING_INTERNET':
       return { text: 'There is no internet connection right now. Your work is safe, and you do not need to do anything: Deciplain goes on by itself when the internet is back.', actions: [] };
     case 'NOT_RUNNING':
@@ -237,8 +241,10 @@ export const BuildRunCard: React.FC<Props> = ({ run, messageId, busy, onOpenProj
     let timer = 0;
     let on = true;
     const tick = async () => {
+      let ended = false;
       try {
         const r = await orchestratorApi.getBuildRun(run.project_id, messageId);
+        ended = r.run.status === 'FINISHED';
         if (on) {
           setState(r.state);
           setNow(r.live ?? null);
@@ -246,7 +252,7 @@ export const BuildRunCard: React.FC<Props> = ({ run, messageId, busy, onOpenProj
       } catch {
         // a missed look is not news; the next one tells
       }
-      if (on) timer = window.setTimeout(() => void tick(), POLL_MS);
+      if (on && !ended) timer = window.setTimeout(() => void tick(), POLL_MS);
     };
     void tick();
     return () => {
@@ -347,17 +353,20 @@ export const BuildRunCard: React.FC<Props> = ({ run, messageId, busy, onOpenProj
   const problem = state ? problemOf(state) : null;
   const planned = (state?.total ?? 0) > 0;
   const finished = phase === 'FINISHED';
-  const step = finished ? 3 : planned ? 2 : 1;
-  const steps = ['Think it through', 'Make the task list', planned ? `Build and test (${state?.done} of ${state?.total})` : 'Build and test', 'Finished'];
+  const qualityIssue = phase === 'QUALITY_INCOMPLETE' || phase === 'QUALITY_UNVERIFIED';
+  const reviewing = phase === 'LAST_LOOK';
+  const step = finished || qualityIssue || reviewing ? 3 : planned ? 2 : 1;
+  const reviewLabel = finished ? 'Finished' : qualityIssue ? (phase === 'QUALITY_INCOMPLETE' ? 'Needs work' : 'Review unavailable') : 'Quality review';
+  const steps = ['Think it through', 'Make the task list', planned ? `Build and test (${state?.done} of ${state?.total})` : 'Build and test', reviewLabel];
   const tools = (run.tools ?? []).map((t) => TOOL_NAMES[t] ?? t);
   return (
     <div className="build-run" role="status" data-testid="build-run" data-phase={phase}>
       <ol className="build-run-steps">
         {steps.map((label, i) => {
-          const mark = i < step || finished ? 'done' : i === step && !problem ? 'now' : 'later';
+          const mark = i < step || finished ? 'done' : i === step && qualityIssue ? 'issue' : i === step && !problem ? 'now' : 'later';
           return (
             <li key={i} className={`is-${mark}`}>
-              {mark === 'done' ? <Check size={14} aria-hidden="true" /> : mark === 'now' ? <LoaderCircle size={14} className="build-run-spin" aria-hidden="true" /> : <Circle size={14} aria-hidden="true" />}
+              {mark === 'done' ? <Check size={14} aria-hidden="true" /> : mark === 'issue' ? <AlertCircle size={14} aria-hidden="true" /> : mark === 'now' ? <LoaderCircle size={14} className="build-run-spin" aria-hidden="true" /> : <Circle size={14} aria-hidden="true" />}
               <span>{label}</span>
             </li>
           );
@@ -390,7 +399,12 @@ export const BuildRunCard: React.FC<Props> = ({ run, messageId, busy, onOpenProj
       {problem && !stopping && (
         <>
           <p>{problem.text}</p>
-          <div className="build-run-actions">
+          {qualityIssue && !!state?.quality_findings?.length && (
+            <ul className="build-run-findings">
+              {state.quality_findings.map((finding, i) => <li key={i}>{finding}</li>)}
+            </ul>
+          )}
+          {problem.actions.length > 0 && <div className="build-run-actions">
             {problem.actions.map((a) => (
               <button
                 key={a}
@@ -402,7 +416,7 @@ export const BuildRunCard: React.FC<Props> = ({ run, messageId, busy, onOpenProj
                 {(a === 'continue' || a === 'now' || a === 'checked') && starting ? 'Starting…' : ACTION_LABEL[a]}
               </button>
             ))}
-          </div>
+          </div>}
         </>
       )}
       {run.status === 'STARTED' && (stopping || CAN_STOP.includes(phase)) && (

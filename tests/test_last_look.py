@@ -12,7 +12,7 @@ from unittest import mock
 
 from integration import free_photos, last_look
 from integration.antigravity_adapter import AntigravityAgentAdapter
-from integration.chat_build import closing_lines
+from integration.chat_build import closing_lines, completion_quality, describe_run
 from integration.claude_code_adapter import ClaudeCodeAgentAdapter
 from integration.external_agent_controller import ExternalAgentController, _put_page_pictures
 
@@ -152,6 +152,105 @@ class LastLookTests(unittest.TestCase):
             self.assertEqual(last_look.take(None, None, "p", None, message), {"status": "STARTED"})
         ask.assert_not_called()
         self.assertEqual(closing_lines({}), [])
+
+    def site_review(self, *, answer, previous=None, pages=None, repair_status="COMPLETED_VERIFIED"):
+        """Use a real static site with controlled independent-review results; never dispatch to providers."""
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        workspace = Path(td.name)
+        page = "<main><h1>Shirts</h1>" + "<p>Linen keeps you cool on hot days and dries fast after washing.</p>" * 4 + "</main>"
+        for name, body in (pages or {"index.html": page}).items():
+            (workspace / name).write_text(body, encoding="utf-8")
+        store = SimpleNamespace(get_project=lambda pid: {"workspace_path": str(workspace), "objective": "Create ShirtTalk"},
+                                get_active_global_rejection_hold=lambda pid: None, get_active_project_execution_policy=lambda pid: None,
+                                record_orchestrator_event=mock.Mock(), list_tasks=lambda pid: [])
+        backlog = mock.Mock()
+        backlog.get.return_value = {"status": repair_status}
+        backlog.enqueue.return_value = {"work_item": {"work_item_id": "repair"}}
+        message = {"metadata": {"build_run": {"status": "STARTED", **(previous or {})}}, "conversation_id": "c", "message_id": "m"}
+        with mock.patch("integration.last_look.run_tasks", return_value=[{"scope_paths": ["web/"]}]), \
+                mock.patch("integration.last_look.set_run") as save, mock.patch("integration.last_look.WorkBacklog", return_value=backlog), \
+                mock.patch("integration.last_look._ask", return_value=answer) as ask:
+            result = last_look.take(None, store, "p", SimpleNamespace(permitted_capabilities=()), message)
+        return result, save, ask, backlog
+
+    @staticmethod
+    def complete_review(**changes):
+        pictures = [".deciplain/desktop.png", ".deciplain/phone.png"]
+        return {"missing": [], "only_you": [], "points": 9.0, "scores": {"design": 9, "originality": 9, "craft": 9, "function": 9},
+                "captured_screenshots": pictures, "reviewed_screenshots": pictures, "workflow_checks": ["Open an article - index.html - link and content work"],
+                "tool": "antigravity", **changes}
+
+    def test_a_high_average_cannot_hide_a_failed_category_or_open_findings(self):
+        finding = {"title": "Funny shirt shows a blank tee", "what": "Use the actual printed shirt."}
+        answer = self.complete_review(missing=[finding], points=8.1, scores={"design": 7, "originality": 9, "craft": 8, "function": 9})
+        result, _, ask, backlog = self.site_review(answer=answer, previous={"look": {"rounds": 2, "points": 8.1, "found": [finding["title"]]}})
+        self.assertEqual(ask.call_count, 1)  # the earlier average must not skip this review
+        backlog.enqueue.assert_not_called()  # a repair would have no remaining independent review
+        self.assertEqual(result["look"]["state"], "INCOMPLETE")
+        self.assertIn(finding["title"], result["look"]["left"])
+        self.assertIn("Design rated 7/10 (requires 8)", result["look"]["left"])
+        self.assertEqual(completion_quality(result, {"phase": "FINISHED", "verified": True})["phase"], "QUALITY_INCOMPLETE")
+        # No explicit findings is still a failed category.
+        result, *_ = self.site_review(answer={**answer, "missing": []})
+        self.assertEqual(result["look"]["state"], "INCOMPLETE")
+
+    def test_a_repair_is_confirmed_again_before_a_successful_review(self):
+        finding = {"title": "Funny shirt shows a blank tee", "what": "Use a real printed shirt."}
+        result, saved, _, backlog = self.site_review(answer=self.complete_review(missing=[finding]))
+        self.assertIsNone(result)
+        self.assertIn(finding["title"], saved.call_args.kwargs["run"]["look"]["left"])
+        backlog.enqueue.assert_called_once()
+        pending = saved.call_args.kwargs["run"]
+        result, *_ = self.site_review(answer=self.complete_review(), previous=pending)
+        self.assertEqual((result["look"]["state"], result["look"]["left"]), ("DONE", []))
+        self.assertEqual(completion_quality(result, {"phase": "FINISHED", "verified": True})["phase"], "FINISHED")
+
+    def test_unavailable_review_or_inadequate_evidence_is_never_a_clean_pass(self):
+        for answer in (None, self.complete_review(scores=None), self.complete_review(captured_screenshots=[]),
+                       self.complete_review(reviewed_screenshots=[".deciplain/desktop.png"]), self.complete_review(workflow_checks=[])):
+            result, *_ = self.site_review(answer=answer)
+            self.assertEqual(result["look"]["state"], "NOT_POSSIBLE", answer)
+            self.assertEqual(completion_quality(result, {"phase": "FINISHED", "verified": True})["phase"], "QUALITY_UNVERIFIED")
+        result, _, _, backlog = self.site_review(answer=None, previous={"look": {"rounds": 2, "found": ["Photo missing"], "points": 8.1}})
+        self.assertIn("Photo missing", result["look"]["left"])
+        backlog.enqueue.assert_not_called()
+
+    def test_saved_history_reports_the_real_quality_state(self):
+        saved = {"status": "FINISHED", "look": {"rounds": 3, "state": "DONE", "points": 8.1, "found": ["Blank shirt"]},
+                 "final": {"phase": "FINISHED", "done": 4, "total": 4, "verified": True}}
+        state = describe_run(None, "p", saved)
+        self.assertEqual((state["phase"], state["verified"], state["done"]), ("QUALITY_INCOMPLETE", False, 4))
+        self.assertIn("Blank shirt", state["quality_findings"])
+        saved["look"]["found"] = []
+        self.assertEqual(describe_run(None, "p", saved)["phase"], "QUALITY_UNVERIFIED")
+        self.assertEqual(completion_quality({}, {"phase": "FINISHED", "verified": False})["phase"], "QUALITY_UNVERIFIED")
+
+    def test_broken_links_are_found_even_without_an_independent_review(self):
+        page = "<main><h1>Shirts</h1>" + "<p>Linen keeps you cool on hot days and dries fast after washing.</p>" * 4 + '<img src="missing.png"></main>'
+        result, saved, _, backlog = self.site_review(answer=None, pages={"index.html": page})
+        self.assertIsNone(result)
+        self.assertIn("Links or pictures lead nowhere", saved.call_args.kwargs["run"]["look"]["left"])
+        backlog.enqueue.assert_called_once()
+
+    def test_client_rendered_home_must_populate_its_root(self):
+        shell = '<html><body><div id="root"></div><script src="/app.js"></script></body></html>'
+        with tempfile.TemporaryDirectory() as td:
+            site = Path(td)
+            (site / "index.html").write_text(shell, encoding="utf-8")
+            with mock.patch("integration.web_build.rendered_home", return_value=shell):
+                self.assertEqual(last_look._empty_page(site, rendered=True)["title"], "The homepage stays empty in the browser")
+            with mock.patch("integration.web_build.rendered_home", return_value=shell.replace('<div id="root"></div>', '<div id="root"><h1>Shirts</h1></div>')):
+                self.assertIsNone(last_look._empty_page(site, rendered=True))
+
+    def test_an_email_template_is_not_a_missing_website(self):
+        self.assertFalse(last_look._site_task({"scope_paths": ["templates/message.html"]}))
+
+    def test_static_review_checks_all_sampled_pages_not_only_the_homepage(self):
+        page = "<main><h1>Shirts</h1>" + "<p>Linen keeps you cool on hot days and dries fast after washing.</p>" * 4 + "</main>"
+        result, *_ = self.site_review(answer=self.complete_review(), pages={"index.html": page, "article.html": page})
+        self.assertEqual(result["look"]["state"], "NOT_POSSIBLE")
+        self.assertIn("The actual desktop and phone screenshots were not all captured and reviewed.", result["look"]["evidence_gaps"])
 
 
 if __name__ == "__main__":

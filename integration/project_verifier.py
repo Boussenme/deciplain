@@ -32,6 +32,11 @@ import tempfile
 import uuid
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from integration.file_content import (
+    FileContent, IMAGE_LANGUAGE, file_bytes, file_sha256, regular_file_path,
+    validate_image_budget,
+)
+
 from integration.candidate_isolation import (
     CAPABILITIES,
     IsolationUnavailable,
@@ -296,7 +301,8 @@ def hash_workspace_tree_filtered(
     )
     hashes: Dict[str, str] = {}
     for rel_f, src_f in sorted(regular_files, key=lambda pair: pair[0]):
-        hashes[rel_f] = hashlib.sha256(src_f.read_bytes()).hexdigest()
+        with src_f.open("rb") as source:
+            hashes[rel_f] = hashlib.file_digest(source, "sha256").hexdigest()
     return hashes
 
 
@@ -455,7 +461,7 @@ DEFAULT_SECURITY_FORBIDDEN_PATTERNS: Tuple[Tuple[str, str], ...] = (
 )
 
 _FILE_BLOCK_RE = re.compile(
-    r"^###\s+FILE:\s*(?P<path>[^\n\r]+?)\s*\r?\n(?P<fence>`{3,})[a-zA-Z0-9_-]*\r?\n(?P<body>.*?)\r?\n(?P=fence)(?!`)",
+    r"^###\s+FILE:\s*(?P<path>[^\n\r]+?)\s*\r?\n(?P<fence>`{3,})(?P<language>[a-zA-Z0-9_-]*)\r?\n(?P<body>.*?)\r?\n(?P=fence)(?!`)",
     re.MULTILINE | re.DOTALL,
 )
 
@@ -697,7 +703,7 @@ class ProjectVerificationContract:
 class ProjectVerificationResult:
     passed: bool
     apply_status: str
-    extracted_files: Dict[str, str]
+    extracted_files: Dict[str, FileContent]
     test_passed_count: int
     test_total_count: int
     regression_count: int
@@ -746,9 +752,9 @@ def extract_untrusted_file_blocks(
     contract: ProjectVerificationContract,
     *,
     task_scope_paths: Optional[Sequence[str]] = None,
-) -> Tuple[Dict[str, str], List[str]]:
+) -> Tuple[Dict[str, FileContent], List[str]]:
     """Extracts ### FILE: blocks from untrusted model output and checks scope/security."""
-    extracted: Dict[str, str] = {}
+    extracted: Dict[str, FileContent] = {}
     errors: List[str] = []
 
     for m in _FILE_BLOCK_RE.finditer(model_output or ""):
@@ -758,10 +764,32 @@ def extract_untrusted_file_blocks(
         if not ok:
             errors.append(f"SCOPE_VIOLATION:{reason}")
             continue
+        if m.group("language") == IMAGE_LANGUAGE:
+            try:
+                content = json.loads(body)
+                if not isinstance(content, dict):
+                    raise ValueError(f"INVALID_BINARY_CONTENT:{rel}")
+                file_bytes(rel, content)
+            except ValueError as exc:
+                errors.append(f"BINARY_ARTIFACT_REJECTED:{rel}:{exc}")
+                continue
+            extracted[rel] = content
+            continue
         if "..." in body and ("# ..." in body or "... existing code" in body.lower()):
             errors.append(f"PLACEHOLDER_REJECTED:ellipsis placeholder in {rel}")
             continue
-        extracted[rel] = body + ("\n" if not body.endswith("\n") else "")
+        content = body + ("\n" if not body.endswith("\n") else "")
+        try:
+            file_bytes(rel, content)
+        except ValueError as exc:
+            errors.append(str(exc))
+            continue
+        extracted[rel] = content
+
+    try:
+        validate_image_budget(extracted)
+    except ValueError as exc:
+        errors.append(str(exc))
 
     if not extracted and not errors:
         errors.append("NO_VALID_FILE_BLOCKS_FOUND")
@@ -822,27 +850,15 @@ def compute_text_sha256(text: str) -> str:
     return hashlib.sha256((text or "").encode("utf-8")).hexdigest()
 
 
-def compute_extracted_file_hashes(extracted_files: Dict[str, str]) -> Dict[str, str]:
-    return {rel: compute_text_sha256(content) for rel, content in sorted(extracted_files.items())}
+def compute_extracted_file_hashes(extracted_files: Dict[str, FileContent]) -> Dict[str, str]:
+    return {rel: file_sha256(rel, content) for rel, content in sorted(extracted_files.items())}
 
 
-def _read_exact_text(path: Path) -> str:
-    """A file's text exactly as stored: no line-ending translation, so hashes, backups and restores are byte-exact."""
-    with open(path, "r", encoding="utf-8", newline="") as fh:
-        return fh.read()
-
-
-def _write_exact_text(path: Path, content: str) -> None:
-    """Writes `content` exactly: Windows' text mode would otherwise turn every \n into \r\n."""
-    with open(path, "w", encoding="utf-8", newline="") as fh:
-        fh.write(content)
-
-
-def _atomic_write_text(dest: Path, content: str) -> None:
+def _atomic_write_bytes(dest: Path, content: bytes) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = dest.parent / f".tmp_promote_{dest.name}_{uuid.uuid4().hex[:8]}"
     try:
-        with open(tmp_path, "w", encoding="utf-8", newline="") as fh:
+        with open(tmp_path, "xb") as fh:
             fh.write(content)
             fh.flush()
             os.fsync(fh.fileno())
@@ -869,20 +885,22 @@ def rollback_promoted_files(
     """
     restored: List[str] = []
     for rel, entry in sorted(file_manifest.items()):
-        dest = workspace_dir / rel
+        dest = regular_file_path(workspace_dir, rel)
         if entry.get("existed_before"):
             bpath = Path(entry["backup_path"])
             if not bpath.exists():
                 raise RuntimeError(
                     f"PROMOTION_ROLLBACK_FAILED: durable backup missing for {rel!r} at {bpath}"
                 )
-            content = _read_exact_text(bpath)
+            if bpath.is_symlink() or not bpath.is_file():
+                raise RuntimeError(f"PROMOTION_ROLLBACK_FAILED: unsafe backup path for {rel!r}")
+            content = bpath.read_bytes()
             exp_sha = entry.get("backup_sha256")
-            if exp_sha and compute_text_sha256(content) != exp_sha:
+            if exp_sha and hashlib.sha256(content).hexdigest() != exp_sha:
                 raise RuntimeError(
                     f"PROMOTION_ROLLBACK_FAILED: backup SHA-256 mismatch for {rel!r}"
                 )
-            _atomic_write_text(dest, content)
+            _atomic_write_bytes(dest, content)
             restored.append(rel)
         else:
             if dest.exists():
@@ -899,11 +917,15 @@ def verify_workspace_matches_manifest(
     """Checks whether every promoted file on disk matches its expected post-promotion SHA-256."""
     mismatches: List[str] = []
     for rel, entry in sorted(file_manifest.items()):
-        dest = workspace_dir / rel
+        try:
+            dest = regular_file_path(workspace_dir, rel)
+        except PermissionError:
+            mismatches.append(f"UNSAFE:{rel}")
+            continue
         if not dest.exists():
             mismatches.append(f"MISSING:{rel}")
             continue
-        got_sha = compute_text_sha256(_read_exact_text(dest))
+        got_sha = hashlib.sha256(dest.read_bytes()).hexdigest()
         exp_sha = entry.get("new_sha256")
         if got_sha != exp_sha:
             mismatches.append(f"HASH_MISMATCH:{rel}:expected={exp_sha}:got={got_sha}")
@@ -984,6 +1006,13 @@ class IsolatedProjectVerifier:
         # Static security scan on proposed untrusted code BEFORE executing inside sandbox
         sec_violations: List[str] = []
         for rel, content in extracted.items():
+            try:
+                regular_file_path(workspace_dir, rel)
+            except PermissionError as exc:
+                sec_violations.append(str(exc))
+                continue
+            if not isinstance(content, str):
+                continue  # already checked as a bounded, integrity-verified raster image during extraction
             # Words such as "exec(" are ordinary JavaScript. A web project only ever runs in the sandbox without a network.
             in_web_project = web_build.PACKAGES in contract.permitted_capabilities and rel.startswith(f"{web_build.WEB_DIR}/") and not is_python_file(rel, content)
             for pat, reason in () if in_web_project else contract.security_forbidden_patterns:
@@ -1051,9 +1080,9 @@ class IsolatedProjectVerifier:
                 exclude_paths=contract.exclude_paths,
             )
             for rel, content in extracted.items():
-                dest = iso_repo / rel
+                dest = regular_file_path(iso_repo, rel)
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                _write_exact_text(dest, content)
+                dest.write_bytes(file_bytes(rel, content))
 
             total_passed = 0
             total_tests = 0
@@ -1165,7 +1194,7 @@ class IsolatedProjectVerifier:
     def build_promotion_manifest_and_backups(
         workspace_dir: Path,
         contract: ProjectVerificationContract,
-        extracted_files: Dict[str, str],
+        extracted_files: Dict[str, FileContent],
         backup_dir: Path,
         *,
         task_scope_paths: Optional[Sequence[str]] = None,
@@ -1174,26 +1203,27 @@ class IsolatedProjectVerifier:
         """Validates all target files and writes durable fsynced backups before any replacement."""
         backup_dir.mkdir(parents=True, exist_ok=True)
         manifest: Dict[str, Dict[str, Any]] = {}
+        validate_image_budget(extracted_files)
         for idx, (rel, content) in enumerate(sorted(extracted_files.items())):
             ok, reason = contract.path_is_permitted(rel, task_scope_paths=task_scope_paths)
             if not ok:
                 raise RuntimeError(f"Refused promoting unauthorized file: {reason}")
-            new_sha = compute_text_sha256(content)
+            new_sha = file_sha256(rel, content)
             if expected_file_hashes is not None:
                 exp = expected_file_hashes.get(rel)
                 if exp != new_sha:
                     raise RuntimeError(
                         f"ARTIFACT_HASH_MISMATCH during promotion of {rel!r}: expected={exp}, got={new_sha}"
                     )
-            dest = workspace_dir / rel
+            dest = regular_file_path(workspace_dir, rel)
             existed = dest.exists()
             backup_path_str: Optional[str] = None
             backup_sha: Optional[str] = None
             if existed:
-                orig_content = _read_exact_text(dest)
-                backup_sha = compute_text_sha256(orig_content)
+                orig_content = dest.read_bytes()
+                backup_sha = hashlib.sha256(orig_content).hexdigest()
                 bpath = backup_dir / f"bak_{idx:03d}_{dest.name}.bak"
-                _atomic_write_text(bpath, orig_content)
+                _atomic_write_bytes(bpath, orig_content)
                 backup_path_str = str(bpath)
             manifest[rel] = {
                 "new_sha256": new_sha,
@@ -1208,7 +1238,7 @@ class IsolatedProjectVerifier:
     def promote_verified_files(
         workspace_dir: Path,
         contract: ProjectVerificationContract,
-        extracted_files: Dict[str, str],
+        extracted_files: Dict[str, FileContent],
         *,
         task_scope_paths: Optional[Sequence[str]] = None,
         expected_file_hashes: Optional[Dict[str, str]] = None,
@@ -1228,26 +1258,28 @@ class IsolatedProjectVerifier:
            completes deterministically.
         """
         # Phase 1: Validate every file path and hash before touching the workspace
-        validated: List[Tuple[str, Path, str]] = []
-        in_memory_preimages: Dict[str, Tuple[bool, Optional[str]]] = {}
+        validate_image_budget(extracted_files)
+        validated: List[Tuple[str, Path, bytes]] = []
+        in_memory_preimages: Dict[str, Tuple[bool, Optional[bytes]]] = {}
         for rel, content in sorted(extracted_files.items()):
             ok, reason = contract.path_is_permitted(rel, task_scope_paths=task_scope_paths)
             if not ok:
                 raise RuntimeError(f"Refused promoting unauthorized file: {reason}")
+            data = file_bytes(rel, content)
             if expected_file_hashes is not None:
                 exp = expected_file_hashes.get(rel)
-                got = compute_text_sha256(content)
+                got = hashlib.sha256(data).hexdigest()
                 if exp != got:
                     raise RuntimeError(
                         f"ARTIFACT_HASH_MISMATCH during promotion of {rel!r}: expected={exp}, got={got}"
                     )
-            dest = workspace_dir / rel
+            dest = regular_file_path(workspace_dir, rel)
             if backup_manifest is None:
                 if dest.exists():
-                    in_memory_preimages[rel] = (True, _read_exact_text(dest))
+                    in_memory_preimages[rel] = (True, dest.read_bytes())
                 else:
                     in_memory_preimages[rel] = (False, None)
-            validated.append((rel, dest, content))
+            validated.append((rel, dest, data))
 
         # Phase 2: Stage temp files with fsync before ANY os.replace()
         staged_pairs: List[Tuple[str, Path, Path]] = []
@@ -1256,7 +1288,7 @@ class IsolatedProjectVerifier:
             for rel, dest, content in validated:
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 tmp_path = dest.parent / f".tmp_promote_{dest.name}_{uuid.uuid4().hex[:8]}"
-                with open(tmp_path, "w", encoding="utf-8", newline="") as fh:  # byte-exact: no \r\n on Windows
+                with open(tmp_path, "xb") as fh:
                     fh.write(content)
                     fh.flush()
                     os.fsync(fh.fileno())
@@ -1264,6 +1296,7 @@ class IsolatedProjectVerifier:
 
             touched_dirs = set()
             for idx, (rel, tmp_path, dest) in enumerate(staged_pairs):
+                regular_file_path(workspace_dir, rel)
                 os.replace(tmp_path, dest)
                 replaced_rels.append(rel)
                 touched_dirs.add(dest.parent)
@@ -1287,10 +1320,10 @@ class IsolatedProjectVerifier:
                     rollback_promoted_files(workspace_dir, subset)
                 else:
                     for rel in replaced_rels:
-                        existed, orig_text = in_memory_preimages[rel]
-                        dest = workspace_dir / rel
-                        if existed and orig_text is not None:
-                            _atomic_write_text(dest, orig_text)
+                        existed, original = in_memory_preimages[rel]
+                        dest = regular_file_path(workspace_dir, rel)
+                        if existed and original is not None:
+                            _atomic_write_bytes(dest, original)
                         elif not existed and dest.exists():
                             dest.unlink()
             raise

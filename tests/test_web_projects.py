@@ -178,8 +178,10 @@ class ForTheCodingTool(Folder):
 
 
 class LookedUpBeforeThePlan(Folder):
-    def ask(self, *, packages=True, usable=True, found="Use Next.js.", more=(), silent=(), by=None):
-        asked, events, by = [], [], [] if by is None else by
+    NOTES = "Use Next.js. Official documentation: https://nextjs.org/docs."
+
+    def ask(self, *, packages=True, network=True, usable=True, found=NOTES, more=(), silent=(), by=None, events=None):
+        asked, events, by = [], [] if events is None else events, [] if by is None else by
 
         def search(question, tool="claude_code", model=None):
             asked.append(question)
@@ -192,32 +194,41 @@ class LookedUpBeforeThePlan(Folder):
 
         eng = SimpleNamespace(external_agent_controller=SimpleNamespace(search_the_web=search),
                               store=SimpleNamespace(record_orchestrator_event=lambda **k: events.append(k)))
-        contract = SimpleNamespace(permitted_capabilities=("network", "packages") if packages else ())
+        contract = SimpleNamespace(permitted_capabilities=tuple(cap for cap, enabled in (("network", network), ("packages", packages)) if enabled))
         tools = [{"tool": "claude_code", "usable_now": usable, "models": ["opus", "sonnet"]}, *more]
         return LunaSolWorkflowEngine._look_things_up_before_planning(eng, "p", contract, self.ws, "a shirt blog", tools), asked
 
     def test_antigravity_searches_first_and_claude_code_when_it_finds_nothing(self):
         other = {"tool": "antigravity", "usable_now": True, "models": ["gemini-4-carbon-low", "gemini-4-neon-high", "gemini-4-neon-low"]}
         by = []
-        self.assertEqual(self.ask(more=[other], by=by)[0], "Use Next.js.")
+        self.assertEqual(self.ask(more=[other], by=by)[0]["notes"], self.NOTES)
         self.assertEqual(by, [("antigravity", "gemini-4-neon-low")])
         by.clear()
-        self.assertEqual(self.ask(more=[other], silent=("antigravity",), by=by)[0], "Use Next.js.")
+        self.assertEqual(self.ask(more=[other], silent=("antigravity",), by=by)[0]["notes"], self.NOTES)
         self.assertEqual([t for t, _m in by], ["antigravity", "claude_code"])
         by.clear()
         self.ask(more=[{**other, "share_of_limit_left": {"gemini-4-neon-low": 0.0}}], by=by)
         self.assertEqual(by[0], ("antigravity", None))
 
     def test_only_with_the_permission_and_for_a_new_project(self):
-        found, asked = self.ask()
-        self.assertEqual(found, "Use Next.js.")
+        events = []
+        found, asked = self.ask(events=events)
+        self.assertEqual(found["status"], "REPORTED")
+        self.assertEqual(found["source_urls"], ["https://nextjs.org/docs"])
+        self.assertEqual(found["tool"], "claude_code")
+        self.assertEqual(events[0]["payload"]["source_urls"], found["source_urls"])
         self.assertIn("a shirt blog", asked[0])
         self.assertIn("claude_code: opus, sonnet", asked[0])
-        self.assertEqual(self.ask(packages=False), ("", []))
-        self.assertEqual(self.ask(usable=False), ("", []))
-        self.assertEqual(self.ask(found=RuntimeError("no"))[0], "")
+        for kwargs in ({"packages": False}, {"network": False}, {"usable": False}):
+            result, asked = self.ask(**kwargs)
+            self.assertEqual(result["status"], "UNAVAILABLE")
+            self.assertEqual(asked, [])
+        self.assertEqual(self.ask(found=RuntimeError("no"))[0]["status"], "UNAVAILABLE")
+        self.assertEqual(self.ask(found="Use a blog framework. No citations.")[0]["status"], "UNAVAILABLE")
         self.package()
-        self.assertEqual(self.ask(), ("", []))
+        result, asked = self.ask()
+        self.assertEqual(result["status"], "EXISTING_PROJECT")
+        self.assertEqual(asked, [])
 
 
 if __name__ == "__main__":

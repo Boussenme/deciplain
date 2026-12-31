@@ -13,6 +13,7 @@ import json
 import re
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from integration.file_content import FileContent, file_bytes, regular_file_path
 
 MODE = "HEAD_START"  # how such a run is marked in the project's records
 FOLDER = "head_start"
@@ -50,7 +51,7 @@ def _place(state_dir: Path, task_id: str) -> Path:
     return Path(state_dir) / FOLDER / f"{re.sub(r'[^A-Za-z0-9_-]', '_', task_id)}.json"
 
 
-def keep(state_dir: Path, task: Mapping[str, Any], files: Mapping[str, str], *, finished: bool, run_id: str, began_with: Mapping[str, str] = {}) -> None:
+def keep(state_dir: Path, task: Mapping[str, Any], files: Mapping[str, FileContent], *, finished: bool, run_id: str, began_with: Mapping[str, str] = {}) -> None:
     """Written down, so that turning the computer off loses nothing. `began_with`: the hashes of the project's files when it began."""
     at = _place(state_dir, task["task_id"])
     at.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -76,23 +77,24 @@ def forget(state_dir: Path, task_id: str) -> None:
     _place(state_dir, task_id).unlink(missing_ok=True)
 
 
-def beside_the_site(files: Mapping[str, str], workspace: Path, began_with: Mapping[str, str] = {}) -> Tuple[Dict[str, str], List[str]]:
+def beside_the_site(files: Mapping[str, FileContent], workspace: Path, began_with: Mapping[str, str] = {}) -> Tuple[Dict[str, FileContent], List[str]]:
     """(what can be laid beside the finished site, what the other tool has made or changed in its own way)."""
-    mine: Dict[str, str] = {}
+    mine: Dict[str, FileContent] = {}
     theirs: List[str] = []
     for rel, text in sorted(files.items()):
-        at = Path(workspace) / rel
         try:
-            if not at.exists() or at.read_bytes() == text.encode("utf-8") or hashlib.sha256(at.read_bytes()).hexdigest() == began_with.get(rel):
+            at = regular_file_path(workspace, rel)
+            data = file_bytes(rel, text)
+            if not at.exists() or at.read_bytes() == data or hashlib.sha256(at.read_bytes()).hexdigest() == began_with.get(rel):
                 mine[rel] = text
                 continue
-        except OSError:
+        except (OSError, ValueError):
             pass
         theirs.append(rel)
     return mine, theirs
 
 
-def left_in(staging: Path, workspace: Path, *, scope: Sequence[str], contract: Any, git_head: Optional[str]) -> Dict[str, str]:
+def left_in(staging: Path, workspace: Path, *, scope: Sequence[str], contract: Any, git_head: Optional[str]) -> Dict[str, FileContent]:
     """The files of a head start that was cut off with the computer: read from its copy, with the same checks as every run."""
     from integration.external_agent_controller import _hash_workspace_tree, collect_and_validate_staging_modifications
 

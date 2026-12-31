@@ -225,7 +225,8 @@ export interface BuildRun {
 export interface BuildRunState {
   phase:
     | 'PLANNING' | 'WAITING_TURN' | 'BUILDING' | 'LAST_LOOK' | 'NEEDS_ANSWER' | 'FINISHED' | 'PLAN_FAILED' | 'COST_UNKNOWN' | 'GAVE_UP' | 'NO_MODEL' | 'NOT_RUNNING'
-    | 'WAITING_PROVIDER' | 'WAITING_LIMIT' | 'WAITING_INTERNET' | 'PAUSED' | 'STOPPED' | 'ON_HOLD' | 'WITHDRAWN';
+    | 'WAITING_PROVIDER' | 'WAITING_LIMIT' | 'WAITING_INTERNET' | 'PAUSED' | 'STOPPED' | 'ON_HOLD' | 'WITHDRAWN'
+    | 'QUALITY_INCOMPLETE' | 'QUALITY_UNVERIFIED';
   /** WAITING_PROVIDER: when Deciplain asks the provider again by itself (seconds since 1970). */
   next_try_at_epoch?: number;
   /** WAITING_LIMIT: the coding tool whose limit is used up until `next_try_at_epoch`. */
@@ -235,6 +236,7 @@ export interface BuildRunState {
   /** level, level_reason, model, tool: only where the Architect or the work level chose the AI model. */
   tasks: { task_id: string; title: string; status: string; level?: 'easy' | 'normal' | 'design' | 'hard'; level_reason?: string | null; model?: string | null; tool?: string | null }[];
   verified?: boolean;
+  quality_findings?: string[];
   /** Why the work gave up, when the records say it. `reason_text`: the Architect's own words. OWN_ERROR: NOT_RUNNING after a fault in Deciplain itself. */
   reason?: 'CHECKS' | 'ANSWER_UNREADABLE' | 'REFUSED' | 'OWN_ERROR';
   reason_text?: string;

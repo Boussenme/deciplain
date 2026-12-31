@@ -514,23 +514,43 @@ class ChatToFinishedTests(unittest.TestCase):
         seen = self.answers_of_the_last_look(None)
         cid = self.chat("mine")
         self.say("mine", cid, ASK)
-        self.work("mine")
+        with mock.patch("integration.last_look.has_coding_tools", return_value=False):
+            self.work("mine")
         self.assertEqual(len(seen), 1)
-        self.assertIn("**Built, but nobody has checked the whole result.**", self.store("mine").list_conversation_messages(cid)[-1]["content_text"])
+        self.assertIn("**Built, but verification is incomplete.**", self.store("mine").list_conversation_messages(cid)[-1]["content_text"])
+
+    def test_saved_completion_findings_appear_in_chat_and_status(self):
+        cid = self.chat("mine")
+        mid = self.say("mine", cid, ASK)["reply_message"]["message_id"]
+        store = self.store("mine")
+        run = store.get_conversation_message(mid)["metadata"]["build_run"]
+        historical = {**run, "status": "FINISHED", "look": {"state": "DONE", "points": 8.1, "left": ["The shirt is blank"]},
+                      "final": {"phase": "FINISHED", "verified": True, "done": 4, "total": 4, "tasks": []}}
+        store.update_conversation_message(mid, metadata_update={"build_run": historical})
+        result = self.client.get(f"/api/orchestrator/projects/mine/conversations/{cid}/messages", headers=self.headers)
+        message = next(message for message in result.json()["messages"] if message["message_id"] == mid)
+        final = message["metadata"]["build_run"]["final"]
+        self.assertEqual(self.state("mine", mid), final)
+        self.assertEqual((final["phase"], final["verified"]), ("QUALITY_INCOMPLETE", False))
+        self.assertIn("The shirt is blank", final["quality_findings"])
+        self.assertEqual(store.get_conversation_message(mid)["metadata"]["build_run"], historical)
 
     def test_an_empty_website_is_never_finished_also_when_no_tool_can_look(self):
         self.answers_of_the_last_look(None, None, None)
         point = {"title": "The website is still an empty page", "what": "The first page only shows: \"Content will follow\"."}
         cid = self.chat("mine")
-        self.say("mine", cid, ASK)
-        with mock.patch("integration.last_look.empty_first_page", return_value=point), mock.patch("integration.last_look.PAUSES_SECONDS", ()):
+        mid = self.say("mine", cid, ASK)["reply_message"]["message_id"]
+        workspace = Path(self.rt.registry.resolve_project("mine").workspace_path)
+        (workspace / "index.html").write_text("<h1>Content will follow</h1>", encoding="utf-8")
+        with mock.patch("integration.last_look.PAUSES_SECONDS", ()):
             self.work("mine", 30)
         items = WorkBacklog(self.store("mine")).list("mine")
         self.assertEqual(len(items), 2)  # twice it was ordered to build the pages
-        self.assertIn("The website is still an empty page", items[0]["objective_text"])
+        self.assertIn(point["title"], items[0]["objective_text"])
         said = self.store("mine").list_conversation_messages(cid)[-1]["content_text"]
         self.assertIn("**Built, but not everything is right yet.**", said)
         self.assertIn("- The website is still an empty page", said)
+        self.assertEqual(self.state("mine", mid)["phase"], "QUALITY_INCOMPLETE")
 
     def test_what_a_later_review_finds_belongs_to_the_same_run(self):
         from integration.joint_review import PROVENANCE, order_corrections
@@ -560,16 +580,21 @@ class ChatToFinishedTests(unittest.TestCase):
         def breaks():
             raise RuntimeError("x")
 
-        for answers, looks, said in (((point, point), 2, "It found 2 things to finish"), ((None,), 1, "**Built, but nobody has checked the whole result.**"), ((breaks,), 1, "no coding tool could compare the result")):
+        for answers, looks, phase, said in (
+            ((point, point), 2, "QUALITY_INCOMPLETE", "- Broken menu"),
+            ((None,), 1, "QUALITY_UNVERIFIED", "No coding tool could complete the independent review."),
+            ((breaks,), 1, "QUALITY_UNVERIFIED", "The independent review could not be completed."),
+        ):
             with self.subTest(said), mock.patch("integration.last_look.PAUSES_SECONDS", ()):
                 seen = self.answers_of_the_last_look(*answers)
                 pid = f"p{looks}{len(said)}"
                 self.rt.registry.create_isolated_workspace(project_id=pid, label=pid)
                 cid = self.chat(pid)
-                self.say(pid, cid, ASK)
+                mid = self.say(pid, cid, ASK)["reply_message"]["message_id"]
                 self.work(pid, 30)
                 self.assertEqual(len(seen), looks)
                 self.assertIn(said, self.store(pid).list_conversation_messages(cid)[-1]["content_text"])
+                self.assertEqual(self.state(pid, mid)["phase"], phase)
                 self.assertEqual(self.store(pid).get_project(pid)["status"], "COMPLETED_VERIFIED")
 
     def test_points_that_cannot_be_planned_are_said_and_the_project_is_finished(self):

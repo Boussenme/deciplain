@@ -45,6 +45,10 @@ def lay_out(folder: Path, spec: Any, *, web: bool, room: bool, page_pictures: Ca
             table = folder / FOLDER
             out["photo_sheets"] = each(f"{FOLDER}/photos/", lambda: free_photos.sheets(folder, table / "photos"))
             out["example_pictures"] = each(EXAMPLES, lambda: example_sites.pictures(spec.compare_with, table / "examples"))
+            out["photo_delivery"] = tuple(
+                f"{row['subject']}: " + (", ".join(row["files"]) if row["files"] else "no matching file delivered")
+                for row in free_photos.delivery(folder, spec.description)
+            )
     out.update(skill_library.for_spec(spec, folder, files))
     return out
 
@@ -60,6 +64,10 @@ def in_words(spec: Any) -> List[str]:
                      "overviews, use the good ones large, and leave out every picture that does not fit what stands beside it. Write their names in full in the code. "
                      f"{free_photos.LIST} there says what each one shows and how it was made: name the makers of photos on a credits page, and say there openly when pictures "
                      "are made with AI. A made picture shows an example, never a certain product that is for sale.")
+    if spec.photo_delivery:
+        lines.append(f"- Requested asset delivery in {free_photos.FOLDER}/: {'; '.join(spec.photo_delivery)}. These are available candidates, "
+                     "not evidence that their subjects or wording are correct. Inspect the actual pictures before using them. If a required picture is absent or "
+                     "wrong, state which one is missing in your result; never claim an unrelated or blank picture satisfies the request.")
     if spec.workshop:
         lines.append("- You have a workshop of your own: the tool `run` executes a command on this project (build, tests, scripts, starting it and trying it out). It is a closed room without "
                      f"internet; packages you write into package.json are installed by themselves. Work there as you would in your own terminal, for as long as it helps: you have {workshop.WORK_MINUTES} "

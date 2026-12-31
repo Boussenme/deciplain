@@ -13,6 +13,7 @@ import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from integration.executor_routing import work_level_of
+from integration.file_content import FileContent
 
 MAX_WAITING = 2
 MAX_FILES, MAX_CHARS = 8, 40_000
@@ -45,10 +46,11 @@ def waiting(store: Any, project_id: str) -> List[Dict[str, Any]]:
             if (t := tasks.get(w["task_id"])) is not None and t["status"] == "COMPLETED" and t.get("latest_artifact_id") == w["artifact_id"]]
 
 
-def may_wait(store: Any, project_id: str, task: Mapping[str, Any], *, files: Mapping[str, str], ver_res: Any, artifact_id: str) -> bool:
+def may_wait(store: Any, project_id: str, task: Mapping[str, Any], *, files: Mapping[str, FileContent], ver_res: Any, artifact_id: str) -> bool:
     if not ver_res.passed or not ver_res.test_total_count or task.get("requires_human_approval") or int(task.get("correction_count") or 0):
         return False
-    if work_level_of(task)[0] not in ("easy", "normal") or len(files) > MAX_FILES or sum(map(len, files.values())) > MAX_CHARS:
+    if (work_level_of(task)[0] not in ("easy", "normal") or len(files) > MAX_FILES
+            or any(not isinstance(content, str) for content in files.values()) or sum(map(len, files.values())) > MAX_CHARS):
         return False
     if store.last_review_of(project_id, artifact_id) is not None:
         return False
@@ -56,7 +58,7 @@ def may_wait(store: Any, project_id: str, task: Mapping[str, Any], *, files: Map
     return bool(later) and len(waiting(store, project_id)) < MAX_WAITING
 
 
-def finished_work(text: str, files: Mapping[str, str]) -> Any:
+def finished_work(text: str, files: Mapping[str, FileContent]) -> Any:
     """The coding tool's result as the report needs it, from the saved artifact."""
     note = re.search(r"^# summary: (.*?)(?=^### FILE: )", text, re.MULTILINE | re.DOTALL)
     return SimpleNamespace(proposed_files=dict(files), final_message=note.group(1).strip() if note else "")

@@ -132,6 +132,41 @@ class Photos(unittest.TestCase):
             self.assertEqual(free_photos.bring(Path(td), self.PLAN, get=self.answer), 0)
             self.assertEqual([p.name for p in mine.iterdir()], ["me.jpg"])
 
+    def test_old_image_library_does_not_hide_missing_new_assets(self):
+        with tempfile.TemporaryDirectory() as td:
+            project = Path(td)
+            plan = "Photos: " + "; ".join(f"shirt {n} (studio photo)" for n in range(6))
+            maker = lambda briefs, _style: {name: JPG for name in briefs}
+            self.assertEqual(free_photos.bring(project, plan, get=self.answer, make={"Codex": maker}), 6)
+            missing = "Photos: sewing machine (old)"
+            self.assertEqual(free_photos.bring(project, missing, get=self.answer), 4)
+            self.assertTrue(free_photos.delivery(project, missing)[0]["files"])
+
+    def test_slogan_request_reports_missing_until_actual_file_is_delivered(self):
+        plan = "Photos: slogan shirt (navy tee with lettering reading 'I IRONED THIS ONCE')"
+        with tempfile.TemporaryDirectory() as td:
+            project = Path(td)
+            get = mock.Mock(side_effect=AssertionError("A stock search cannot supply exact lettering"))
+            self.assertEqual(free_photos.bring(project, plan, get=get), 0)
+            self.assertEqual(free_photos.delivery(project, plan)[0]["files"], [])
+            maker = lambda briefs, _style: {name: JPG for name in briefs}
+            self.assertEqual(free_photos.bring(project, plan, get=get, make={"Codex": maker}), 1)
+            files = free_photos.delivery(project, plan)[0]["files"]
+            self.assertEqual(files, ["slogan-shirt.jpg"])
+            (project / free_photos.FOLDER / files[0]).unlink()
+            self.assertEqual(free_photos.delivery(project, plan)[0]["files"], [])
+            self.assertEqual(free_photos.bring(project, plan, get=get, make={"Codex": maker}), 1)
+            self.assertEqual(free_photos.delivery(project, plan)[0]["files"], files)
+            get.assert_not_called()
+
+    def test_asset_delivery_respects_the_assigned_write_scope(self):
+        with tempfile.TemporaryDirectory() as td:
+            maker = mock.Mock(return_value={"shirt": JPG})
+            get = mock.Mock(side_effect=AssertionError("Network access outside the task scope"))
+            self.assertEqual(free_photos.bring(Path(td), "Photos: shirt", get=get, make={"Codex": maker}, permit=lambda _: False), 0)
+            maker.assert_not_called()
+            get.assert_not_called()
+
     def test_nothing_that_is_not_a_picture_and_no_other_address(self):
         with tempfile.TemporaryDirectory() as td:
             self.assertEqual(free_photos.bring(Path(td), self.PLAN, get=lambda u: self.answer(u) if "wordpress.org" in u else b"<html>"), 0)
@@ -185,7 +220,7 @@ class MadePictures(unittest.TestCase):
                 asked.append(asks)
                 for d in (mine, other):
                     d.mkdir(parents=True, exist_ok=True)
-                (mine / "blue_shirt_1798571738973.jpg").write_bytes(JPG * 20)
+                (mine / "blue_shirt_raw_v2_1798571738973.jpg").write_bytes(JPG * 20)
                 (mine / "not_asked_1798571738973.jpg").write_bytes(JPG * 20)
                 (other / "p_1_1798571738973.jpg").write_bytes(JPG * 20)
                 (mine / "p_2_1798571738973.jpg").symlink_to("/etc/passwd")
@@ -200,6 +235,7 @@ class MadePictures(unittest.TestCase):
             self.assertEqual(set(got), {"blue-shirt"})
             self.assertEqual(len(asked), 1)  # the second half is not asked when the limit is used up
             self.assertIn("blue_shirt: a blue shirt", asked[0])
+            self.assertIn("reproduce that exact wording", asked[0])
             self.assertNotIn("bad name", asked[0])
 
     def test_codex_makes_one_picture_in_each_run_and_a_used_up_limit_ends_it(self):
@@ -228,6 +264,7 @@ class MadePictures(unittest.TestCase):
             got = c.make_pictures_with_codex({**{f"p-{n}": f"picture number {n}" for n in range(9)}, "../x": "picture number 9"}, "soft light")
             self.assertEqual((set(got), len(asked)), ({"p-0", "p-1", "p-2", "p-3"}, 8))  # the ninth is not asked after four without a picture
             self.assertTrue(all("soft light" in a for a in asked))
+            self.assertTrue(all("reproduce that exact wording" in a for a in asked))
 
     def test_a_run_ends_as_soon_as_there_is_enough(self):
         with tempfile.TemporaryDirectory() as td:
@@ -252,8 +289,22 @@ class PicturesInTheWork(unittest.TestCase):
                 engine._bring_photos("p", task, SimpleNamespace(permitted_capabilities=("network",)), Path("/x"))
                 bring.assert_not_called()
                 engine._bring_photos("p", task, SimpleNamespace(permitted_capabilities=("packages",)), Path("/x"))
+                engine._bring_photos("p", task, SimpleNamespace(permitted_capabilities=("packages",)), Path("/x"))
+                self.assertEqual(bring.call_count, 1)
             self.assertEqual(list(bring.call_args.kwargs["make"]), wanted)
             self.assertEqual(events, ["PICTURES_STARTED", "PHOTOS_BROUGHT"])
+
+    def test_a_small_photo_repair_receives_assets_even_without_a_design_task(self):
+        engine = object.__new__(LunaSolWorkflowEngine)
+        engine.external_agent_controller = SimpleNamespace(make_pictures=lambda *a: {})
+        engine._coding_tools_for_planning = lambda pid: [{"tool": "antigravity", "usable_now": True}]
+        engine.store = SimpleNamespace(record_orchestrator_event=mock.Mock(),
+                                       get_active_project_execution_policy=lambda pid: {"approved_external_agents": ["antigravity"]})
+        task = {"task_id": "T2", "title": "Replace the blank shirt photo", "description": "Photos: slogan shirt (readable slogan)",
+                "scope_paths": ["web/content/posts/example.json", "web/public/photos/"], "work_level": "easy"}
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(free_photos, "bring", return_value=1) as bring:
+            engine._bring_photos("p", task, SimpleNamespace(permitted_capabilities=("packages",)), Path(td))
+        self.assertEqual(list(bring.call_args.kwargs["make"]), ["Antigravity"])
 
 
 class Examples(unittest.TestCase):

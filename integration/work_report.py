@@ -12,7 +12,7 @@ import json
 import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
-from integration.project_verifier import compute_text_sha256
+from integration.file_content import FileContent, binary_summary, file_sha256
 from integration.role_names import GUIDE
 
 RELAY_KIND = "work_report"
@@ -75,12 +75,14 @@ def _shown(path: str, text: str, limit: int) -> str:
     return text[:limit].rstrip() + f"\n[shortened by Deciplain: {len(text) - limit} more characters in {path}]"
 
 
-def guide_payload(*, task: Mapping[str, Any], acceptance_criteria: Sequence[str], files: Mapping[str, str], coder_summary: str,
+def guide_payload(*, task: Mapping[str, Any], acceptance_criteria: Sequence[str], files: Mapping[str, FileContent], coder_summary: str,
                   checks: Mapping[str, Any]) -> Dict[str, Any]:
     """What the Guide reads. Code is sent whole; long data and page files are shortened, and the total has a limit."""
     room, shown, left_out = _READ_TOTAL_CHARS, {}, []
     for path in sorted(files, key=lambda p: (not _is_code(p), p)):  # code first: data files give way when it gets too much
-        text = _shown(path, files[path], _READ_CODE_CHARS if _is_code(path) else _READ_OTHER_CHARS)
+        content = files[path]
+        text = (_shown(path, content, _READ_CODE_CHARS if _is_code(path) else _READ_OTHER_CHARS)
+                if isinstance(content, str) else binary_summary(content))
         if len(text) > room:
             left_out.append(path)
             continue
@@ -134,7 +136,7 @@ def _find_line(text: str, wanted: str) -> Optional[int]:
         (i for i, line in enumerate(lines) if len(want) >= 8 and want in line), None)
 
 
-def build_report(*, files: Mapping[str, str], coder_summary: str, guide: Optional[Mapping[str, Any]],
+def build_report(*, files: Mapping[str, FileContent], coder_summary: str, guide: Optional[Mapping[str, Any]],
                  checks: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """The report for the Architect. Everything except `summary`, `what`, `missing` and `why` comes from the files."""
     what = dict((guide or {}).get("files") or {})
@@ -145,20 +147,23 @@ def build_report(*, files: Mapping[str, str], coder_summary: str, guide: Optiona
         **({"tests": tests_in_words(checks)} if checks else {}),
         "coding_tool_summary": coder_summary[:3000],
         "files_total": len(files),
-        "files": [{"path": p, "lines": files[p].count("\n") + 1, "sha256": compute_text_sha256(files[p])[:12], **({"what": what[p]} if what.get(p) else {})}
+        "files": [{"path": p, "sha256": file_sha256(p, files[p])[:12],
+                   **({"lines": files[p].count("\n") + 1} if isinstance(files[p], str) else {"bytes": files[p]["size"], "kind": "binary_image"}),
+                   **({"what": what[p]} if what.get(p) else {})}
                   for p in names[:_MAX_FILES_LISTED]],
         "missing_according_to_guide": list((guide or {}).get("missing") or []),
     }
     grouped = {k: v for k, v in what.items() if k not in files and v}
     if grouped:
         report["groups"] = grouped
-    if sum(len(t) for t in files.values()) <= SMALL_WORK_CHARS:
-        report["files_in_full"] = {p: files[p] for p in names}
+    text_files = {p: t if isinstance(t, str) else binary_summary(t) for p, t in files.items()}
+    if sum(len(t) for t in text_files.values()) <= SMALL_WORK_CHARS:
+        report["files_in_full"] = {p: text_files[p] for p in names}
         return report
     room, places = _MAX_EXCERPT_CHARS, []
     for d in (guide or {}).get("doubts") or ():
         text = files.get(d["path"])
-        line_no = _find_line(text, d["line_text"]) if text is not None else None
+        line_no = _find_line(text, d["line_text"]) if isinstance(text, str) else None
         entry = {"path": d["path"], "why": d["why"]}
         if line_no is not None:
             lines = _excerpt(text, line_no)

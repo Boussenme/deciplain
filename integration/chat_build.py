@@ -416,9 +416,9 @@ ARCHITECT_BUILD_NOTE = (
     "questions nowhere else and add no choice like \"other\". In the owner's language, in plain words.\n"
     "With a [[BUILD_...]] mark, think the work through and write the design for the owner in plain words: what they will get, the technology "
     "you chose and why, the parts, the look, and what you decided where the owner said nothing. Build it like a top developer would today. When the owner wants a website, blog, shop or app, the thing people open and see is the "
-    "main result: describe its pages, their look and the example content first, and only then what runs behind it. Use one technology for all of "
-    "it where that is possible (for a website: JavaScript or TypeScript in the web project, also for its automatic jobs), and a second "
-    "language only for a reason you can name. "
+    "main result: describe its pages, the distinctive design and substantive content, followed by what runs behind it and how its results appear in the product. Choose appropriate supported technology; let expert builders refine implementation choices. "
+    "When the owner asks for an AI, live research, automatic publication, or another real integration, describe the working capability, its user-facing controls, required data and asset sources and how it will be tested. "
+    "Distinguish any demo or offline mode from that capability. Explain credentials or external prerequisites honestly where they are needed, without assuming purchase or permission. Do not claim research or live verification has already occurred unless the evidence shows it. "
     "`build_place` says what is possible here. "
     "Do not say that you cannot build, do not ask for a confirmation, do not mention these marks or a button, and do not claim that "
     "files already exist."
@@ -438,9 +438,9 @@ POSSIBLE_REQUEST_NOTE = (
 PLANNER_NOTE = (
     " PLAN ONLY WHAT THE OBJECTIVE ASKS FOR: never add tasks for anything else, whatever the other project files or conversations are "
     "about. Where the objective contains a design, follow it. Order the tasks so that each one works when it is done. When something new is "
-    "built, the last task checks every point of the objective end to end, corrects what is missing, and writes README.md (if it is "
-    "allowed) with how to open or start the result. If the result has pages, that task also looks at the pictures of them that Deciplain "
-    "makes (desktop and phone) and improves the design until it looks professional."
+    "built, the combined result must work through its normal entry points. Include concrete acceptance checks for each requested capability and its meaningful user outcome, and write README.md (if it is "
+    "allowed) with how to open, start, configure, and verify the result. If the result has pages, inspect their actual desktop and phone experience as well as code and tests. "
+    "For data and automation, trace input through real implementation, controls and visible output. Report offline samples and unexercised external integrations honestly."
 )
 
 DESIGN_HEADING = f"Design by the {ARCHITECT}, shown to the owner in the chat:"
@@ -472,6 +472,8 @@ RUN_FINISHED = "FINISHED"
 RUN_EVENT = "CHAT_BUILD_STATE_CHANGED"
 LOOK_WAITING = "WAITING"  # no tool could take it; it is tried again at `retry_at`
 LOOK_RUNNING = "RUNNING"  # the last look (integration/last_look.py) is being taken
+QUALITY_INCOMPLETE = "QUALITY_INCOMPLETE"
+QUALITY_UNVERIFIED = "QUALITY_UNVERIFIED"
 _WAITING = ("AWAITING_HUMAN_APPROVAL", "WAITING_FOR_HUMAN")
 _GAVE_UP = ("FAILED_ESCALATED", "SAFE_STOPPED")
 _MAX_FILES_SHOWN = 12
@@ -558,6 +560,8 @@ def _ended_by_a_fault(latest: Dict[str, Any]) -> Dict[str, str]:
 def describe_run(
     store: ProjectStateStore, project_id: str, run: Dict[str, Any], *, worker: Optional[Dict[str, Any]] = None, model_blocked: bool = False,
 ) -> Dict[str, Any]:
+    if run.get("status") == RUN_FINISHED and run.get("final"):
+        return completion_quality(run, run["final"])
     out = _describe_run(store, project_id, run, worker=worker, model_blocked=model_blocked)
     # All tasks are done, but the closing message is not written yet: the service takes its last look now, or is about to.
     if out["phase"] == "FINISHED" and run.get("status") == RUN_STARTED and (
@@ -571,7 +575,36 @@ def describe_run(
             out["phase"] = "WAITING_INTERNET"
         if out["phase"] == "LAST_LOOK" and (run.get("look") or {}).get("state") == LOOK_WAITING:
             out["next_try_at_epoch"] = int(run["look"]["retry_at"])
-    return out
+    return completion_quality(run, out) if run.get("status") == RUN_FINISHED else out
+
+
+def completion_quality(run: Dict[str, Any], state: Dict[str, Any]) -> Dict[str, Any]:
+    """A finished worker is distinct from a verified result, including records saved by older versions."""
+    if state.get("phase") != "FINISHED":
+        return state
+    from integration.whole_product import PASS_POINTS, category_scores
+
+    look = run.get("look") or {}
+    findings = [*(look.get("left") or ()), *(look.get("found") or ())]
+    scores = category_scores(look)
+    findings.extend(f"{name.capitalize()} rated {value:g}/10 (requires {PASS_POINTS:g})" for name, value in (scores or {}).items() if value < PASS_POINTS)
+    evidence = list(look.get("evidence_gaps") or ())
+    if look.get("state") == "NOT_POSSIBLE" and not evidence:
+        evidence.append("The independent review could not be completed.")
+    if (look.get("site") or look.get("points") is not None) and scores is None:
+        evidence.append("The review has no verified scores for every quality category.")
+    if look.get("site") and (not look.get("captured_screenshots") or not look.get("reviewed_screenshots") or not look.get("workflow_checks")) and not look.get("evidence_gaps"):
+        evidence.append("The review has no complete screenshot and workflow evidence.")
+    if look.get("state") in (LOOK_RUNNING, LOOK_WAITING):
+        evidence.append("The independent review was interrupted.")
+    if state.get("verified") is False:
+        evidence.append("Some tasks have no passed verification on record.")
+    if findings or look.get("state") == "INCOMPLETE":
+        return {**state, "phase": QUALITY_INCOMPLETE, "verified": False,
+                "quality_findings": list(dict.fromkeys([*findings, *evidence])) or ["The review reports unfinished work."]}
+    if evidence:
+        return {**state, "phase": QUALITY_UNVERIFIED, "verified": False, "quality_findings": list(dict.fromkeys(evidence))}
+    return state
 
 
 def _describe_run(
@@ -694,11 +727,11 @@ def finished_text(store: ProjectStateStore, project_id: str, run: Dict[str, Any]
     # Each check runs all tests of the project, so the last one that passed says how many there are.
     checks = next((int(v["test_passed_count"] or 0) for v in reversed(store.list_verification_results(project_id))
                    if v["passed"] and v["task_id"] in ids), 0)
-    checked = (run.get("look") or {}).get("state") != "NOT_POSSIBLE"
+    state = completion_quality(run, state)
     tested = f"{checks} test{'s' if checks != 1 else ''} passed." if checks else ""
     lines = [
-        f"**Built, but not everything is right yet.** {tested}" if (run.get("look") or {}).get("left")
-        else f"**Built, but nobody has checked the whole result.** {tested}" if not checked
+        f"**Built, but not everything is right yet.** {tested}" if state.get("phase") == QUALITY_INCOMPLETE
+        else f"**Built, but verification is incomplete.** {tested}" if state.get("phase") == QUALITY_UNVERIFIED
         else "**Finished.** " + ("Everything is built and tested" + (f": {checks} test{'s' if checks != 1 else ''} passed." if checks else ".") if state.get("verified")
                             else "Everything is built, but not every part has a passed test on record. Look at it before you rely on it."),
         "", "**What was done**", *[f"- {t['title']}" for t in tasks],
@@ -707,6 +740,10 @@ def finished_text(store: ProjectStateStore, project_id: str, run: Dict[str, Any]
         more = len(files) - _MAX_FILES_SHOWN
         lines += ["", "**Files**", *[f"- `{f}`" for f in files[:_MAX_FILES_SHOWN]], *([f"- and {more} more"] if more > 0 else [])]
     lines += look
+    if state.get("phase") in (QUALITY_INCOMPLETE, QUALITY_UNVERIFIED):
+        unseen = [reason for reason in state.get("quality_findings") or () if not any(reason in line for line in look)]
+        if unseen:
+            lines += ["", "**Still to verify**", *[f"- {reason}" for reason in unseen]]
     start = web_root(workspace) is not None or any(f.rsplit("/", 1)[-1] == "index.html" for f in files)
     readme = next((f for f in files if f.lower() == "readme.md"), None)
     lines += ["", f"**Your folder:** `{workspace}`"]
@@ -725,16 +762,22 @@ def closing_lines(run: Dict[str, Any]) -> List[str]:
     """What the closing message says about it."""
     look = run.get("look") or {}
     lines: List[str] = []
-    if look.get("state") == "NOT_POSSIBLE":
-        lines += ["", "Deciplain tried several times, but no coding tool could compare the result with your request. Tests only check single parts, so please look at it yourself. To let it be checked and completed, write: *compare everything with my first message and finish what is missing*."]
-    if look.get("left"):
-        lines += ["", "**Not done yet.** This was found at the end, but it could not be corrected. Write *finish this* to try again:", *[f"- {t}" for t in look["left"]]]
-    elif look.get("rounds") and look.get("state") != "NOT_POSSIBLE":
+    left = list(dict.fromkeys([*(look.get("left") or ()), *(look.get("found") or ())]))
+    evidence = look.get("evidence_gaps") or []
+    if look.get("state") == "NOT_POSSIBLE" or evidence:
+        lines += ["", "The independent review is incomplete. Write *compare everything with my first message and finish what is missing* to try again.",
+                  *[f"- {t}" for t in evidence]]
+    if left:
+        lines += ["", "**Not done yet.** These findings remain unresolved or could not be verified after repair. Write *finish this* to try again:", *[f"- {t}" for t in left]]
+    elif look.get("rounds") and look.get("state") == "DONE" and not evidence:
         n = int(look.get("added") or 0)
         lines += ["", "A last look compared the whole result with your request" + (
             f". It found {n} thing{'s' if n != 1 else ''} to finish, and {'they were' if n != 1 else 'it was'} built too." if n else " and found nothing missing.")]
-    if look.get("points") is not None and look.get("state") != "NOT_POSSIBLE":
-        lines += ["", f"At the last look, a strict AI judge gave {look['points']} of 10 points for design, originality, craft and function."]
+    if look.get("scores"):
+        scores = ", ".join(f"{name} {value:g}/10" for name, value in look["scores"].items())
+        lines += ["", f"Quality review results: {scores}. All categories need at least 8/10 and every finding must be resolved."]
+    elif look.get("points") is not None and look.get("state") != "NOT_POSSIBLE":
+        lines += ["", f"The recorded average quality score was {look['points']}/10. Individual category scores were unavailable."]
     if look.get("only_you"):
         lines += ["", "**Only you can do this**", *[f"- {t}" for t in look["only_you"]]]
     return lines
@@ -755,6 +798,7 @@ def announce_finished_runs(
             run = last_look(m)
             if run is None:
                 continue
+        state = completion_quality(run, state)
         text = finished_text(store, project_id, run, state)
         set_run(store, project_id=project_id, conversation_id=m["conversation_id"], message_id=m["message_id"],
                 run={**run, "status": RUN_FINISHED, "finished_at_utc": utc_now_iso(), "final": state})
