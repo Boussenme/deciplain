@@ -38,7 +38,7 @@ jobs:
           python-version: "3.13"
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: ${{ runner.os == 'Linux' && '24' || '20' }}
       - name: Sandbox (bubblewrap) and git, as in the Linux CI job
         if: runner.os == 'Linux'
         run: |

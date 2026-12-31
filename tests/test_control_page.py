@@ -3,6 +3,7 @@ import json
 import socket
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -37,8 +38,7 @@ class ControlPageTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as td:
                 self.assertEqual(control_page.program(self.project(td, script)) is not None, ok, script)
 
-    @unittest.skipUnless(web_build.find_node(), "needs Node.js and bubblewrap")
-    def test_it_has_the_internet_but_nothing_of_this_computer_and_answers_only_its_own_page(self):
+    def check_page_isolation(self, public_dns):
         real, homes = socket.getaddrinfo, {"site.test": "93.184.215.14", "router.test": "192.168.1.1"}
 
         def names(host, *more, **also):
@@ -58,7 +58,7 @@ class ControlPageTests(unittest.TestCase):
                     return r.status, r.read(), r.getheader("Content-Security-Policy")
 
                 status, body, rules = ask()
-                self.assertEqual((status, json.loads(body)), (200, {"net": ["93.184.215.14", "no", "no", "no"], "url": "/api/state?x=1", "home": False, "up": False}))
+                self.assertEqual((status, json.loads(body)), (200, {"net": [public_dns, "no", "no", "no"], "url": "/api/state?x=1", "home": False, "up": False}))
                 self.assertIn("connect-src 'self'", rules)
                 self.assertEqual(ask(Host="evil.example")[0], 403)
                 self.assertEqual(ask("POST")[0], 403)
@@ -69,6 +69,17 @@ class ControlPageTests(unittest.TestCase):
                 self.assertEqual((ws / "web/content.txt").read_text(), "new")
             finally:
                 self.assertEqual(control_page.stop_all(), ["k"])
+
+    @unittest.skipUnless(web_build.find_node() and web_build.find_node().major >= 24, "needs Node.js 24 or newer and bubblewrap for internet access")
+    def test_it_has_the_internet_but_nothing_of_this_computer_and_answers_only_its_own_page(self):
+        self.check_page_isolation("93.184.215.14")
+
+    @unittest.skipUnless(web_build.find_node(), "needs Node.js and bubblewrap")
+    def test_older_node_has_no_internet_and_remains_isolated(self):
+        node = web_build.find_node()
+        # Use the installed binary while exercising the fail-closed path for older Node versions.
+        with mock.patch.object(web_build, "find_node", return_value=replace(node, major=min(23, node.major))):
+            self.check_page_isolation("no")
 
     @unittest.skipUnless(web_build.find_node(), "needs Node.js and bubblewrap")
     def test_a_program_that_breaks_says_why(self):

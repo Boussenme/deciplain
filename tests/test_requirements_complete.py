@@ -16,6 +16,9 @@ APP_DIRS = ("backend", "integration", "client", "runner", "storage")
 FROM_DISTRIBUTION = {"dbus": "python3-dbus (keyring)", "gi": "python3-gi (desktop portal folder dialog)"}
 # Installed as dependencies of the listed packages.
 TRANSITIVE = {"starlette": "fastapi", "urllib3": "requests", "anyio": "httpx", "h11": "uvicorn"}
+# The macOS installer includes these bindings, which the native window imports lazily.
+MACOS_PACKAGES = {"objc": "pyobjc-core", "AppKit": "pyobjc-framework-Cocoa",
+                  "Foundation": "pyobjc-framework-Cocoa", "WebKit": "pyobjc-framework-WebKit"}
 # Imported lazily, only by the benchmark replay path, from the private evaluation archive (never in a public install).
 PRIVATE_ARCHIVE_ONLY = {"apply_candidate_patch", "evaluate_repo_v2", "luna_eval_v2", "sol_score_v2"}
 
@@ -52,7 +55,13 @@ class RequirementsCompleteTests(unittest.TestCase):
     def test_every_third_party_import_is_installed_or_explained(self):
         reqs = _requirement_names()
         allowed = set(FROM_DISTRIBUTION) | set(TRANSITIVE) | PRIVATE_ARCHIVE_ONLY
-        missing = {m: sorted(f)[:3] for m, f in _third_party_imports().items() if m.lower() not in reqs and m not in allowed}
+        macos_build = (ROOT / "packaging/macos/build_app.sh").read_text(encoding="utf-8")
+        imports = _third_party_imports()
+        for module, package in MACOS_PACKAGES.items():
+            if imports.get(module) == {"backend/platform_support/window_macos.py"}:
+                self.assertIn(f'{package}==', macos_build)
+                allowed.add(module)
+        missing = {m: sorted(f)[:3] for m, f in imports.items() if m.lower() not in reqs and m not in allowed}
         self.assertEqual(missing, {}, "add these to requirements.txt (or explain them in this test)")
 
     def test_security_layer_dependency_is_listed(self):

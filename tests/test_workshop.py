@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -43,10 +44,16 @@ class TheRoom(unittest.TestCase):
         return w
 
     def test_nothing_of_the_owner_and_no_internet_is_there(self):
-        said = self.shop().run(f"ls /home /agent_home {Path.home()}/.claude /root /etc; cat /etc/passwd; env; ls /tmp", 1)
-        self.assertNotIn(os.environ.get("USER") or "nobody-here", said)
-        for name in ("/home", "/agent_home", "/etc/passwd"):
-            self.assertRegex(said, rf"(?:access|cat:|access ')\S* ?'?{name}'?.*No such file")
+        credential_path = str(Path.home() / ".claude")
+        w = self.shop()
+        said = w.run(f"ls /home /agent_home {shlex.quote(credential_path)} /root /etc; cat /etc/passwd; ls /tmp", 1)
+        for name in ("/home", "/agent_home", credential_path, "/root", "/etc/passwd"):
+            self.assertRegex(said, rf"(?:access|cat:)\s+'?{re.escape(name)}'?: No such file")
+        with mock.patch.dict(os.environ, {"DECIPLAIN_TEST_OWNER_ONLY": "owner-only"}):
+            environment = dict(line.split("=", 1) for line in w.run("env", 1).splitlines() if "=" in line)
+        for name in ("USER", "LOGNAME", "DECIPLAIN_TEST_OWNER_ONLY"):
+            self.assertNotIn(name, environment)
+        self.assertEqual(environment.get("HOME"), "/tmp")
         self.assertRegex(self.shop().run("python3 -c \"import socket; socket.create_connection(('1.1.1.1', 443), 3)\"", 1), r"(?s)unreachable.*exit code 1")
 
     def test_changes_come_back_but_no_link_no_foreign_file_and_no_deletion(self):
@@ -89,13 +96,48 @@ class TheRoom(unittest.TestCase):
         done = []
         th = threading.Thread(target=lambda: done.append(w.run("sleep 60", 5)))
         th.start()
-        time.sleep(0.7)
-        t = time.monotonic()
-        w.__exit__()
-        th.join(5)
+        deadline = time.monotonic() + 5
+        try:
+            while w._proc is None and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertIsNotNone(w._proc, "the command did not start")
+        finally:
+            t = time.monotonic()
+            w.__exit__()
+            th.join(5)
         self.assertFalse(th.is_alive())
         self.assertLess(time.monotonic() - t, 6)
+        self.assertEqual(len(done), 1)
+        self.assertIn("[exit code ", done[0])
         self.assertFalse(w._room.exists())
+
+    def test_the_room_stays_until_a_stopped_command_finishes(self):
+        w = self.shop()
+        reached, release = threading.Event(), threading.Event()
+        done = []
+        bring_back = w._bring_back
+
+        def finish(seen):
+            reached.set()
+            if not release.wait(5):
+                raise TimeoutError("test did not release the command")
+            return bring_back(seen)
+
+        with mock.patch.object(w, "_bring_back", side_effect=finish):
+            th = threading.Thread(target=lambda: done.append(w.run("echo ready", 1)))
+            th.start()
+            try:
+                self.assertTrue(reached.wait(5))
+                w.__exit__()
+                self.assertTrue(w._room.exists())
+            finally:
+                release.set()
+                th.join(5)
+        self.assertFalse(th.is_alive())
+        self.assertEqual(len(done), 1)
+        self.assertIn("ready", done[0])
+        self.assertFalse(w._room.exists())
+        self.assertEqual(w.run("true", 1), "The workshop is closed.")
 
     def test_the_little_server_carries_a_wish_and_an_answer(self):
         pic = b"\x89PNG" + b"0" * 50

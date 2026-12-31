@@ -1,11 +1,11 @@
 # Changelog
 
-## 0.1.0-rc.10 (release candidate)
+## 0.1.0-rc.11 (release candidate)
 
 This release improves the desktop workspace, first build setup, recovery and verification of the delivered project.
 Windows and macOS remain experimental. The Linux desktop window and local project workflows have been exercised on
 Debian; live provider performance and the quality of a newly generated project still depend on the connected tools.
-This release also includes the rc.9 improvements recorded below.
+This candidate supersedes the unpublished rc.10 tag and includes the rc.9 improvements recorded below.
 
 - **Desktop windows.** Linux uses GTK and WebKitGTK. macOS 14 and later can use an experimental WKWebView window.
   Windows continues to use WebView2 when it is available. A browser is available as a fallback.
@@ -25,6 +25,9 @@ This release also includes the rc.9 improvements recorded below.
   coding agents and open a project from setup. Project permissions still determine which agents can be selected.
 - **Open the result.** Preview the site, open the project folder or control page, and request a correction directly from
   the build result. Recovery refers to the saved build and respects the original project permissions and cost holds.
+- **Workshop shutdown.** Wait for an interrupted sandbox command to finish reading its output before clearing its room.
+  Verify owner-file and environment isolation, control-page networking on supported Node versions, and the macOS
+  installer's native window dependencies in automated checks.
 
 ## 0.1.0-rc.9 (release candidate)
 

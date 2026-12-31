@@ -97,6 +97,8 @@ class Workshop:
         self._copy = self._room / "project"
         self._copy.mkdir()
         self._stop, self._proc = threading.Event(), None  # type: ignore[var-annotated]
+        self._run_state = threading.Lock()
+        self._running = False
         self._thread = threading.Thread(target=self._watch, daemon=True, name="workshop")
         self._may_change, self._from_before = may_change, set(self._files(self._folder))
         self.used = {"run": 0, "look": 0}
@@ -110,7 +112,9 @@ class Workshop:
         self._stop.set()
         self._end_command()
         self._thread.join(timeout=10.0)
-        shutil.rmtree(self._room, ignore_errors=True)
+        with self._run_state:
+            if not self._running:
+                shutil.rmtree(self._room, ignore_errors=True)
 
     def _end_command(self) -> None:
         proc = self._proc
@@ -266,8 +270,26 @@ class Workshop:
         return [*box, "--unsetenv", "NODE_ENV", "--chdir", "/work/project", "prlimit", *web_build._LIMITS, "--", "bash", "-c", command], said
 
     def run(self, command: str, minutes: float) -> str:
+        with self._run_state:
+            if self._stop.is_set():
+                return "The workshop is closed."
+            if self._running:
+                return "A command is already running in the workshop."
+            self._running = True
+        try:
+            return self._run_command(command, minutes)
+        finally:
+            with self._run_state:
+                self._proc = None
+                self._running = False
+                if self._stop.is_set():
+                    shutil.rmtree(self._room, ignore_errors=True)
+
+    def _run_command(self, command: str, minutes: float) -> str:
         seen = self._bring_in()
         argv, said = self._argv(command)
+        if self._stop.is_set():
+            return "The workshop is closed."
         out = self._room / "said.txt"
         with open(out, "wb") as f:
             self._proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, **detached_popen_kwargs())

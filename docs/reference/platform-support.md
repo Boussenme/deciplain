@@ -21,7 +21,7 @@ kept in four separate kinds, and **only the last one counts as verification**:
 An *experimental* build has passed the automated CI checks but has not been verified on real desktops. Release notes
 say which checks each build passed.
 
-## Known limitations in 0.1.0-rc.10
+## Known limitations in 0.1.0-rc.11
 
 **Windows and macOS**
 
@@ -66,7 +66,7 @@ say which checks each build passed.
 
 ## Changed since 0.1.0-rc.9
 
-| Feature | 0.1.0-rc.10 |
+| Feature | 0.1.0-rc.11 |
 |---|---|
 | Linux desktop window | GTK and WebKitGTK, with browser fallback |
 | macOS desktop window | Experimental WKWebView on macOS 14 or later |
@@ -207,7 +207,7 @@ The full test suite on the same code:
 | | Linux | Windows | macOS, Intel | macOS, Apple Silicon |
 |---|---|---|---|---|
 | Passed | 772 | 634 | 652 | 650 |
-| Failed | 0 | 0 | 0 | 2 (response-time limits, see [above](#known-limitations-in-010-rc10)) |
+| Failed | 0 | 0 | 0 | 2 (response-time limits, see [above](#known-limitations-in-010-rc11)) |
 
 Tests that need something a system does not have are skipped there, so the totals differ. A repeat on the
 same code gave the same result on Linux and one response-time failure on Windows (633 passed, 1 failed).
